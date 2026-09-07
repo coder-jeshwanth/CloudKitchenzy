@@ -1,0 +1,847 @@
+const BASE_URL = 'http://localhost:8081';
+
+// Helper to construct request headers with the stored auth token
+const getAuthHeaders = () => {
+  const token = localStorage.getItem('accessToken');
+  return {
+    'Content-Type': 'application/json',
+    ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+  };
+};
+
+/**
+ * Initiates admin login by requesting an OTP.
+ */
+export const sendOtp = async (email: string) => {
+  const response = await fetch(`${BASE_URL}/api/admin/login`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ email })
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to send OTP code');
+  }
+  return data;
+};
+
+/**
+ * Verifies the login OTP code and retrieves the access token.
+ */
+export const verifyOtp = async (email: string, otpCode: string) => {
+  const response = await fetch(`${BASE_URL}/api/admin/login/verify`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ email, otp: otpCode })
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Invalid or expired OTP');
+  }
+  return data;
+};
+
+/**
+ * Fetches the complete category and item hierarchy.
+ */
+export const fetchCategoriesAndItems = async () => {
+  const response = await fetch(`${BASE_URL}/api/admin/inventoryCategory/all`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch categories and items');
+  }
+  return data;
+};
+
+/**
+ * Adds a new inventory category.
+ */
+export const addCategory = async (name: string) => {
+  const response = await fetch(`${BASE_URL}/api/admin/inventoryCategory/add`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ name })
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to add category');
+  }
+  return data;
+};
+
+/**
+ * Adds a new item to an inventory category.
+ */
+export const addItem = async (inventoryCategoryID: number, name: string) => {
+  const response = await fetch(`${BASE_URL}/api/admin/inventoryItem/add`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ inventoryCategoryID, name })
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to add item');
+  }
+  return data;
+};
+
+/**
+ * Updates an existing inventory item's name and/or image.
+ */
+export const updateInventoryItem = async (itemId: number, name?: string, imageFile?: File | null) => {
+  const formData = new FormData();
+  if (name !== undefined && name !== null) {
+    formData.append('name', name);
+  }
+  if (imageFile) {
+    formData.append('image', imageFile);
+  }
+
+  const token = localStorage.getItem('accessToken');
+  const response = await fetch(`${BASE_URL}/api/admin/inventoryItem/update/${itemId}`, {
+    method: 'PUT',
+    headers: {
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+    },
+    body: formData
+  });
+
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to update inventory item');
+  }
+  return data;
+};
+
+/**
+ * Adds a new incoming inventory transaction.
+ */
+export const addIncomingInventory = async (data: any, imageFile: File | null) => {
+  const formData = new FormData();
+  formData.append('data', JSON.stringify(data));
+  if (imageFile) {
+    formData.append('image', imageFile);
+  }
+
+  const token = localStorage.getItem('accessToken');
+  const response = await fetch(`${BASE_URL}/api/admin/Incoming_Inventory/add`, {
+    method: 'POST',
+    headers: {
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+    },
+    body: formData
+  });
+  
+  const resData = await response.json();
+  if (!response.ok) {
+    throw new Error(resData.message || 'Failed to add incoming inventory');
+  }
+  return resData;
+};
+
+/**
+ * Adds a new outgoing/sold inventory transaction.
+ */
+export const addOutgoingInventory = async (data: any, imageFile: File | null) => {
+  const formData = new FormData();
+  formData.append('data', JSON.stringify(data));
+  if (imageFile) {
+    formData.append('image', imageFile);
+  }
+
+  const token = localStorage.getItem('accessToken');
+  const response = await fetch(`${BASE_URL}/api/admin/outgoing_Inventory/add`, {
+    method: 'POST',
+    headers: {
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+    },
+    body: formData
+  });
+
+  const resData = await response.json();
+  if (!response.ok) {
+    throw new Error(resData.message || 'Failed to add outgoing inventory');
+  }
+  return resData;
+};
+
+/**
+ * Fetches all incoming inventory transactions.
+ */
+export const fetchAllIncomingInventory = async () => {
+  const response = await fetch(`${BASE_URL}/api/admin/Incoming_Inventory/all`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch incoming inventory records');
+  }
+  return data;
+};
+
+/**
+ * Fetches all outgoing inventory transactions.
+ */
+export const fetchAllOutgoingInventory = async () => {
+  const response = await fetch(`${BASE_URL}/api/admin/outgoing_Inventory/all`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch outgoing inventory records');
+  }
+  return data;
+};
+
+/**
+ * Fetches outgoing inventory transactions filtered by type from the backend.
+ */
+export const fetchOutgoingInventoryByType = async (type: string) => {
+  const response = await fetch(`${BASE_URL}/api/admin/outgoing_Inventory/type/${type}`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || `Failed to fetch outgoing inventory of type ${type}`);
+  }
+  return data;
+};
+
+/**
+ * Fetches all delivery apps.
+ */
+export const fetchDeliveryApps = async () => {
+  const response = await fetch(`${BASE_URL}/api/admin/deliveryApp`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch delivery apps');
+  }
+  return data;
+};
+
+/**
+ * Adds a new delivery app.
+ */
+export const addDeliveryApp = async (name: string, overallPercentage: number, profitPercentage: number = 0, imageUrl?: string) => {
+  const response = await fetch(`${BASE_URL}/api/admin/deliveryApp/add`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ name, Overall_percentage: overallPercentage, overallPercentage, profitPercentage, imageUrl })
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to add delivery app');
+  }
+  return data;
+};
+
+/**
+ * Uploads an image for a delivery platform.
+ */
+export const uploadDeliveryAppImage = async (file: File) => {
+  const formData = new FormData();
+  formData.append('image', file);
+
+  const token = localStorage.getItem('accessToken');
+  const response = await fetch(`${BASE_URL}/api/admin/deliveryApp/upload-image`, {
+    method: 'POST',
+    headers: {
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+    },
+    body: formData
+  });
+
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to upload platform image');
+  }
+  return data;
+};
+
+/**
+ * Updates all delivery apps.
+ */
+export const updateDeliveryApps = async (apps: { id: string | number | null; name: string; overallPercentage: number; profitPercentage?: number; imageUrl?: string }[]) => {
+  const formattedApps = apps.map(app => {
+    let numericId: number | null = null;
+    if (app.id !== null && app.id !== undefined && !isNaN(Number(app.id))) {
+      const idStr = String(app.id);
+      if (idStr.length > 10) {
+        numericId = null;
+      } else {
+        numericId = Number(app.id);
+      }
+    }
+    return {
+      id: numericId,
+      name: app.name,
+      overallPercentage: app.overallPercentage,
+      overallPercentrage: app.overallPercentage,
+      profitPercentage: app.profitPercentage !== undefined ? app.profitPercentage : 0,
+      imageUrl: app.imageUrl || null
+    };
+  });
+
+  const response = await fetch(`${BASE_URL}/api/admin/deliveryApp`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(formattedApps)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to update delivery apps');
+  }
+  return data;
+};
+
+/**
+ * Adds a new menu category.
+ */
+export const addMenuCategory = async (name: string) => {
+  const response = await fetch(`${BASE_URL}/api/admin/menu/category/add`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ name })
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to add menu category');
+  }
+  return data;
+};
+
+/**
+ * Fetches all menu categories.
+ */
+export const fetchMenuCategories = async () => {
+  const response = await fetch(`${BASE_URL}/api/admin/menu/category/all`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch menu categories');
+  }
+  return data;
+};
+
+/**
+ * Renames a menu category.
+ */
+export const renameMenuCategory = async (id: number, name: string) => {
+  const response = await fetch(`${BASE_URL}/api/admin/menu/category/${id}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ name })
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to rename menu category');
+  }
+  return data;
+};
+
+/**
+ * Deletes a menu category.
+ */
+export const deleteMenuCategory = async (id: number) => {
+  const response = await fetch(`${BASE_URL}/api/admin/menu/category/${id}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to delete menu category');
+  }
+  return data;
+};
+
+/**
+ * Reorders menu categories in the database.
+ */
+export const reorderMenuCategories = async (categoryIds: number[]) => {
+  const response = await fetch(`${BASE_URL}/api/admin/menu/category/reorder`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(categoryIds)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to reorder menu categories');
+  }
+  return data;
+};
+
+/**
+ * Adds a new food item.
+ */
+export const addFoodItem = async (data: any, imageFile: File | null) => {
+  const token = localStorage.getItem('accessToken');
+  let response: Response;
+
+  if (imageFile) {
+    const formData = new FormData();
+    formData.append('data', JSON.stringify(data));
+    formData.append('image', imageFile);
+
+    response = await fetch(`${BASE_URL}/api/admin/menu/item/add`, {
+      method: 'POST',
+      headers: {
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      },
+      body: formData
+    });
+  } else {
+    response = await fetch(`${BASE_URL}/api/admin/menu/item/add`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(data)
+    });
+  }
+
+  const resData = await response.json().catch(() => ({ message: `HTTP ${response.status}: Server returned invalid response` }));
+  if (!response.ok) {
+    if (response.status === 401) {
+      throw new Error('Your session has expired. Please log in again.');
+    }
+    throw new Error(resData.message || 'Failed to create food item');
+  }
+  return resData;
+};
+
+/**
+ * Updates an existing food item.
+ */
+export const updateFoodItem = async (id: number, data: any, imageFile: File | null) => {
+  const token = localStorage.getItem('accessToken');
+  let response: Response;
+
+  if (imageFile) {
+    const formData = new FormData();
+    formData.append('data', JSON.stringify(data));
+    formData.append('image', imageFile);
+
+    response = await fetch(`${BASE_URL}/api/admin/menu/item/${id}`, {
+      method: 'PUT',
+      headers: {
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      },
+      body: formData
+    });
+  } else {
+    response = await fetch(`${BASE_URL}/api/admin/menu/item/${id}`, {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(data)
+    });
+  }
+
+  const resData = await response.json().catch(() => ({ message: `HTTP ${response.status}: Server returned invalid response` }));
+  if (!response.ok) {
+    if (response.status === 401) {
+      throw new Error('Your session has expired. Please log in again.');
+    }
+    throw new Error(resData.message || 'Failed to update food item');
+  }
+  return resData;
+};
+
+/**
+ * Fetches all food items.
+ */
+export const fetchAllFoodItems = async () => {
+  const response = await fetch(`${BASE_URL}/api/admin/menu/item/all`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch food items');
+  }
+  return data;
+};
+
+/**
+ * Deletes a food item.
+ */
+export const deleteFoodItem = async (id: number) => {
+  const response = await fetch(`${BASE_URL}/api/admin/menu/item/${id}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to delete food item');
+  }
+  return data;
+};
+
+/* ================= PACKAGING APIs ================= */
+
+/**
+ * Fetches all packaging items.
+ */
+export const fetchPackagingAll = async () => {
+  const response = await fetch(`${BASE_URL}/api/admin/packaging/all`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch packaging items');
+  }
+  return data;
+};
+
+/**
+ * Fetches packaging analysis stats.
+ */
+export const fetchPackagingStats = async () => {
+  const response = await fetch(`${BASE_URL}/api/admin/packaging/stats`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch packaging stats');
+  }
+  return data;
+};
+
+/**
+ * Adds a new packaging item or updates stock with optional bill image.
+ */
+export const addPackaging = async (data: any, imageFile: File | null) => {
+  const token = localStorage.getItem('accessToken');
+  let response: Response;
+
+  if (imageFile) {
+    const formData = new FormData();
+    formData.append('data', JSON.stringify(data));
+    formData.append('image', imageFile);
+
+    response = await fetch(`${BASE_URL}/api/admin/packaging/add`, {
+      method: 'POST',
+      headers: {
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      },
+      body: formData
+    });
+  } else {
+    response = await fetch(`${BASE_URL}/api/admin/packaging/add`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(data)
+    });
+  }
+
+  const resData = await response.json().catch(() => ({ message: `HTTP ${response.status}: Server returned invalid response` }));
+  if (!response.ok) {
+    throw new Error(resData.message || 'Failed to add packaging item');
+  }
+  return resData;
+};
+
+/**
+ * Updates an existing packaging item.
+ */
+export const updatePackaging = async (id: number, data: any, imageFile: File | null) => {
+  const token = localStorage.getItem('accessToken');
+  let response: Response;
+
+  if (imageFile) {
+    const formData = new FormData();
+    formData.append('data', JSON.stringify(data));
+    formData.append('image', imageFile);
+
+    response = await fetch(`${BASE_URL}/api/admin/packaging/${id}`, {
+      method: 'PUT',
+      headers: {
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      },
+      body: formData
+    });
+  } else {
+    response = await fetch(`${BASE_URL}/api/admin/packaging/${id}`, {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(data)
+    });
+  }
+
+  const resData = await response.json().catch(() => ({ message: `HTTP ${response.status}: Server returned invalid response` }));
+  if (!response.ok) {
+    throw new Error(resData.message || 'Failed to update packaging item');
+  }
+  return resData;
+};
+
+/**
+ * Toggles the isActive status of a packaging item.
+ */
+export const togglePackagingStatus = async (id: number) => {
+  const response = await fetch(`${BASE_URL}/api/admin/packaging/${id}/toggle-status`, {
+    method: 'PATCH',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to toggle packaging status');
+  }
+  return data;
+};
+
+/**
+ * Reports damage on a packaging container and deducts from stock.
+ */
+export const reportPackagingDamage = async (data: any) => {
+  const response = await fetch(`${BASE_URL}/api/admin/packaging/damage`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(data)
+  });
+  const resData = await response.json().catch(() => ({ message: `HTTP ${response.status}: Server returned invalid response` }));
+  if (!response.ok) {
+    throw new Error(resData.message || 'Failed to report packaging damage');
+  }
+  return resData;
+};
+
+/**
+ * Deletes a packaging item.
+ */
+export const deletePackaging = async (id: number) => {
+  const response = await fetch(`${BASE_URL}/api/admin/packaging/${id}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to delete packaging item');
+  }
+  return data;
+};
+
+/**
+ * Fetches purchase history and stats for a particular packaging container.
+ */
+export const fetchPackagingContainerHistory = async (id: number) => {
+  const response = await fetch(`${BASE_URL}/api/admin/packaging/${id}/history`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch container history');
+  }
+  return data;
+};
+
+/**
+ * Fetches all packaging purchase transactions.
+ */
+export const fetchAllPackagingPurchases = async () => {
+  const response = await fetch(`${BASE_URL}/api/admin/packaging/history/all`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch all packaging purchases');
+  }
+  return data;
+};
+
+/* ================= ORDERS APIs ================= */
+
+/**
+ * Fetches all customer and delivery orders.
+ */
+export const fetchOrdersAll = async (fromDate?: string, toDate?: string) => {
+  let url = `${BASE_URL}/api/admin/orders/all`;
+  const params = new URLSearchParams();
+  if (fromDate && fromDate.trim()) params.append('fromDate', fromDate.trim());
+  if (toDate && toDate.trim()) params.append('toDate', toDate.trim());
+  if (params.toString()) {
+    url += `?${params.toString()}`;
+  }
+
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch orders');
+  }
+  return data;
+};
+
+/**
+ * Creates a new customer or delivery order.
+ */
+export const createOrder = async (orderData: any) => {
+  const response = await fetch(`${BASE_URL}/api/admin/orders/create`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(orderData)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to place order');
+  }
+  return data;
+};
+
+/**
+ * Updates the status of an existing order.
+ */
+export const updateOrderStatus = async (orderId: number, status: string) => {
+  const response = await fetch(`${BASE_URL}/api/admin/orders/${orderId}/status`, {
+    method: 'PATCH',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ status })
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to update order status');
+  }
+  return data;
+};
+
+/**
+ * Updates the date and time of an existing order.
+ */
+export const updateOrderDateTime = async (orderId: number, createdAt: string) => {
+  const response = await fetch(`${BASE_URL}/api/admin/orders/${orderId}/datetime`, {
+    method: 'PATCH',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ createdAt })
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to update order date and time');
+  }
+  return data;
+};
+
+/**
+ * Deletes / cancels an order.
+ */
+export const deleteOrder = async (orderId: number) => {
+  const response = await fetch(`${BASE_URL}/api/admin/orders/${orderId}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to delete order');
+  }
+  return data;
+};
+
+/**
+ * Fetches all platform payout records.
+ */
+export const fetchPayoutsAll = async (platform?: string, fromDate?: string, toDate?: string) => {
+  let url = `${BASE_URL}/api/admin/payouts/all`;
+  const params = new URLSearchParams();
+  if (platform && platform.trim() && platform !== 'ALL') params.append('platform', platform.trim());
+  if (fromDate && fromDate.trim()) params.append('fromDate', fromDate.trim());
+  if (toDate && toDate.trim()) params.append('toDate', toDate.trim());
+  if (params.toString()) {
+    url += `?${params.toString()}`;
+  }
+
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch payouts');
+  }
+  return data;
+};
+
+/**
+ * Creates a new payout entry.
+ */
+export const createPayout = async (payoutData: {
+  platform: string;
+  amount: number;
+  payoutDate?: string;
+  periodFrom?: string;
+  periodTo?: string;
+  notes?: string;
+}) => {
+  const response = await fetch(`${BASE_URL}/api/admin/payouts/create`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payoutData)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to record payout');
+  }
+  return data;
+};
+
+/**
+ * Updates an existing payout entry.
+ */
+export const updatePayout = async (
+  payoutId: number,
+  payoutData: {
+    platform: string;
+    amount: number;
+    payoutDate?: string;
+    periodFrom?: string;
+    periodTo?: string;
+    notes?: string;
+  }
+) => {
+  const response = await fetch(`${BASE_URL}/api/admin/payouts/${payoutId}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payoutData)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to update payout');
+  }
+  return data;
+};
+
+/**
+ * Deletes a payout entry.
+ */
+export const deletePayout = async (payoutId: number) => {
+  const response = await fetch(`${BASE_URL}/api/admin/payouts/${payoutId}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to delete payout');
+  }
+  return data;
+};
+
+
+
+
+

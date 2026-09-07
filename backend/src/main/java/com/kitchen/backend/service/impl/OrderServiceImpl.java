@@ -1,0 +1,473 @@
+package com.kitchen.backend.service.impl;
+
+import com.kitchen.backend.dto.ApiResponse;
+import com.kitchen.backend.dto.OrderCreateRequest;
+import com.kitchen.backend.dto.OrderItemDto;
+import com.kitchen.backend.dto.OrderResponse;
+import com.kitchen.backend.entity.*;
+import com.kitchen.backend.repository.*;
+import com.kitchen.backend.service.OrderService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Collectors;
+
+@Service
+public class OrderServiceImpl implements OrderService {
+
+    @Autowired
+    private RestaurantOrderRepository orderRepository;
+
+    @Autowired
+    private RestaurantOrderItemRepository orderItemRepository;
+
+    @Autowired
+    private LinkFoodItemInventoryRepository linkFoodItemInventoryRepository;
+
+    @Autowired
+    private LinkFoodItemVariantInventoryRepository linkFoodItemVariantInventoryRepository;
+
+    @Autowired
+    private LinkFoodItemPackagingRepository linkFoodItemPackagingRepository;
+
+    @Autowired
+    private LinkFoodItemVariantPackagingRepository linkFoodItemVariantPackagingRepository;
+
+    @Autowired
+    private FoodItemVariantRepository foodItemVariantRepository;
+
+    @Autowired
+    private PackagingItemRepository packagingItemRepository;
+
+    @Autowired
+    private FoodItemRepository foodItemRepository;
+
+    @Autowired
+    private OutGoingInventoryRepository outGoingInventoryRepository;
+
+    @Override
+    @Transactional
+    public OrderResponse createOrder(OrderCreateRequest request) {
+        // Generate order number: ddMMyyyy + zero-padded sequence (e.g., 0109202601)
+        LocalDate today = LocalDate.now();
+        LocalDateTime startOfDay = today.atStartOfDay();
+        LocalDateTime endOfDay = today.atTime(LocalTime.MAX);
+        long todayCount = orderRepository.countByCreatedAtBetween(startOfDay, endOfDay);
+        String datePart = today.format(DateTimeFormatter.ofPattern("ddMMyyyy"));
+        String seqPart = String.format("%02d", todayCount + 1);
+        String orderNumber = datePart + seqPart;
+
+        RestaurantOrder order = RestaurantOrder.builder()
+                .orderNumber(orderNumber)
+                .orderMode(request.getOrderMode() != null ? request.getOrderMode() : "Offline")
+                .status("PLACED")
+                .subtotal(request.getSubtotal() != null ? request.getSubtotal() : 0.0)
+                .tax(request.getTax() != null ? request.getTax() : 0.0)
+                .discount(request.getDiscount() != null ? request.getDiscount() : 0.0)
+                .totalAmount(request.getTotalAmount() != null ? request.getTotalAmount() : 0.0)
+                .totalProfit(request.getTotalProfit() != null ? request.getTotalProfit() : 0.0)
+                .notes(request.getNotes())
+                .customerName(request.getCustomerName())
+                .customerPhone(request.getCustomerPhone())
+                .customerAddress(request.getCustomerAddress())
+                .deliveryCharge(request.getDeliveryCharge() != null ? request.getDeliveryCharge() : 0.0)
+                .restaurantDeliveryCharge(request.getRestaurantDeliveryCharge() != null ? request.getRestaurantDeliveryCharge() : 0.0)
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .orderItems(new ArrayList<>())
+                .build();
+
+        RestaurantOrder savedOrder = orderRepository.save(order);
+
+        if (request.getItems() != null && !request.getItems().isEmpty()) {
+            for (OrderItemDto itemDto : request.getItems()) {
+                int qty = itemDto.getQuantity() != null && itemDto.getQuantity() > 0 ? itemDto.getQuantity() : 1;
+
+                String itemImg = itemDto.getImageUrl();
+                if (itemImg == null || itemImg.trim().isEmpty() || itemImg.contains("unsplash.com")) {
+                    if (itemDto.getFoodItemId() != null && itemDto.getFoodItemId() > 0) {
+                        FoodItem foodItem = foodItemRepository.findById(itemDto.getFoodItemId()).orElse(null);
+                        if (foodItem != null && foodItem.getImageUrl() != null && !foodItem.getImageUrl().trim().isEmpty()) {
+                            itemImg = foodItem.getImageUrl();
+                        }
+                    }
+                }
+
+                RestaurantOrderItem item = RestaurantOrderItem.builder()
+                        .order(savedOrder)
+                        .foodItemId(itemDto.getFoodItemId() != null ? itemDto.getFoodItemId() : 0L)
+                        .foodItemName(itemDto.getFoodItemName() != null ? itemDto.getFoodItemName() : "Item")
+                        .variantId(itemDto.getVariantId())
+                        .variantName(itemDto.getVariantName())
+                        .imageUrl(itemImg)
+                        .foodType(itemDto.getFoodType())
+                        .quantity(qty)
+                        .unitPrice(itemDto.getUnitPrice() != null ? itemDto.getUnitPrice() : 0.0)
+                        .totalPrice(itemDto.getTotalPrice() != null ? itemDto.getTotalPrice() : 0.0)
+                        .profitAmount(itemDto.getProfitAmount() != null ? itemDto.getProfitAmount() : 0.0)
+                        .build();
+
+                savedOrder.getOrderItems().add(item);
+
+                // Inventory & Packaging Deductions
+                processDeductions(savedOrder, itemDto, qty);
+            }
+            orderRepository.save(savedOrder);
+        }
+
+        return mapToOrderResponse(savedOrder);
+    }
+
+    private void processDeductions(RestaurantOrder order, OrderItemDto itemDto, int quantity) {
+        Long foodItemId = itemDto.getFoodItemId();
+        String variantName = itemDto.getVariantName();
+        Long variantId = itemDto.getVariantId();
+
+        boolean isVariant = (variantId != null) || (variantName != null && !variantName.trim().isEmpty());
+
+        if (isVariant) {
+            FoodItemVariant variant = null;
+            if (variantId != null) {
+                variant = foodItemVariantRepository.findById(variantId).orElse(null);
+            }
+            if (variant == null && foodItemId != null && variantName != null) {
+                List<FoodItemVariant> variants = foodItemVariantRepository.findByFoodItemId(foodItemId);
+                variant = variants.stream()
+                        .filter(v -> v.getVariantName().equalsIgnoreCase(variantName.trim()))
+                        .findFirst()
+                        .orElse(null);
+            }
+
+            if (variant != null) {
+                // 1. Variant Ingredients -> Outgoing Inventory
+                List<LinkFoodItemVariantInventory> varIngredients = linkFoodItemVariantInventoryRepository.findByVariantId(variant.getId());
+                for (LinkFoodItemVariantInventory link : varIngredients) {
+                    if (link.getInventoryItem() != null) {
+                        double unitSizeDeduct = (link.getUnitSize() != null ? link.getUnitSize() : 0.0) * quantity;
+                        double amountDeduct = (link.getAmount() != null ? link.getAmount() : 0.0) * quantity;
+
+                        OutGoingInventory outgoing = OutGoingInventory.builder()
+                                .order(order)
+                                .timestamp(LocalDateTime.now())
+                                .transactionType(TransactionType.Sold)
+                                .category(link.getInventoryItem().getCategory())
+                                .item(link.getInventoryItem())
+                                .unitSize(unitSizeDeduct)
+                                .unitType(link.getUnitType())
+                                .amount(amountDeduct)
+                                .imageUrl(null)
+                                .build();
+                        outGoingInventoryRepository.save(outgoing);
+                    }
+                }
+
+                // 2. Variant Packaging -> Deduct Stock
+                List<LinkFoodItemVariantPackaging> varPackagings = linkFoodItemVariantPackagingRepository.findByVariantId(variant.getId());
+                if (!varPackagings.isEmpty()) {
+                    for (LinkFoodItemVariantPackaging link : varPackagings) {
+                        if (link.getPackagingItem() != null) {
+                            PackagingItem pkg = link.getPackagingItem();
+                            double qty = (link.getQuantity() != null ? link.getQuantity() : 1.0) * quantity;
+                            double currentStock = pkg.getCurrentStock() != null ? pkg.getCurrentStock() : 0.0;
+                            double totalUsed = pkg.getTotalUsed() != null ? pkg.getTotalUsed() : 0.0;
+
+                            pkg.setCurrentStock(Math.max(0.0, currentStock - qty));
+                            pkg.setTotalUsed(totalUsed + qty);
+                            pkg.setUpdatedAt(LocalDateTime.now());
+                            packagingItemRepository.save(pkg);
+                        }
+                    }
+                } else if (variant.getPackagingItem() != null) {
+                    PackagingItem pkg = variant.getPackagingItem();
+                    double usedCount = 1.0 * quantity;
+                    double currentStock = pkg.getCurrentStock() != null ? pkg.getCurrentStock() : 0.0;
+                    double totalUsed = pkg.getTotalUsed() != null ? pkg.getTotalUsed() : 0.0;
+
+                    pkg.setCurrentStock(Math.max(0.0, currentStock - usedCount));
+                    pkg.setTotalUsed(totalUsed + usedCount);
+                    pkg.setUpdatedAt(LocalDateTime.now());
+                    packagingItemRepository.save(pkg);
+                }
+            }
+        } else if (foodItemId != null) {
+            // 1. Non-variant Ingredients -> Outgoing Inventory
+            List<LinkFoodItemInventory> ingredients = linkFoodItemInventoryRepository.findByFoodItemId(foodItemId);
+            for (LinkFoodItemInventory link : ingredients) {
+                if (link.getInventoryItem() != null) {
+                    double unitSizeDeduct = (link.getUnitSize() != null ? link.getUnitSize() : 0.0) * quantity;
+                    double amountDeduct = (link.getAmount() != null ? link.getAmount() : 0.0) * quantity;
+
+                    OutGoingInventory outgoing = OutGoingInventory.builder()
+                            .order(order)
+                            .timestamp(LocalDateTime.now())
+                            .transactionType(TransactionType.Sold)
+                            .category(link.getInventoryItem().getCategory())
+                            .item(link.getInventoryItem())
+                            .unitSize(unitSizeDeduct)
+                            .unitType(link.getUnitType())
+                            .amount(amountDeduct)
+                            .imageUrl(null)
+                            .build();
+                    outGoingInventoryRepository.save(outgoing);
+                }
+            }
+
+            // 2. Non-variant Packaging -> Deduct Stock
+            List<LinkFoodItemPackaging> packagings = linkFoodItemPackagingRepository.findByFoodItemId(foodItemId);
+            for (LinkFoodItemPackaging link : packagings) {
+                if (link.getPackagingItem() != null) {
+                    PackagingItem pkg = link.getPackagingItem();
+                    double perItemQty = link.getQuantity() != null && link.getQuantity() > 0 ? link.getQuantity() : 1.0;
+                    double usedCount = perItemQty * quantity;
+                    double currentStock = pkg.getCurrentStock() != null ? pkg.getCurrentStock() : 0.0;
+                    double totalUsed = pkg.getTotalUsed() != null ? pkg.getTotalUsed() : 0.0;
+
+                    pkg.setCurrentStock(Math.max(0.0, currentStock - usedCount));
+                    pkg.setTotalUsed(totalUsed + usedCount);
+                    pkg.setUpdatedAt(LocalDateTime.now());
+                    packagingItemRepository.save(pkg);
+                }
+            }
+        }
+    }
+
+    private void restorePackaging(RestaurantOrderItem orderItem) {
+        Long foodItemId = orderItem.getFoodItemId();
+        String variantName = orderItem.getVariantName();
+        Long variantId = orderItem.getVariantId();
+        int quantity = orderItem.getQuantity() != null && orderItem.getQuantity() > 0 ? orderItem.getQuantity() : 1;
+
+        boolean isVariant = (variantId != null) || (variantName != null && !variantName.trim().isEmpty());
+
+        if (isVariant) {
+            FoodItemVariant variant = null;
+            if (variantId != null) {
+                variant = foodItemVariantRepository.findById(variantId).orElse(null);
+            }
+            if (variant == null && foodItemId != null && variantName != null) {
+                List<FoodItemVariant> variants = foodItemVariantRepository.findByFoodItemId(foodItemId);
+                variant = variants.stream()
+                        .filter(v -> v.getVariantName().equalsIgnoreCase(variantName.trim()))
+                        .findFirst()
+                        .orElse(null);
+            }
+
+            if (variant != null) {
+                List<LinkFoodItemVariantPackaging> varPackagings = linkFoodItemVariantPackagingRepository.findByVariantId(variant.getId());
+                if (!varPackagings.isEmpty()) {
+                    for (LinkFoodItemVariantPackaging link : varPackagings) {
+                        if (link.getPackagingItem() != null) {
+                            PackagingItem pkg = link.getPackagingItem();
+                            double qty = (link.getQuantity() != null ? link.getQuantity() : 1.0) * quantity;
+                            double currentStock = pkg.getCurrentStock() != null ? pkg.getCurrentStock() : 0.0;
+                            double totalUsed = pkg.getTotalUsed() != null ? pkg.getTotalUsed() : 0.0;
+
+                            pkg.setCurrentStock(currentStock + qty);
+                            pkg.setTotalUsed(Math.max(0.0, totalUsed - qty));
+                            pkg.setUpdatedAt(LocalDateTime.now());
+                            packagingItemRepository.save(pkg);
+                        }
+                    }
+                } else if (variant.getPackagingItem() != null) {
+                    PackagingItem pkg = variant.getPackagingItem();
+                    double usedCount = 1.0 * quantity;
+                    double currentStock = pkg.getCurrentStock() != null ? pkg.getCurrentStock() : 0.0;
+                    double totalUsed = pkg.getTotalUsed() != null ? pkg.getTotalUsed() : 0.0;
+
+                    pkg.setCurrentStock(currentStock + usedCount);
+                    pkg.setTotalUsed(Math.max(0.0, totalUsed - usedCount));
+                    pkg.setUpdatedAt(LocalDateTime.now());
+                    packagingItemRepository.save(pkg);
+                }
+            }
+        } else if (foodItemId != null) {
+            List<LinkFoodItemPackaging> packagings = linkFoodItemPackagingRepository.findByFoodItemId(foodItemId);
+            for (LinkFoodItemPackaging link : packagings) {
+                if (link.getPackagingItem() != null) {
+                    PackagingItem pkg = link.getPackagingItem();
+                    double perItemQty = link.getQuantity() != null && link.getQuantity() > 0 ? link.getQuantity() : 1.0;
+                    double usedCount = perItemQty * quantity;
+                    double currentStock = pkg.getCurrentStock() != null ? pkg.getCurrentStock() : 0.0;
+                    double totalUsed = pkg.getTotalUsed() != null ? pkg.getTotalUsed() : 0.0;
+
+                    pkg.setCurrentStock(currentStock + usedCount);
+                    pkg.setTotalUsed(Math.max(0.0, totalUsed - usedCount));
+                    pkg.setUpdatedAt(LocalDateTime.now());
+                    packagingItemRepository.save(pkg);
+                }
+            }
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<OrderResponse> getAllOrders(String fromDate, String toDate) {
+        List<RestaurantOrder> orders;
+        if ("ALL".equalsIgnoreCase(fromDate)) {
+            orders = orderRepository.findAllByOrderByCreatedAtDesc();
+        } else if (fromDate != null && !fromDate.trim().isEmpty() && toDate != null && !toDate.trim().isEmpty()) {
+            LocalDateTime start = parseStartOfDay(fromDate);
+            LocalDateTime end = parseEndOfDay(toDate);
+            orders = orderRepository.findByCreatedAtBetweenOrderByCreatedAtDesc(start, end);
+        } else if (fromDate != null && !fromDate.trim().isEmpty()) {
+            LocalDateTime start = parseStartOfDay(fromDate);
+            LocalDateTime end = LocalDateTime.now().toLocalDate().atTime(23, 59, 59, 999999999);
+            orders = orderRepository.findByCreatedAtBetweenOrderByCreatedAtDesc(start, end);
+        } else if (toDate != null && !toDate.trim().isEmpty()) {
+            LocalDateTime start = LocalDateTime.of(2000, 1, 1, 0, 0, 0);
+            LocalDateTime end = parseEndOfDay(toDate);
+            orders = orderRepository.findByCreatedAtBetweenOrderByCreatedAtDesc(start, end);
+        } else {
+            LocalDateTime startOfDay = LocalDateTime.now().toLocalDate().atStartOfDay();
+            LocalDateTime endOfDay = LocalDateTime.now().toLocalDate().atTime(23, 59, 59, 999999999);
+            orders = orderRepository.findByCreatedAtBetweenOrderByCreatedAtDesc(startOfDay, endOfDay);
+        }
+        return orders.stream()
+                .map(this::mapToOrderResponse)
+                .collect(Collectors.toList());
+    }
+
+    private LocalDateTime parseStartOfDay(String dateStr) {
+        try {
+            return java.time.LocalDate.parse(dateStr.trim()).atStartOfDay();
+        } catch (Exception e) {
+            return LocalDateTime.now().toLocalDate().atStartOfDay();
+        }
+    }
+
+    private LocalDateTime parseEndOfDay(String dateStr) {
+        try {
+            return java.time.LocalDate.parse(dateStr.trim()).atTime(23, 59, 59, 999999999);
+        } catch (Exception e) {
+            return LocalDateTime.now().toLocalDate().atTime(23, 59, 59, 999999999);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public OrderResponse getOrderById(Long id) {
+        RestaurantOrder order = orderRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found with ID: " + id));
+        return mapToOrderResponse(order);
+    }
+
+    @Override
+    @Transactional
+    public OrderResponse updateOrderStatus(Long id, String status) {
+        RestaurantOrder order = orderRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found with ID: " + id));
+
+        order.setStatus(status.toUpperCase());
+        order.setUpdatedAt(LocalDateTime.now());
+        RestaurantOrder updated = orderRepository.save(order);
+        return mapToOrderResponse(updated);
+    }
+
+    @Override
+    @Transactional
+    public OrderResponse updateOrderDateTime(Long id, LocalDateTime newCreatedAt) {
+        RestaurantOrder order = orderRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found with ID: " + id));
+
+        order.setCreatedAt(newCreatedAt);
+        order.setUpdatedAt(LocalDateTime.now());
+        RestaurantOrder updated = orderRepository.save(order);
+
+        List<OutGoingInventory> outgoingList = outGoingInventoryRepository.findByOrderId(order.getId());
+        if (outgoingList != null && !outgoingList.isEmpty()) {
+            for (OutGoingInventory outgoing : outgoingList) {
+                outgoing.setTimestamp(newCreatedAt);
+            }
+            outGoingInventoryRepository.saveAll(outgoingList);
+        }
+
+        return mapToOrderResponse(updated);
+    }
+
+    @Override
+    @Transactional
+    public ApiResponse deleteOrder(Long id) {
+        RestaurantOrder order = orderRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found with ID: " + id));
+
+        // 1. Restore packaging item stock
+        if (order.getOrderItems() != null) {
+            for (RestaurantOrderItem item : order.getOrderItems()) {
+                restorePackaging(item);
+            }
+        }
+
+        // 2. Delete outgoing inventory records linked to this order to restore inventory stock without logging transaction
+        List<OutGoingInventory> linkedOutgoing = outGoingInventoryRepository.findByOrderId(order.getId());
+        if (linkedOutgoing != null && !linkedOutgoing.isEmpty()) {
+            outGoingInventoryRepository.deleteAll(linkedOutgoing);
+        } else if (order.getCreatedAt() != null) {
+            // Fallback for legacy orders where order_id was not populated
+            LocalDateTime startWindow = order.getCreatedAt().minusMinutes(2);
+            LocalDateTime endWindow = order.getCreatedAt().plusMinutes(2);
+            List<OutGoingInventory> legacyOutgoing = outGoingInventoryRepository.findAll().stream()
+                    .filter(o -> o.getOrder() == null && o.getTransactionType() == TransactionType.Sold)
+                    .filter(o -> o.getTimestamp() != null && !o.getTimestamp().isBefore(startWindow) && !o.getTimestamp().isAfter(endWindow))
+                    .collect(Collectors.toList());
+            if (!legacyOutgoing.isEmpty()) {
+                outGoingInventoryRepository.deleteAll(legacyOutgoing);
+            }
+        }
+
+        // 3. Delete the order
+        orderRepository.delete(order);
+        return new ApiResponse(200, "Order deleted successfully");
+    }
+
+    private OrderResponse mapToOrderResponse(RestaurantOrder order) {
+        List<OrderItemDto> itemDtos = new ArrayList<>();
+        if (order.getOrderItems() != null) {
+            for (RestaurantOrderItem item : order.getOrderItems()) {
+                itemDtos.add(OrderItemDto.builder()
+                        .id(item.getId())
+                        .foodItemId(item.getFoodItemId())
+                        .foodItemName(item.getFoodItemName())
+                        .variantId(item.getVariantId())
+                        .variantName(item.getVariantName())
+                        .imageUrl(item.getImageUrl())
+                        .foodType(item.getFoodType())
+                        .quantity(item.getQuantity())
+                        .unitPrice(item.getUnitPrice())
+                        .totalPrice(item.getTotalPrice())
+                        .profitAmount(item.getProfitAmount())
+                        .build());
+            }
+        }
+
+        return OrderResponse.builder()
+                .id(order.getId())
+                .orderNumber(order.getOrderNumber())
+                .orderMode(order.getOrderMode())
+                .status(order.getStatus())
+                .subtotal(order.getSubtotal())
+                .tax(order.getTax())
+                .discount(order.getDiscount())
+                .totalAmount(order.getTotalAmount())
+                .totalProfit(order.getTotalProfit())
+                .notes(order.getNotes())
+                .customerName(order.getCustomerName())
+                .customerPhone(order.getCustomerPhone())
+                .customerAddress(order.getCustomerAddress())
+                .deliveryCharge(order.getDeliveryCharge() != null ? order.getDeliveryCharge() : 0.0)
+                .restaurantDeliveryCharge(order.getRestaurantDeliveryCharge() != null ? order.getRestaurantDeliveryCharge() : 0.0)
+                .createdAt(order.getCreatedAt())
+                .updatedAt(order.getUpdatedAt())
+                .items(itemDtos)
+                .build();
+    }
+}

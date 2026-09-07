@@ -1,0 +1,2483 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  ShoppingBag,
+  Plus,
+  Search,
+  Trash2,
+  Minus,
+  ArrowLeft,
+  Store,
+  Bike,
+  Clock,
+  MoreHorizontal,
+  X,
+  Eye,
+  Utensils,
+  TrendingUp,
+  ChevronDown,
+  ChevronUp,
+  Printer,
+  Calendar,
+  Loader2,
+  Pencil
+} from 'lucide-react';
+import {
+  fetchOrdersAll,
+  createOrder,
+  deleteOrder,
+  fetchMenuCategories,
+  fetchAllFoodItems,
+  fetchDeliveryApps
+} from '../apiConfig';
+import { EditOrderDateTimeModal } from './EditOrderDateTimeModal';
+
+interface ChannelPrice {
+  channelName: string;
+  price: number;
+  commissionPercentage?: number;
+  profitAmount?: number;
+}
+
+interface FoodItemVariant {
+  id?: number;
+  name: string;
+  variantName?: string;
+  prices?: { [key: string]: number | string };
+  channelPrices?: ChannelPrice[];
+  packagingCost?: number;
+  ingredients?: any[];
+  packagings?: any[];
+}
+
+interface FoodItem {
+  id: number;
+  name: string;
+  description?: string;
+  foodType: 'veg' | 'non-veg' | 'egg';
+  imageUrl?: string;
+  categoryIds?: number[];
+  categories?: { id: number; name: string }[];
+  isVariant?: boolean;
+  price?: number | string;
+  channelPrices?: ChannelPrice[];
+  variants?: FoodItemVariant[];
+  linkedIngredients?: any[];
+  linkedPackagings?: any[];
+  conditions?: { name: string; percentage: number }[];
+}
+
+interface MenuCategory {
+  id: number;
+  name: string;
+}
+
+interface DeliveryApp {
+  id: number;
+  name: string;
+  commission: number;
+  logoUrl?: string;
+  imageUrl?: string;
+}
+
+interface CartItem {
+  cartId: string;
+  foodItemId: number;
+  foodItemName: string;
+  variantId?: number;
+  variantName?: string;
+  imageUrl?: string;
+  foodType: 'veg' | 'non-veg' | 'egg';
+  unitPrice: number;
+  unitProfit: number;
+  quantity: number;
+  totalPrice: number;
+  totalProfit: number;
+}
+
+interface OrderItemDto {
+  id?: number;
+  foodItemId: number;
+  foodItemName: string;
+  variantId?: number;
+  variantName?: string;
+  imageUrl?: string;
+  foodType?: string;
+  quantity: number;
+  unitPrice: number;
+  totalPrice: number;
+  profitAmount?: number;
+}
+
+interface Order {
+  id: number;
+  orderNumber: string;
+  orderMode: string;
+  status: string;
+  subtotal: number;
+  tax: number;
+  discount: number;
+  totalAmount: number;
+  totalProfit?: number;
+  notes?: string;
+  customerName?: string;
+  customerPhone?: string;
+  customerAddress?: string;
+  deliveryCharge?: number;
+  restaurantDeliveryCharge?: number;
+  createdAt: string;
+  updatedAt?: string;
+  items: OrderItemDto[];
+}
+
+interface OrdersProps {
+  triggerToast?: (message: string) => void;
+}
+
+export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
+  // State: Orders List & Views
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [isLoadingOrders, setIsLoadingOrders] = useState<boolean>(true);
+  const [isCreatingOrder, setIsCreatingOrder] = useState<boolean>(false);
+  
+  // Filters: Channel Dropdown Filter
+  const [selectedChannelFilter, setSelectedChannelFilter] = useState<string>('ALL');
+
+  // Date Range Filter States
+  const todayStr = useMemo(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }, []);
+
+  const [fromDate, setFromDate] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [toDate, setToDate] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+
+  const [appliedFromDate, setAppliedFromDate] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [appliedToDate, setAppliedToDate] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+
+  // State: POS / Order Creation Menu Data
+  const [categories, setCategories] = useState<MenuCategory[]>([]);
+  const [foodItems, setFoodItems] = useState<FoodItem[]>([]);
+  const [deliveryApps, setDeliveryApps] = useState<DeliveryApp[]>([]);
+  const [isLoadingMenu, setIsLoadingMenu] = useState<boolean>(false);
+
+  // State: POS Selection & Filters
+  const [selectedCategory, setSelectedCategory] = useState<number | 'ALL'>('ALL');
+  const [menuSearchQuery, setMenuSearchQuery] = useState<string>('');
+  const [selectedOrderMode, setSelectedOrderMode] = useState<string>('Offline');
+
+  // State: Cart / Bill Overview
+  const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [customerName, setCustomerName] = useState<string>('');
+  const [customerPhone, setCustomerPhone] = useState<string>('');
+  const [customerAddress, setCustomerAddress] = useState<string>('');
+  const [deliveryCharge, setDeliveryCharge] = useState<string>('');
+  const [restaurantDeliveryCharge, setRestaurantDeliveryCharge] = useState<string>('');
+  const [orderNotes, setOrderNotes] = useState<string>('');
+  const [isSubmittingOrder, setIsSubmittingOrder] = useState<boolean>(false);
+
+  // State: Modals & Collapsible Sections
+  const [detailModalItem, setDetailModalItem] = useState<FoodItem | null>(null);
+  const [variantModalItem, setVariantModalItem] = useState<FoodItem | null>(null);
+  const [selectedVariant, setSelectedVariant] = useState<FoodItemVariant | null>(null);
+  const [variantQuantity, setVariantQuantity] = useState<number>(1);
+  const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
+  const [orderToDelete, setOrderToDelete] = useState<Order | null>(null);
+  const [orderToEditDateTime, setOrderToEditDateTime] = useState<Order | null>(null);
+  const [isDeletingOrder, setIsDeletingOrder] = useState<boolean>(false);
+  const [isIngredientsOpen, setIsIngredientsOpen] = useState<boolean>(false);
+  const [isPackagingOpen, setIsPackagingOpen] = useState<boolean>(false);
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  const notify = (msg: string) => {
+    if (triggerToast) {
+      triggerToast(msg);
+    }
+  };
+
+  useEffect(() => {
+    loadOrders(appliedFromDate, appliedToDate);
+    loadDeliveryApps();
+    loadMenuData();
+  }, []);
+
+  const loadOrders = async (fDate?: string, tDate?: string) => {
+    try {
+      setIsLoadingOrders(true);
+      const from = fDate !== undefined ? fDate : appliedFromDate;
+      const to = tDate !== undefined ? tDate : appliedToDate;
+      const data = await fetchOrdersAll(from, to);
+      setOrders(Array.isArray(data) ? data : []);
+    } catch (err: any) {
+      console.error('Failed to load orders', err);
+    } finally {
+      setIsLoadingOrders(false);
+    }
+  };
+
+  const handleApplyDateFilter = () => {
+    setAppliedFromDate(fromDate);
+    setAppliedToDate(toDate);
+    loadOrders(fromDate, toDate);
+  };
+
+  const handleResetToToday = () => {
+    setFromDate(todayStr);
+    setToDate(todayStr);
+    setAppliedFromDate(todayStr);
+    setAppliedToDate(todayStr);
+    loadOrders(todayStr, todayStr);
+  };
+
+  const loadDeliveryApps = async () => {
+    try {
+      const appData = await fetchDeliveryApps().catch(() => []);
+      const apps: DeliveryApp[] = (Array.isArray(appData) ? appData : []).map((a: any) => ({
+        ...a,
+        imageUrl: a.imageUrl || a.logoUrl || ''
+      }));
+      setDeliveryApps(apps);
+      if (apps.length > 0) {
+        setSelectedOrderMode(prev => {
+          if (!prev || !apps.some(a => a.name.toLowerCase() === prev.toLowerCase())) {
+            return apps[0].name;
+          }
+          return prev;
+        });
+      }
+    } catch (err) {
+      console.error('Failed to load delivery apps', err);
+    }
+  };
+
+  const loadMenuData = async () => {
+    try {
+      setIsLoadingMenu(true);
+      const [catData, itemData, appData] = await Promise.all([
+        fetchMenuCategories().catch(() => []),
+        fetchAllFoodItems().catch(() => []),
+        fetchDeliveryApps().catch(() => [])
+      ]);
+      setCategories(Array.isArray(catData) ? catData : []);
+      const apps: DeliveryApp[] = (Array.isArray(appData) ? appData : []).map((a: any) => ({
+        ...a,
+        imageUrl: a.imageUrl || a.logoUrl || ''
+      }));
+      setDeliveryApps(apps);
+      if (apps.length > 0) {
+        setSelectedOrderMode(prev => {
+          if (!prev || !apps.some(a => a.name.toLowerCase() === prev.toLowerCase())) {
+            return apps[0].name;
+          }
+          return prev;
+        });
+      }
+
+      const normalizedItems: FoodItem[] = (Array.isArray(itemData) ? itemData : []).map((item: any) => {
+        const isVar = Boolean(item.isVariant && item.variants && item.variants.length > 0);
+        const mappedVariants: FoodItemVariant[] = (item.variants || []).map((v: any) => {
+          const vPrices: { [key: string]: number | string } = {};
+          (v.channelPrices || []).forEach((cp: any) => {
+            if (cp.channelName) {
+              vPrices[cp.channelName] = cp.price;
+              if (cp.channelName.toLowerCase() === 'offline') {
+                vPrices['Offline'] = cp.price;
+              }
+            }
+          });
+          const vName = v.variantName || v.name || 'Variant';
+          const varPkgs = v.packagings && v.packagings.length > 0
+            ? v.packagings
+            : (v.packagingItem ? [{ packagingItemId: v.packagingItem.id, packagingItemName: v.packagingItem.name, quantity: 1, cost: v.packagingCost || 0 }] : []);
+
+          return {
+            id: v.id,
+            name: vName,
+            variantName: vName,
+            prices: vPrices,
+            channelPrices: v.channelPrices || [],
+            packagingCost: v.packagingCost,
+            ingredients: v.ingredients || [],
+            packagings: varPkgs
+          };
+        });
+
+        return {
+          ...item,
+          name: item.name,
+          foodType: item.foodType || 'veg',
+          isVariant: isVar,
+          variants: mappedVariants,
+          channelPrices: item.channelPrices || [],
+          linkedIngredients: item.linkedIngredients || [],
+          linkedPackagings: item.linkedPackagings || [],
+          conditions: item.conditions || []
+        };
+      });
+
+      setFoodItems(normalizedItems);
+    } catch (err: any) {
+      console.error('Failed to load menu data', err);
+    } finally {
+      setIsLoadingMenu(false);
+    }
+  };
+
+  // Helper: Calculate item price based on selected order mode
+  const getItemPriceForMode = (item: FoodItem, mode: string, variant?: FoodItemVariant): number => {
+    const modeKey = mode.toLowerCase();
+
+    if (variant) {
+      // 1. Check variant.channelPrices first
+      if (variant.channelPrices && variant.channelPrices.length > 0) {
+        const cp = variant.channelPrices.find(p => p.channelName.toLowerCase() === modeKey);
+        if (cp && cp.price > 0) return cp.price;
+        const offCp = variant.channelPrices.find(p => p.channelName.toLowerCase() === 'offline');
+        if (offCp && offCp.price > 0) return offCp.price;
+      }
+
+      // 2. Check variant.prices map
+      const variantPrices = variant.prices || {};
+      for (const [k, v] of Object.entries(variantPrices)) {
+        if (k.toLowerCase() === modeKey) {
+          const num = typeof v === 'number' ? v : parseFloat(v as string);
+          if (!isNaN(num) && num > 0) return num;
+        }
+      }
+      const offVal = variantPrices['Offline'] || variantPrices['offline'];
+      const numOff = typeof offVal === 'number' ? offVal : parseFloat(offVal as string);
+      if (!isNaN(numOff) && numOff > 0) return numOff;
+
+      // 3. Fallback to any positive price in variantPrices
+      for (const v of Object.values(variantPrices)) {
+        const num = typeof v === 'number' ? v : parseFloat(v as string);
+        if (!isNaN(num) && num > 0) return num;
+      }
+
+      return 0;
+    }
+
+    if (item.isVariant && item.variants && item.variants.length > 0) {
+      const prices = item.variants.map(v => getItemPriceForMode(item, mode, v)).filter(p => p > 0);
+      return prices.length > 0 ? Math.min(...prices) : 0;
+    }
+
+    const channel = (item.channelPrices || []).find(cp => cp.channelName.toLowerCase() === modeKey);
+    if (channel && channel.price > 0) {
+      return channel.price;
+    }
+    const offChannel = (item.channelPrices || []).find(cp => cp.channelName.toLowerCase() === 'offline');
+    if (offChannel && offChannel.price > 0) {
+      return offChannel.price;
+    }
+    const baseP = typeof item.price === 'number' ? item.price : parseFloat(item.price as string);
+    return !isNaN(baseP) && baseP > 0 ? baseP : 0;
+  };
+
+  // Helper: Calculate profit for item or variant under specific mode
+  const getItemProfitForMode = (item: FoodItem, mode: string, variant?: FoodItemVariant): number => {
+    const modeKey = mode.toLowerCase();
+
+    if (!variant && item.isVariant && item.variants && item.variants.length > 0) {
+      const sorted = [...item.variants].sort((a, b) => getItemPriceForMode(item, mode, a) - getItemPriceForMode(item, mode, b));
+      return getItemProfitForMode(item, mode, sorted[0]);
+    }
+
+    // 1. Check if channelPrices has stored profitAmount
+    if (variant && variant.channelPrices && variant.channelPrices.length > 0) {
+      const cp = variant.channelPrices.find(p => p.channelName.toLowerCase() === modeKey);
+      if (cp && typeof cp.profitAmount === 'number') {
+        return cp.profitAmount;
+      }
+      const offCp = variant.channelPrices.find(p => p.channelName.toLowerCase() === 'offline');
+      if (offCp && typeof offCp.profitAmount === 'number') {
+        return offCp.profitAmount;
+      }
+    } else if (item.channelPrices && item.channelPrices.length > 0) {
+      const cp = item.channelPrices.find(p => p.channelName.toLowerCase() === modeKey);
+      if (cp && typeof cp.profitAmount === 'number') {
+        return cp.profitAmount;
+      }
+      const offCp = item.channelPrices.find(p => p.channelName.toLowerCase() === 'offline');
+      if (offCp && typeof offCp.profitAmount === 'number') {
+        return offCp.profitAmount;
+      }
+    }
+
+    // 2. Dynamic Profit Calculation
+    const price = getItemPriceForMode(item, mode, variant);
+    if (price <= 0) return 0;
+
+    let baseRawCost = 0;
+    if (variant) {
+      const ingCost = (variant.ingredients || []).reduce((acc: number, ing: any) => acc + (ing.amount || 0), 0);
+      const pkgCost = variant.packagingCost || 0;
+      baseRawCost = ingCost + pkgCost;
+    } else {
+      const ingCost = (item.linkedIngredients || []).reduce((acc: number, ing: any) => acc + (ing.amount || 0), 0);
+      const pkgCost = (item.linkedPackagings || []).reduce((acc: number, pkg: any) => acc + (pkg.cost || 0), 0);
+      baseRawCost = ingCost + pkgCost;
+    }
+
+    const totalMarkupPercent = (item.conditions || []).reduce((acc: number, c: any) => acc + (Number(c.percentage) || 0), 0);
+    const targetBaseCost = Math.round(baseRawCost * (1 + totalMarkupPercent / 100));
+
+    if (modeKey === 'offline') {
+      return Math.round((price - targetBaseCost) * 100) / 100;
+    } else {
+      const app = deliveryApps.find(a => a.name.toLowerCase() === modeKey);
+      const commission = app ? app.commission : 20;
+      const cut = price * (commission / 100);
+      const netPayout = price - cut;
+      return Math.round((netPayout - targetBaseCost) * 100) / 100;
+    }
+  };
+
+  // When selectedOrderMode changes, recalculate cart items prices and profits
+  useEffect(() => {
+    if (cartItems.length === 0) return;
+    const updated = cartItems.map(cItem => {
+      const item = foodItems.find(f => f.id === cItem.foodItemId);
+      if (!item) return cItem;
+      let newPrice = cItem.unitPrice;
+      let newProfit = cItem.unitProfit;
+
+      if (cItem.variantName && item.variants) {
+        const v = item.variants.find(varItem => varItem.name === cItem.variantName);
+        if (v) {
+          newPrice = getItemPriceForMode(item, selectedOrderMode, v);
+          newProfit = getItemProfitForMode(item, selectedOrderMode, v);
+        }
+      } else {
+        newPrice = getItemPriceForMode(item, selectedOrderMode);
+        newProfit = getItemProfitForMode(item, selectedOrderMode);
+      }
+      return {
+        ...cItem,
+        unitPrice: newPrice,
+        unitProfit: newProfit,
+        totalPrice: Math.round(newPrice * cItem.quantity * 100) / 100,
+        totalProfit: Math.round(newProfit * cItem.quantity * 100) / 100
+      };
+    });
+    setCartItems(updated);
+  }, [selectedOrderMode]);
+
+  // Cart operations
+  const handleAddToCart = (item: FoodItem) => {
+    if (item.isVariant && item.variants && item.variants.length > 0) {
+      setVariantModalItem(item);
+      setSelectedVariant(item.variants[0]);
+      setVariantQuantity(1);
+      return;
+    }
+
+    const price = getItemPriceForMode(item, selectedOrderMode);
+    const profit = getItemProfitForMode(item, selectedOrderMode);
+    const cartId = 'item-' + item.id;
+    const existingIndex = cartItems.findIndex(c => c.cartId === cartId);
+
+    if (existingIndex >= 0) {
+      const updated = [...cartItems];
+      updated[existingIndex].quantity += 1;
+      updated[existingIndex].totalPrice = Math.round(updated[existingIndex].quantity * updated[existingIndex].unitPrice * 100) / 100;
+      updated[existingIndex].totalProfit = Math.round(updated[existingIndex].quantity * updated[existingIndex].unitProfit * 100) / 100;
+      setCartItems(updated);
+    } else {
+      const newItem: CartItem = {
+        cartId,
+        foodItemId: item.id,
+        foodItemName: item.name,
+        imageUrl: item.imageUrl,
+        foodType: item.foodType || 'veg',
+        unitPrice: price,
+        unitProfit: profit,
+        quantity: 1,
+        totalPrice: price,
+        totalProfit: profit
+      };
+      setCartItems([...cartItems, newItem]);
+    }
+  };
+
+  const handleAddVariantToCart = () => {
+    if (!variantModalItem || !selectedVariant) return;
+    const price = getItemPriceForMode(variantModalItem, selectedOrderMode, selectedVariant);
+    const profit = getItemProfitForMode(variantModalItem, selectedOrderMode, selectedVariant);
+    const varName = selectedVariant.name || (selectedVariant as any).variantName || 'Variant';
+    const cartId = 'variant-' + variantModalItem.id + '-' + (selectedVariant.id || varName);
+    const existingIndex = cartItems.findIndex(c => c.cartId === cartId);
+
+    if (existingIndex >= 0) {
+      const updated = [...cartItems];
+      updated[existingIndex].quantity += variantQuantity;
+      updated[existingIndex].totalPrice = Math.round(updated[existingIndex].quantity * updated[existingIndex].unitPrice * 100) / 100;
+      updated[existingIndex].totalProfit = Math.round(updated[existingIndex].quantity * updated[existingIndex].unitProfit * 100) / 100;
+      setCartItems(updated);
+    } else {
+      const newItem: CartItem = {
+        cartId,
+        foodItemId: variantModalItem.id,
+        foodItemName: variantModalItem.name,
+        variantId: selectedVariant.id,
+        variantName: varName,
+        imageUrl: variantModalItem.imageUrl,
+        foodType: variantModalItem.foodType || 'veg',
+        unitPrice: price,
+        unitProfit: profit,
+        quantity: variantQuantity,
+        totalPrice: Math.round(price * variantQuantity * 100) / 100,
+        totalProfit: Math.round(profit * variantQuantity * 100) / 100
+      };
+      setCartItems([...cartItems, newItem]);
+    }
+
+    setVariantModalItem(null);
+    setSelectedVariant(null);
+    setVariantQuantity(1);
+  };
+
+  const handleUpdateCartQuantity = (cartId: string, delta: number) => {
+    const updated = cartItems
+      .map(item => {
+        if (item.cartId === cartId) {
+          const newQty = item.quantity + delta;
+          return newQty > 0
+            ? {
+                ...item,
+                quantity: newQty,
+                totalPrice: Math.round(newQty * item.unitPrice * 100) / 100,
+                totalProfit: Math.round(newQty * item.unitProfit * 100) / 100
+              }
+            : null;
+        }
+        return item;
+      })
+      .filter(Boolean) as CartItem[];
+    setCartItems(updated);
+  };
+
+  const handleRemoveFromCart = (cartId: string) => {
+    setCartItems(cartItems.filter(c => c.cartId !== cartId));
+  };
+
+  // Numeric delivery charges
+  const numericDeliveryCharge = useMemo(() => {
+    if (selectedOrderMode.toLowerCase() !== 'offline') return 0;
+    const val = parseFloat(deliveryCharge);
+    return !isNaN(val) && val > 0 ? Math.round(val * 100) / 100 : 0;
+  }, [deliveryCharge, selectedOrderMode]);
+
+  const numericRestaurantDeliveryCharge = useMemo(() => {
+    if (selectedOrderMode.toLowerCase() !== 'offline') return 0;
+    const val = parseFloat(restaurantDeliveryCharge);
+    return !isNaN(val) && val > 0 ? Math.round(val * 100) / 100 : 0;
+  }, [restaurantDeliveryCharge, selectedOrderMode]);
+
+  // Computed Subtotal & Grand Total (NO GST)
+  const subtotal = useMemo(() => {
+    return Math.round(cartItems.reduce((sum, item) => sum + item.totalPrice, 0) * 100) / 100;
+  }, [cartItems]);
+
+  const grandTotal = useMemo(() => {
+    return Math.round((subtotal + numericDeliveryCharge) * 100) / 100;
+  }, [subtotal, numericDeliveryCharge]);
+
+  // Computed Total Profit: Item profits minus restaurant delivery share
+  const totalCartProfit = useMemo(() => {
+    const rawProfit = cartItems.reduce((sum, item) => sum + item.totalProfit, 0);
+    const net = rawProfit - numericRestaurantDeliveryCharge;
+    return Math.round(net * 100) / 100;
+  }, [cartItems, numericRestaurantDeliveryCharge]);
+
+  // Submit / Proceed with Order
+  const handleProceedOrder = async () => {
+    if (cartItems.length === 0) {
+      notify('Please add at least one item to proceed.');
+      return;
+    }
+
+    try {
+      setIsSubmittingOrder(true);
+      const isOffline = selectedOrderMode.toLowerCase() === 'offline';
+      const payload = {
+        orderMode: selectedOrderMode,
+        customerName: customerName.trim() || undefined,
+        customerPhone: customerPhone.trim() || undefined,
+        customerAddress: isOffline && customerAddress.trim() ? customerAddress.trim() : undefined,
+        deliveryCharge: numericDeliveryCharge,
+        restaurantDeliveryCharge: numericRestaurantDeliveryCharge,
+        notes: orderNotes.trim() || undefined,
+        subtotal: subtotal,
+        tax: 0,
+        discount: 0,
+        totalAmount: grandTotal,
+        totalProfit: totalCartProfit,
+        items: cartItems.map(c => ({
+          foodItemId: c.foodItemId,
+          foodItemName: c.foodItemName,
+          variantId: c.variantId || null,
+          variantName: c.variantName || null,
+          imageUrl: c.imageUrl || null,
+          foodType: c.foodType || 'veg',
+          quantity: c.quantity,
+          unitPrice: c.unitPrice,
+          totalPrice: c.totalPrice,
+          profitAmount: c.totalProfit
+        }))
+      };
+
+      await createOrder(payload);
+      notify('Order created successfully!');
+
+      setCartItems([]);
+      setCustomerName('');
+      setCustomerPhone('');
+      setCustomerAddress('');
+      setDeliveryCharge('');
+      setRestaurantDeliveryCharge('');
+      setOrderNotes('');
+      setIsCreatingOrder(false);
+
+      await loadOrders();
+    } catch (err: any) {
+      console.error('Failed to create order', err);
+      notify(err.message || 'Failed to place order');
+    } finally {
+      setIsSubmittingOrder(false);
+    }
+  };
+
+  const confirmDeleteOrder = async () => {
+    if (!orderToDelete) return;
+    try {
+      setIsDeletingOrder(true);
+      await deleteOrder(orderToDelete.id);
+      notify('Order deleted successfully');
+      setOrders(orders.filter(o => o.id !== orderToDelete.id));
+      if (receiptOrder && receiptOrder.id === orderToDelete.id) {
+        setReceiptOrder(null);
+      }
+      setOrderToDelete(null);
+    } catch (err: any) {
+      notify(err.message || 'Failed to delete order');
+    } finally {
+      setIsDeletingOrder(false);
+    }
+  };
+
+  const formatOrderTime = (dateStr: string) => {
+    try {
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return dateStr;
+      const now = new Date();
+      const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+      const isSameDay =
+        d.getDate() === now.getDate() &&
+        d.getMonth() === now.getMonth() &&
+        d.getFullYear() === now.getFullYear();
+
+      if (!isSameDay) {
+        const datePart = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+        return `${datePart} • ${timeStr}`;
+      }
+
+      const diffMs = now.getTime() - d.getTime();
+      const diffMins = Math.floor(diffMs / 60000);
+
+      if (diffMins >= 0 && diffMins < 1) return `${timeStr} • Just now`;
+      if (diffMins >= 1 && diffMins < 60) return `${timeStr} • ${diffMins}m ago`;
+      const diffHours = Math.floor(diffMins / 60);
+      if (diffHours >= 1 && diffHours < 24) return `${timeStr} • ${diffHours}h ago`;
+      return timeStr;
+    } catch {
+      return dateStr;
+    }
+  };
+
+  // Helper: Detailed Cost, Ingredients, Packaging, Commission & Profit Breakdown
+  const getOrderCostBreakdown = (order: Order) => {
+    let totalIngCost = 0;
+    let totalPkgCost = 0;
+    let totalCondCost = 0;
+
+    const app = deliveryApps.find(a => a.name.toLowerCase() === order.orderMode.toLowerCase());
+    const commissionPercent = app ? Number(app.commission) || 0 : 0;
+
+    const itemsDetail = (order.items || []).map(it => {
+      const food = foodItems.find(f => f.id === it.foodItemId || f.name.toLowerCase() === it.foodItemName.toLowerCase());
+      const isVar = Boolean(it.variantId || it.variantName);
+      const variant = isVar && food?.variants
+        ? food.variants.find(v => (it.variantId && v.id === it.variantId) || (it.variantName && v.name.toLowerCase() === it.variantName.toLowerCase()))
+        : null;
+
+      // 1. Ingredients with volume
+      const rawIngs = variant?.ingredients || food?.linkedIngredients || [];
+      const ingredients = rawIngs.map((ing: any) => {
+        const name = ing.itemName || ing.name || 'Ingredient';
+        const singleVol = typeof ing.unitSize === 'number' ? ing.unitSize : (parseFloat(ing.volume || ing.unitSize) || 0);
+        const totalVol = singleVol > 0 ? (singleVol * it.quantity) : it.quantity;
+        const unit = ing.unitType || ing.unit || '';
+        const cost = (typeof ing.amount === 'number' ? ing.amount : (parseFloat(ing.amount || ing.cost) || 0)) * it.quantity;
+        return {
+          name,
+          volume: `${Math.round(totalVol * 100) / 100} ${unit}`.trim(),
+          cost: Math.round(cost * 100) / 100
+        };
+      });
+
+      // 2. Packagings list
+      const rawPkgs = (variant as any)?.packagings || food?.linkedPackagings || [];
+      const packagings = rawPkgs.map((pkg: any) => {
+        const name = pkg.packagingItemName || pkg.name || 'Packaging';
+        const qty = (typeof pkg.quantity === 'number' ? pkg.quantity : (parseFloat(pkg.quantity) || 1)) * it.quantity;
+        const cost = (typeof pkg.cost === 'number' ? pkg.cost : (parseFloat(pkg.cost) || 0)) * it.quantity;
+        return {
+          name,
+          quantity: `${Math.round(qty * 100) / 100} ${pkg.unitType || 'Piece'}`.trim(),
+          cost: Math.round(cost * 100) / 100
+        };
+      });
+
+      const itemIngCost = ingredients.reduce((sum: number, i: any) => sum + i.cost, 0);
+      const itemPkgCost = packagings.reduce((sum: number, p: any) => sum + p.cost, 0);
+
+      // Markup / Condition
+      const condPercent = (food?.conditions || []).reduce((sum: number, c: any) => sum + (Number(c.percentage) || 0), 0);
+      const itemCondCost = Math.round((itemIngCost + itemPkgCost) * (condPercent / 100) * 100) / 100;
+
+      totalIngCost += itemIngCost;
+      totalPkgCost += itemPkgCost;
+      totalCondCost += itemCondCost;
+
+      return {
+        itemDto: it,
+        ingredients,
+        packagings,
+        itemIngCost: Math.round(itemIngCost * 100) / 100,
+        itemPkgCost: Math.round(itemPkgCost * 100) / 100,
+        itemCondCost: Math.round(itemCondCost * 100) / 100
+      };
+    });
+
+    const totalBaseCost = Math.round((totalIngCost + totalPkgCost + totalCondCost) * 100) / 100;
+    const commissionAmount = Math.round(order.totalAmount * (commissionPercent / 100) * 100) / 100;
+    const netPayout = Math.round((order.totalAmount - commissionAmount) * 100) / 100;
+
+    const calculatedProfit = Math.round((netPayout - totalBaseCost - (order.restaurantDeliveryCharge || 0)) * 100) / 100;
+    const netProfit = (typeof order.totalProfit === 'number')
+      ? order.totalProfit
+      : calculatedProfit;
+
+    return {
+      itemsDetail,
+      totalIngCost: Math.round(totalIngCost * 100) / 100,
+      totalPkgCost: Math.round(totalPkgCost * 100) / 100,
+      totalCondCost: Math.round(totalCondCost * 100) / 100,
+      totalBaseCost,
+      commissionPercent,
+      commissionAmount,
+      netProfit
+    };
+  };
+
+  const filteredFoodItems = useMemo(() => {
+    return foodItems.filter(item => {
+      const matchesCategory =
+        selectedCategory === 'ALL' ||
+        (item.categoryIds && item.categoryIds.includes(selectedCategory)) ||
+        (item.categories && item.categories.some(c => c.id === selectedCategory));
+
+      const matchesSearch =
+        !menuSearchQuery.trim() ||
+        item.name.toLowerCase().includes(menuSearchQuery.toLowerCase()) ||
+        (item.description && item.description.toLowerCase().includes(menuSearchQuery.toLowerCase()));
+
+      return matchesCategory && matchesSearch;
+    });
+  }, [foodItems, selectedCategory, menuSearchQuery]);
+
+  // Filtered Orders List: Channel / Platform Filter
+  const filteredOrders = useMemo(() => {
+    return orders.filter(o => {
+      const matchesChannel =
+        selectedChannelFilter === 'ALL' ||
+        o.orderMode.toLowerCase() === selectedChannelFilter.toLowerCase();
+
+      return matchesChannel;
+    });
+  }, [orders, selectedChannelFilter]);
+
+  // Platform styling helper:
+  // Displays the platform round circular image followed by the platform name in white text.
+  const getModeBadge = (mode: string) => {
+    const matchedApp = deliveryApps.find(a => a.name.toLowerCase() === mode.toLowerCase());
+    const imgUrl = matchedApp?.imageUrl || (matchedApp as any)?.logoUrl;
+
+    if (imgUrl) {
+      return (
+        <div className="inline-flex items-center gap-2.5" title={mode}>
+          <div className="relative w-8 h-8 rounded-full overflow-hidden border border-zinc-700/80 hover:border-yellow-400/80 bg-zinc-900 shadow-md flex items-center justify-center shrink-0 transition-transform group-hover:scale-105 text-yellow-400 text-[10px] font-black uppercase">
+            <span>{mode ? mode.slice(0, 2) : 'PL'}</span>
+            <img
+              src={imgUrl}
+              alt={mode}
+              className="absolute inset-0 w-full h-full object-cover rounded-full"
+              onError={(e) => {
+                (e.target as HTMLElement).style.display = 'none';
+              }}
+            />
+          </div>
+          <span className="text-sm font-bold text-white tracking-wide">{mode}</span>
+        </div>
+      );
+    }
+
+    const m = mode.toLowerCase();
+    if (m === 'offline' || m === 'dine in' || m === 'takeaway') {
+      return (
+        <div className="inline-flex items-center gap-2.5" title={mode}>
+          <div className="w-8 h-8 rounded-full bg-zinc-850 border border-zinc-700/80 flex items-center justify-center shrink-0 text-zinc-300">
+            <Store className="w-4 h-4 text-zinc-400" />
+          </div>
+          <span className="text-sm font-bold text-white tracking-wide">
+            {m === 'offline' ? 'Offline Store' : mode}
+          </span>
+        </div>
+      );
+    }
+
+    return (
+      <div className="inline-flex items-center gap-2.5" title={mode}>
+        <div className="w-8 h-8 rounded-full bg-zinc-850 border border-zinc-700/80 flex items-center justify-center shrink-0 text-zinc-300">
+          <Bike className="w-4 h-4 text-zinc-400" />
+        </div>
+        <span className="text-sm font-bold text-white tracking-wide">{mode}</span>
+      </div>
+    );
+  };
+
+  // Helper to reliably resolve the real food item image
+  const getOrderItemImage = (it: OrderItemDto) => {
+    // 1. Find matching food item in master menu items by ID or Name
+    const matchedFood = foodItems.find(f => 
+      (it.foodItemId && f.id === it.foodItemId) || 
+      (f.name && it.foodItemName && f.name.trim().toLowerCase() === it.foodItemName.trim().toLowerCase())
+    );
+
+    // 2. Prioritize master food item image if it is an uploaded image (not unsplash)
+    if (matchedFood?.imageUrl && !matchedFood.imageUrl.includes('unsplash.com') && matchedFood.imageUrl.trim() !== '') {
+      return matchedFood.imageUrl;
+    }
+
+    // 3. Next prioritize order item image if it is an uploaded image
+    if (it.imageUrl && !it.imageUrl.includes('unsplash.com') && it.imageUrl.trim() !== '') {
+      return it.imageUrl;
+    }
+
+    // 4. If matchedFood has any imageUrl, use it
+    if (matchedFood?.imageUrl && matchedFood.imageUrl.trim() !== '') {
+      return matchedFood.imageUrl;
+    }
+
+    // 5. Fallback to order item imageUrl or default placeholder
+    return it.imageUrl || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500';
+  };
+
+  /* ========================================================================= */
+  /* VIEW 1: POS / ORDER CREATION (Add Order Mode)                              */
+  /* ========================================================================= */
+  if (isCreatingOrder) {
+    return (
+      <div className="flex flex-col h-[calc(100vh-100px)] space-y-4 animate-fade-in">
+        {/* Top Action Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-zinc-950 p-4 rounded-2xl border border-zinc-900 shadow-sm">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setIsCreatingOrder(false)}
+              className="p-2 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-xl text-zinc-300 hover:text-white transition focus:outline-none cursor-pointer flex items-center gap-2 text-sm font-semibold"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Back to Orders
+            </button>
+            <h2 className="text-lg font-bold text-white tracking-wide flex items-center gap-2">
+              <ShoppingBag className="w-5 h-5 text-yellow-400" />
+              Create New Order
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="relative w-64 md:w-72">
+              <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search food items..."
+                value={menuSearchQuery}
+                onChange={(e) => setMenuSearchQuery(e.target.value)}
+                className="w-full bg-zinc-900/80 border border-zinc-800 text-white rounded-xl pl-9 pr-3 py-2 text-xs focus:outline-none focus:border-yellow-400/50"
+              />
+              {menuSearchQuery && (
+                <button
+                  onClick={() => setMenuSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* 2-Column POS Layout */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 flex-1 min-h-0 overflow-hidden">
+          
+          {/* ================= LEFT SIDE: CATEGORY BUBBLES + FOOD ITEM CARDS (RECTANGULAR BOXES) ================= */}
+          <div className="lg:col-span-7 xl:col-span-8 flex flex-col bg-zinc-950/60 border border-zinc-900 rounded-2xl p-4 min-h-0 overflow-hidden shadow-sm">
+            
+            {/* Category Bubbles Row */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-3 mb-3 border-b border-zinc-900/80 no-scrollbar select-none">
+              <button
+                onClick={() => setSelectedCategory('ALL')}
+                className={'px-4 py-2 rounded-full text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 ' + (
+                  selectedCategory === 'ALL'
+                    ? 'bg-yellow-400 text-black shadow-lg shadow-yellow-400/20 scale-105'
+                    : 'bg-zinc-900 text-zinc-400 hover:text-white hover:bg-zinc-800 border border-zinc-800/80'
+                )}
+              >
+                <span>All Items</span>
+                <span className={'text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ' + (
+                  selectedCategory === 'ALL' ? 'bg-black/20 text-black' : 'bg-zinc-800 text-zinc-400'
+                )}>
+                  {foodItems.length}
+                </span>
+              </button>
+
+              {categories.map((cat) => {
+                const count = foodItems.filter(
+                  item =>
+                    (item.categoryIds && item.categoryIds.includes(cat.id)) ||
+                    (item.categories && item.categories.some(c => c.id === cat.id))
+                ).length;
+                const isSelected = selectedCategory === cat.id;
+
+                return (
+                  <button
+                    key={cat.id}
+                    onClick={() => setSelectedCategory(cat.id)}
+                    className={'px-4 py-2 rounded-full text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 ' + (
+                      isSelected
+                        ? 'bg-yellow-400 text-black shadow-lg shadow-yellow-400/20 scale-105'
+                        : 'bg-zinc-900 text-zinc-400 hover:text-white hover:bg-zinc-800 border border-zinc-800/80'
+                    )}
+                  >
+                    <span>{cat.name}</span>
+                    <span className={'text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ' + (
+                      isSelected ? 'bg-black/20 text-black' : 'bg-zinc-800 text-zinc-400'
+                    )}>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Food Items Rectangular Cards Grid */}
+            <div className="flex-1 overflow-y-auto pr-1">
+              {isLoadingMenu ? (
+                <div className="flex items-center justify-center py-20 text-zinc-500 text-sm">
+                  Loading menu items...
+                </div>
+              ) : filteredFoodItems.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-20 text-zinc-500">
+                  <Utensils className="w-10 h-10 mb-2 stroke-1" />
+                  <p className="text-sm font-semibold">No food items found in this category.</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-3.5">
+                  {filteredFoodItems.map((item) => {
+                    const hasVar = Boolean(item.isVariant && item.variants && item.variants.length > 0);
+                    const price = getItemPriceForMode(item, selectedOrderMode);
+                    const profit = getItemProfitForMode(item, selectedOrderMode);
+                    const cartQuantityTotal = cartItems
+                      .filter(c => c.foodItemId === item.id)
+                      .reduce((sum, c) => sum + c.quantity, 0);
+
+                    return (
+                      <div
+                        key={item.id}
+                        onClick={() => handleAddToCart(item)}
+                        className={'relative flex flex-col justify-between p-3 rounded-2xl transition-all duration-200 cursor-pointer group select-none shadow-sm hover:shadow-lg ' + (
+                          cartQuantityTotal > 0
+                            ? 'bg-zinc-900 border-2 border-yellow-400 shadow-yellow-400/10'
+                            : 'bg-zinc-900/40 hover:bg-zinc-900/80 border border-zinc-800/80 hover:border-yellow-400/50'
+                        )}
+                      >
+                        {/* Top: Image & Badge */}
+                        <div className="relative w-full h-28 rounded-xl overflow-hidden bg-zinc-950 border border-zinc-800/60 mb-2.5">
+                          <img
+                            src={item.imageUrl || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500'}
+                            alt={item.name}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500';
+                            }}
+                          />
+                          
+                          {/* Veg / Non-veg dot indicator */}
+                          <div className="absolute top-2 left-2 bg-zinc-950/90 rounded p-1 shadow">
+                            {(item.foodType === 'veg' || !item.foodType) && (
+                              <div className="w-3 h-3 border border-emerald-600 flex items-center justify-center rounded-sm bg-emerald-950/20">
+                                <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                              </div>
+                            )}
+                            {(item.foodType === 'non-veg' || item.foodType === 'nonVeg' as any || item.foodType === 'nonveg' as any) && (
+                              <div className="w-3 h-3 border border-rose-600 flex items-center justify-center rounded-sm bg-rose-950/20">
+                                <div className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                              </div>
+                            )}
+                            {(item.foodType === 'egg' || item.foodType === 'EGG' as any) && (
+                              <div className="w-3 h-3 border border-amber-500 flex items-center justify-center rounded-sm bg-amber-950/20">
+                                <div className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                              </div>
+                            )}
+                          </div>
+
+                          {/* In Cart Indicator Badge */}
+                          {cartQuantityTotal > 0 && (
+                            <div className="absolute top-2 right-2 bg-yellow-400 text-black font-black text-xs px-2 py-0.5 rounded-full shadow-md">
+                              {cartQuantityTotal} in bill
+                            </div>
+                          )}
+
+                          {hasVar && (
+                            <div className="absolute bottom-2 left-2 bg-black/80 backdrop-blur-sm text-yellow-400 font-bold text-[10px] px-2 py-0.5 rounded-md border border-yellow-400/20">
+                              {item.variants?.length} Options
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Middle: Title & 2-line Description with 3 dots */}
+                        <div className="space-y-1 text-left flex-1 min-w-0">
+                          <h4 className="text-sm font-bold text-white group-hover:text-yellow-400 transition truncate">
+                            {item.name}
+                          </h4>
+
+                          <div className="flex items-start justify-between gap-1 text-xs text-zinc-400">
+                            <p className="line-clamp-2 leading-tight text-[11px] text-zinc-400 flex-1">
+                              {item.description || 'Freshly prepared specialty.'}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDetailModalItem(item);
+                              }}
+                              className="p-1 hover:bg-zinc-800 rounded text-zinc-400 hover:text-yellow-400 transition flex-shrink-0 cursor-pointer focus:outline-none"
+                              title="View details"
+                            >
+                              <MoreHorizontal className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Bottom Row: Price + Profit Badge */}
+                        <div className="flex items-center justify-between pt-2.5 mt-2 border-t border-zinc-900">
+                          <div>
+                            <span className="text-sm font-extrabold text-yellow-400">
+                              {hasVar ? 'from ₹' + price : '₹' + price}
+                            </span>
+                          </div>
+
+                          {profit > 0 && (
+                            <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-400 bg-emerald-950/60 border border-emerald-800/60 px-1.5 py-0.5 rounded-md" title="Estimated Profit per item">
+                              <TrendingUp className="w-3 h-3 text-emerald-400" />
+                              ₹{profit} profit
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+          </div>
+
+          {/* ================= RIGHT SIDE: BILL OVERVIEW (NO GST, PROFIT DISPLAYED) ================= */}
+          <div className="lg:col-span-5 xl:col-span-4 flex flex-col bg-zinc-950 border border-zinc-900 rounded-2xl p-4 min-h-0 overflow-hidden shadow-xl">
+            
+            {/* Header: Option Modes (1+ Mode Selector with Brand Colors) */}
+            <div className="space-y-2 pb-3 border-b border-zinc-900">
+              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider">
+                Order Mode / Channel
+              </label>
+              
+              <div className="flex flex-wrap gap-2">
+                {deliveryApps.length === 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedOrderMode('Offline')}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer bg-zinc-200 text-black shadow-md"
+                  >
+                    <Store className="w-3.5 h-3.5" />
+                    <span>Offline</span>
+                  </button>
+                ) : (
+                  deliveryApps.map(app => {
+                    const m = app.name.toLowerCase();
+                    const isSelected = selectedOrderMode.toLowerCase() === m;
+
+                    let activeClass = 'bg-emerald-600 text-white shadow-md shadow-emerald-500/20';
+                    if (m === 'zomato') activeClass = 'bg-[#E23744] text-white shadow-md shadow-red-500/20';
+                    else if (m === 'swiggy') activeClass = 'bg-[#FC8019] text-white shadow-md shadow-orange-500/20';
+                    else if (m === 'ownly') activeClass = 'bg-[#E91E63] text-white shadow-md shadow-pink-500/20';
+                    else if (m === 'offline' || m === 'dine in' || m === 'takeaway') activeClass = 'bg-zinc-200 text-black shadow-md shadow-zinc-400/20';
+
+                    return (
+                      <button
+                        key={app.id}
+                        type="button"
+                        onClick={() => setSelectedOrderMode(app.name)}
+                        className={'flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ' + (
+                          isSelected
+                            ? activeClass
+                            : 'bg-zinc-900 text-zinc-400 hover:text-white border border-zinc-800'
+                        )}
+                      >
+                        {app.imageUrl ? (
+                          <img src={app.imageUrl} alt={app.name} className="w-4 h-4 rounded-full object-cover shrink-0" />
+                        ) : (
+                          m === 'offline' || m === 'dine in' || m === 'takeaway' ? (
+                            <Store className="w-3.5 h-3.5" />
+                          ) : (
+                            <Bike className="w-3.5 h-3.5" />
+                          )
+                        )}
+                        <span>{app.name}</span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Customer Details Inputs (Compact) */}
+            <div className="space-y-2 py-3 border-b border-zinc-900">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <input
+                    type="text"
+                    placeholder="Customer Name (optional)"
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    className="w-full bg-zinc-900/90 border border-zinc-800/90 text-white rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-yellow-400/50"
+                  />
+                </div>
+                <div>
+                  <input
+                    type="text"
+                    placeholder="Phone / Table (optional)"
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    className="w-full bg-zinc-900/90 border border-zinc-800/90 text-white rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-yellow-400/50"
+                  />
+                </div>
+              </div>
+
+              {/* Extra Offline Fields: Address & Delivery Charges */}
+              {selectedOrderMode.toLowerCase() === 'offline' && (
+                <div className="space-y-2 pt-1 animate-fade-in">
+                  <div>
+                    <input
+                      type="text"
+                      placeholder="Customer Address (optional)"
+                      value={customerAddress}
+                      onChange={(e) => setCustomerAddress(e.target.value)}
+                      className="w-full bg-zinc-900/90 border border-zinc-800/90 text-white rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-yellow-400/50"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1 flex items-center justify-between">
+                        <span>Delivery (₹)</span>
+                        <span className="text-[9px] text-yellow-400 font-semibold">+ To Bill</span>
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        placeholder="0.00"
+                        value={deliveryCharge}
+                        onChange={(e) => setDeliveryCharge(e.target.value)}
+                        className="w-full bg-zinc-900/90 border border-zinc-800/90 text-white rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-yellow-400/50 font-mono"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1 flex items-center justify-between">
+                        <span>From Restaurant (₹)</span>
+                        <span className="text-[9px] text-rose-400 font-semibold">- Profit</span>
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        placeholder="0.00"
+                        value={restaurantDeliveryCharge}
+                        onChange={(e) => setRestaurantDeliveryCharge(e.target.value)}
+                        className="w-full bg-zinc-900/90 border border-zinc-800/90 text-white rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-yellow-400/50 font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Cart Items List */}
+            <div className="flex-1 overflow-y-auto py-3 space-y-2.5 pr-1 min-h-0">
+              {cartItems.length === 0 ? (
+                <div className="flex flex-col items-center justify-center h-full py-12 text-zinc-500">
+                  <ShoppingBag className="w-12 h-12 mb-2 stroke-1 opacity-50" />
+                  <p className="text-xs font-semibold">Your bill cart is empty.</p>
+                  <p className="text-[11px] text-zinc-600 mt-1">Click on any food item card on the left to bill.</p>
+                </div>
+              ) : (
+                cartItems.map((c) => (
+                  <div
+                    key={c.cartId}
+                    className="flex items-center justify-between p-2.5 bg-zinc-900/40 border border-zinc-900 rounded-xl gap-2.5"
+                  >
+                    <img
+                      src={c.imageUrl || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500'}
+                      alt={c.foodItemName}
+                      className="w-10 h-10 rounded-lg object-cover bg-zinc-950 border border-zinc-800 flex-shrink-0"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500';
+                      }}
+                    />
+
+                    <div className="flex-1 min-w-0">
+                      <h5 className="text-xs font-bold text-white truncate">
+                        {c.foodItemName}
+                      </h5>
+                      {c.variantName && (
+                        <span className="inline-block text-[10px] text-yellow-400 font-semibold bg-yellow-400/10 px-1.5 py-0.2 rounded border border-yellow-400/20">
+                          {c.variantName}
+                        </span>
+                      )}
+                      <div className="flex items-center gap-2 mt-0.5">
+                        <span className="text-[11px] text-zinc-400 font-medium">
+                          ₹{c.unitPrice} each
+                        </span>
+                        {c.unitProfit > 0 && (
+                          <span className="text-[10px] text-emerald-400 font-semibold">
+                            (₹{c.unitProfit} profit)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateCartQuantity(c.cartId, -1)}
+                        className="p-1 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded transition cursor-pointer"
+                      >
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <span className="text-xs font-bold text-white px-1 min-w-[14px] text-center">
+                        {c.quantity}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateCartQuantity(c.cartId, 1)}
+                        className="p-1 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded transition cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                    </div>
+
+                    <div className="text-right min-w-[50px]">
+                      <span className="text-xs font-extrabold text-white block">
+                        ₹{c.totalPrice}
+                      </span>
+                      {c.totalProfit > 0 && (
+                        <span className="text-[10px] font-bold text-zinc-400 block">
+                          +₹{c.totalProfit} profit
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveFromCart(c.cartId)}
+                      className="p-1 text-zinc-500 hover:text-white transition cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Bill Summary & Profit Card (NO GST) */}
+            <div className="pt-3 border-t border-zinc-900 space-y-2.5 bg-zinc-950">
+              <div className="flex justify-between items-center p-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-xs">
+                <span className="font-bold text-zinc-300 flex items-center gap-1.5">
+                  <TrendingUp className="w-4 h-4 text-yellow-400" />
+                  Estimated Order Profit:
+                </span>
+                <span className="text-sm font-black text-white font-mono">
+                  ₹{totalCartProfit}
+                </span>
+              </div>
+
+              {numericDeliveryCharge > 0 && (
+                <div className="flex justify-between items-center text-xs text-zinc-300">
+                  <span className="text-zinc-400">Customer Delivery Charges:</span>
+                  <span className="font-mono text-yellow-400 font-bold">+₹{numericDeliveryCharge}</span>
+                </div>
+              )}
+
+              {numericRestaurantDeliveryCharge > 0 && (
+                <div className="flex justify-between items-center text-xs text-zinc-400">
+                  <span>From Restaurant Side (Delivery):</span>
+                  <span className="font-mono font-bold">-₹{numericRestaurantDeliveryCharge}</span>
+                </div>
+              )}
+
+              <div className="flex justify-between items-center text-sm font-extrabold text-white pt-1">
+                <span>Grand Total:</span>
+                <span className="text-xl text-yellow-400 font-extrabold font-mono">₹{grandTotal}</span>
+              </div>
+
+              <button
+                type="button"
+                disabled={cartItems.length === 0 || isSubmittingOrder}
+                onClick={handleProceedOrder}
+                className="w-full py-3 bg-yellow-400 hover:bg-yellow-500 disabled:bg-zinc-800 disabled:text-zinc-500 text-black font-extrabold rounded-xl text-sm transition shadow-lg shadow-yellow-400/20 flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed hover:scale-[1.01] active:scale-[0.99]"
+              >
+                {isSubmittingOrder ? (
+                  <span>Placing Order...</span>
+                ) : (
+                  <>
+                    <span>Proceed & Place Order</span>
+                    <span className="bg-black/20 px-2 py-0.5 rounded-lg text-xs font-black">
+                      ₹{grandTotal}
+                    </span>
+                  </>
+                )}
+              </button>
+            </div>
+
+          </div>
+
+        </div>
+
+        {/* MODAL: Variant Selection Picker */}
+        {variantModalItem && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
+            <div className="relative w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-2xl p-5 shadow-2xl space-y-4">
+              <div className="flex justify-between items-center pb-2 border-b border-zinc-900">
+                <div>
+                  <h3 className="text-base font-bold text-white">Select Variant</h3>
+                  <p className="text-xs text-zinc-400">{variantModalItem.name}</p>
+                </div>
+                <button
+                  onClick={() => setVariantModalItem(null)}
+                  className="p-1 hover:bg-zinc-900 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="space-y-2 max-h-64 overflow-y-auto">
+                {variantModalItem.variants?.map((v, idx) => {
+                  const vPrice = getItemPriceForMode(variantModalItem, selectedOrderMode, v);
+                  const vProfit = getItemProfitForMode(variantModalItem, selectedOrderMode, v);
+                  const vName = v.variantName || v.name || `Option ${idx + 1}`;
+                  const isSelected = selectedVariant ? (
+                    (selectedVariant.id && v.id && selectedVariant.id === v.id) ||
+                    (selectedVariant.name && selectedVariant.name === vName) ||
+                    (selectedVariant.variantName && selectedVariant.variantName === vName)
+                  ) : idx === 0;
+
+                  return (
+                    <div
+                      key={v.id || idx}
+                      onClick={() => setSelectedVariant(v)}
+                      className={'flex items-center justify-between p-3.5 rounded-xl border transition cursor-pointer ' + (
+                        isSelected
+                          ? 'bg-yellow-400/10 border-yellow-400 text-white shadow-sm'
+                          : 'bg-zinc-900/40 border-zinc-800 hover:border-zinc-700 text-zinc-300'
+                      )}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className={'w-4 h-4 rounded-full border flex items-center justify-center ' + (
+                          isSelected ? 'border-yellow-400 bg-yellow-400' : 'border-zinc-600'
+                        )}>
+                          {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-black" />}
+                        </div>
+                        <div>
+                          <span className="text-sm font-bold block text-white">{vName}</span>
+                          {vProfit > 0 && (
+                            <span className="text-[10px] font-semibold text-emerald-400">
+                              +₹{vProfit} profit
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <span className="text-sm font-extrabold text-yellow-400 font-mono">
+                        ₹{vPrice}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-zinc-900">
+                <span className="text-xs font-bold text-zinc-400">Quantity</span>
+                <div className="flex items-center gap-2 bg-zinc-900 border border-zinc-800 rounded-xl p-1">
+                  <button
+                    type="button"
+                    onClick={() => setVariantQuantity(Math.max(1, variantQuantity - 1))}
+                    className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="text-xs font-bold text-white px-2">
+                    {variantQuantity}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setVariantQuantity(variantQuantity + 1)}
+                    className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setVariantModalItem(null)}
+                  className="flex-1 py-2 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-white text-xs font-bold rounded-xl cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddVariantToCart}
+                  className="flex-1 py-2 bg-yellow-400 hover:bg-yellow-500 text-black text-xs font-extrabold rounded-xl shadow-md cursor-pointer"
+                >
+                  Add to Cart
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {detailModalItem && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
+            <div className="relative w-full max-w-lg bg-zinc-950 border border-zinc-800 rounded-2xl p-6 shadow-2xl space-y-4">
+              <div className="flex justify-between items-start">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={detailModalItem.imageUrl || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500'}
+                    alt={detailModalItem.name}
+                    className="w-16 h-16 rounded-xl object-cover bg-zinc-900 border border-zinc-800"
+                  />
+                  <div>
+                    <h3 className="text-base font-bold text-white">{detailModalItem.name}</h3>
+                    <div className="flex items-center gap-2 mt-1">
+                      <span className="text-xs font-semibold px-2 py-0.5 rounded bg-zinc-900 text-zinc-300 border border-zinc-800 uppercase">
+                        {detailModalItem.foodType}
+                      </span>
+                      <span className="text-xs font-bold text-yellow-400">
+                        {detailModalItem.isVariant ? 'Has Variants' : 'Base Price: ₹' + getItemPriceForMode(detailModalItem, 'Offline')}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setDetailModalItem(null)}
+                  className="p-1 hover:bg-zinc-900 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider mb-1">
+                  Description
+                </label>
+                <p className="text-xs text-zinc-300 leading-relaxed bg-zinc-900/40 p-3 rounded-xl border border-zinc-900">
+                  {detailModalItem.description || 'No detailed description available.'}
+                </p>
+              </div>
+
+              {detailModalItem.isVariant && detailModalItem.variants && detailModalItem.variants.length > 0 && (
+                <div>
+                  <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider mb-2">
+                    Variants & Prices Across Channels
+                  </label>
+                  <div className="border border-zinc-900 rounded-xl overflow-hidden text-xs">
+                    <table className="w-full text-left">
+                      <thead className="bg-zinc-900 text-zinc-400 font-semibold border-b border-zinc-800">
+                        <tr>
+                          <th className="p-2.5">Variant</th>
+                          <th className="p-2.5">Offline</th>
+                          {deliveryApps.map(a => (
+                            <th key={a.id} className="p-2.5">{a.name}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-900 text-zinc-300">
+                        {detailModalItem.variants.map((v, i) => (
+                          <tr key={i} className="hover:bg-zinc-900/30">
+                            <td className="p-2.5 font-bold text-white">{v.name}</td>
+                            <td className="p-2.5 font-semibold text-yellow-400">
+                              ₹{getItemPriceForMode(detailModalItem, 'Offline', v)}
+                            </td>
+                            {deliveryApps.map(a => (
+                              <td key={a.id} className="p-2.5">
+                                ₹{getItemPriceForMode(detailModalItem, a.name, v)}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDetailModalItem(null)}
+                  className="px-5 py-2 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-white text-xs font-bold rounded-xl cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  /* ========================================================================= */
+  /* VIEW 2: ORDERS MANAGEMENT                                                 */
+  /* Top Filters: Dropdown (All, Zomato, Swiggy, Ownly) + 2 Bubbles (Preparing, Completed) */
+  /* Search Bar + Add Order Button                                              */
+  /* ========================================================================= */
+  return (
+    <div className="space-y-4 animate-fade-in">
+      
+      {/* When NO orders exist in the entire system: Center Empty State */}
+      {!isLoadingOrders && orders.length === 0 ? (
+        <div className="relative border border-dashed border-zinc-800/80 rounded-2xl p-16 flex flex-col items-center justify-center text-center bg-zinc-950/20 min-h-[450px]">
+          <div className="w-20 h-20 rounded-3xl bg-zinc-900/80 border border-zinc-800 flex items-center justify-center text-yellow-400 mb-5 shadow-2xl">
+            <ShoppingBag className="w-10 h-10" />
+          </div>
+          <h3 className="text-xl font-bold text-white mb-2">
+            No Orders Yet
+          </h3>
+          <p className="text-xs text-zinc-400 max-w-sm leading-relaxed mb-6">
+            There are currently no active or previous orders. Click the button below to start creating your first order.
+          </p>
+          <button
+            onClick={() => setIsCreatingOrder(true)}
+            className="px-6 py-3.5 bg-yellow-400 hover:bg-yellow-500 text-black font-extrabold rounded-xl text-sm transition shadow-lg shadow-yellow-400/30 flex items-center gap-2 cursor-pointer hover:scale-105 active:scale-95"
+          >
+            <Plus className="w-5 h-5 stroke-[3]" />
+            Add Order
+          </button>
+        </div>
+      ) : (
+        /* Orders Containers Grid */
+        <div className="space-y-5">
+          {/* Dynamic Platform Summary Cards */}
+          {deliveryApps.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              {deliveryApps.map((app) => {
+                const platformOrders = orders.filter(
+                  (o) => o.orderMode.toLowerCase() === app.name.toLowerCase()
+                );
+                const orderCount = platformOrders.length;
+                const totalSales = platformOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
+                const totalProfit = platformOrders.reduce((sum, o) => {
+                  const b = getOrderCostBreakdown(o);
+                  return sum + b.netProfit;
+                }, 0);
+                const isSelected = selectedChannelFilter.toLowerCase() === app.name.toLowerCase();
+
+                return (
+                  <div
+                    key={app.id}
+                    onClick={() => setSelectedChannelFilter(isSelected ? 'ALL' : app.name)}
+                    className={`p-4 rounded-2xl border transition-all duration-200 cursor-pointer shadow-sm flex flex-col justify-between space-y-3 ${
+                      isSelected
+                        ? 'bg-zinc-900/90 border-yellow-400 shadow-md shadow-yellow-400/10 scale-[1.02]'
+                        : 'bg-zinc-950/80 hover:bg-zinc-900/60 border-zinc-900 hover:border-zinc-700/80'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div>{getModeBadge(app.name)}</div>
+                      <span className="text-xs font-bold text-zinc-400 bg-zinc-900 px-2.5 py-1 rounded-xl border border-zinc-800">
+                        {orderCount} {orderCount === 1 ? 'Order' : 'Orders'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-end justify-between pt-2 border-t border-zinc-900/80">
+                      <div>
+                        <span className="text-[11px] text-zinc-400 uppercase block font-semibold tracking-wider">Total Sales</span>
+                        <span className="text-lg font-black text-yellow-400 font-mono tracking-tight block">₹{Math.round(totalSales * 100) / 100}</span>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-[11px] text-zinc-400 uppercase block font-semibold tracking-wider">Total Profit</span>
+                        <span className="text-lg font-black text-white font-mono tracking-tight block">
+                          ₹{Math.round(totalProfit * 100) / 100}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Top Filter Bar: Channel Dropdown + Date Range Picker + Apply Button + Add Order Button */}
+          <div className="flex flex-wrap items-center gap-3 bg-zinc-950/80 p-3.5 rounded-2xl border border-zinc-900 shadow-sm">
+            {/* Channel / Platform Dropdown */}
+            <div className="relative">
+              <select
+                value={selectedChannelFilter}
+                onChange={(e) => setSelectedChannelFilter(e.target.value)}
+                className="bg-zinc-900 border border-zinc-800 hover:border-yellow-400/40 text-white font-bold text-xs rounded-xl pl-3.5 pr-8 py-2.5 focus:outline-none focus:border-yellow-400 cursor-pointer shadow-sm transition appearance-none"
+              >
+                <option value="ALL">All Platforms ({filteredOrders.length} Orders)</option>
+                {deliveryApps.map(app => (
+                  <option key={app.id} value={app.name}>{app.name}</option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 w-3.5 h-3.5" />
+            </div>
+
+            {/* Date Range Picker */}
+            <div className="flex items-center gap-2 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-1.5 text-xs shadow-sm">
+              <Calendar className="w-3.5 h-3.5 text-yellow-400 flex-shrink-0" />
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] uppercase font-bold text-zinc-500">From</span>
+                <input
+                  type="date"
+                  value={fromDate}
+                  onChange={(e) => setFromDate(e.target.value)}
+                  className="bg-transparent text-white font-semibold text-xs focus:outline-none cursor-pointer"
+                />
+              </div>
+              <span className="text-zinc-600 font-bold px-0.5">→</span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] uppercase font-bold text-zinc-500">To</span>
+                <input
+                  type="date"
+                  value={toDate}
+                  onChange={(e) => setToDate(e.target.value)}
+                  className="bg-transparent text-white font-semibold text-xs focus:outline-none cursor-pointer"
+                />
+              </div>
+            </div>
+
+            {/* Apply Date Filter Button */}
+            <button
+              type="button"
+              onClick={handleApplyDateFilter}
+              className="px-4 py-2 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 hover:border-yellow-400/50 text-zinc-200 hover:text-white font-semibold rounded-xl text-xs transition shadow-sm active:scale-95 cursor-pointer"
+            >
+              Apply
+            </button>
+
+            {/* Reset to Today Button (if applied date differs from today) */}
+            {(appliedFromDate !== todayStr || appliedToDate !== todayStr || fromDate !== todayStr || toDate !== todayStr) && (
+              <button
+                type="button"
+                onClick={handleResetToToday}
+                className="px-3 py-2 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-800 rounded-xl text-xs font-semibold transition cursor-pointer"
+              >
+                Today
+              </button>
+            )}
+
+            {/* Divider */}
+            <div className="h-6 w-px bg-zinc-800 mx-1 hidden sm:block" />
+
+            {/* Add Order Button — grouped with filters for clear context */}
+            <button
+              onClick={() => setIsCreatingOrder(true)}
+              className="px-5 py-2.5 bg-yellow-400 hover:bg-yellow-500 text-black font-extrabold rounded-xl text-xs transition flex items-center gap-1.5 shadow-md shadow-yellow-400/20 hover:scale-105 active:scale-95 cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4 stroke-[3]" />
+              Add Order
+            </button>
+          </div>
+
+          {/* Orders Container List (Click Card to View Details) */}
+          {isLoadingOrders ? (
+            <div className="py-20 text-center text-zinc-500 text-sm">
+              Loading orders...
+            </div>
+          ) : filteredOrders.length === 0 ? (
+            <div className="py-16 text-center text-zinc-500 text-sm bg-zinc-950/40 border border-dashed border-zinc-900 rounded-2xl">
+              No orders found for the selected date range.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+              {filteredOrders.map(order => {
+                const breakdown = getOrderCostBreakdown(order);
+
+                return (
+                  <div
+                    key={order.id}
+                    onClick={() => {
+                      setIsIngredientsOpen(false);
+                      setIsPackagingOpen(false);
+                      setReceiptOrder(order);
+                    }}
+                    className="bg-zinc-950/95 hover:bg-zinc-950 border border-zinc-900 hover:border-yellow-400/50 rounded-2xl p-5 space-y-4 shadow-md transition-all duration-200 hover:shadow-xl flex flex-col justify-between cursor-pointer group"
+                    title="Click card to view complete order details"
+                  >
+                    {/* Top Row: Platform Badge + Captured Time */}
+                    <div className="flex items-center justify-between gap-2 pb-3 border-b border-zinc-900">
+                      <div>
+                        {getModeBadge(order.orderMode)}
+                      </div>
+                      
+                      {/* Captured Time Display */}
+                      <div className="flex items-center gap-1.5 text-xs text-zinc-200 font-semibold bg-zinc-900/90 px-3 py-1.5 rounded-xl border border-zinc-800 shadow-inner">
+                        <Clock className="w-4 h-4 text-yellow-400" />
+                        <span>{formatOrderTime(order.createdAt)}</span>
+                      </div>
+                    </div>
+
+                    {/* Customer Info (Clean Text without Icons) */}
+                    {(order.customerName || order.customerPhone || order.customerAddress) && (
+                      <div className="text-xs text-zinc-300 bg-zinc-900/50 px-3.5 py-2.5 rounded-xl border border-zinc-900 space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-white truncate max-w-[160px]">
+                            {order.customerName || 'Customer'}
+                          </span>
+                          {order.customerPhone && (
+                            <span className="text-zinc-400 font-mono text-xs">
+                              {order.customerPhone}
+                            </span>
+                          )}
+                        </div>
+                        {order.customerAddress && (
+                          <div className="text-[11px] text-zinc-400 leading-tight">
+                            <span className="text-zinc-500 font-semibold">Address: </span>
+                            <span>{order.customerAddress}</span>
+                          </div>
+                        )}
+                        {((order.deliveryCharge && order.deliveryCharge > 0) || (order.restaurantDeliveryCharge && order.restaurantDeliveryCharge > 0)) && (
+                          <div className="flex items-center gap-2 pt-0.5 text-[10px]">
+                            {order.deliveryCharge && order.deliveryCharge > 0 ? (
+                              <span className="text-zinc-300 font-medium bg-zinc-800/80 px-2 py-0.5 rounded border border-zinc-700/60">
+                                +₹{order.deliveryCharge} Delivery
+                              </span>
+                            ) : null}
+                            {order.restaurantDeliveryCharge && order.restaurantDeliveryCharge > 0 ? (
+                              <span className="text-zinc-400 font-medium bg-zinc-800/80 px-2 py-0.5 rounded border border-zinc-700/60">
+                                -₹{order.restaurantDeliveryCharge} Restaurant
+                              </span>
+                            ) : null}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Ordered Items List: Clean Image Thumbnail, Quantity, Name, and Selling Price */}
+                    <div className="space-y-2 py-0.5 flex-1">
+                      <span className="text-xs font-bold text-zinc-400 tracking-wide block">
+                        Ordered Items ({order.items?.length || 0})
+                      </span>
+                      <div className="space-y-2">
+                        {order.items?.slice(0, 3).map((it, idx) => {
+                          const itemImg = getOrderItemImage(it);
+
+                          return (
+                            <div
+                              key={idx}
+                              className="flex items-center gap-3 p-2.5 bg-zinc-900/40 group-hover:bg-zinc-900/70 rounded-xl border border-zinc-900 transition"
+                            >
+                              {/* Food Item Image Thumbnail */}
+                              <div className="w-11 h-11 rounded-xl overflow-hidden border border-zinc-800 bg-zinc-900 shrink-0 relative flex items-center justify-center">
+                                <img
+                                  src={itemImg}
+                                  alt={it.foodItemName}
+                                  className="w-full h-full object-cover rounded-xl"
+                                  onError={(e) => {
+                                    (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500';
+                                  }}
+                                />
+                              </div>
+
+                              {/* Item Details: Quantity, Name, and Variant */}
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-baseline gap-1.5">
+                                  <span className="font-black text-yellow-400 text-sm shrink-0">{it.quantity}x</span>
+                                  <span className="text-zinc-100 font-bold text-sm truncate block">
+                                    {it.foodItemName}
+                                  </span>
+                                </div>
+                                {it.variantName && (
+                                  <span className="text-zinc-400 text-xs font-normal block truncate mt-0.5">
+                                    ({it.variantName})
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* Item Price */}
+                              <span className="font-extrabold text-white font-mono text-sm shrink-0">
+                                ₹{it.totalPrice}
+                              </span>
+                            </div>
+                          );
+                        })}
+                        {(order.items?.length || 0) > 3 && (
+                          <div className="text-xs text-zinc-500 font-semibold px-3 py-1.5 bg-zinc-900/30 rounded-xl border border-zinc-900 border-dashed text-center">
+                            +{(order.items?.length || 0) - 3} more item{(order.items?.length || 0) - 3 > 1 ? 's' : ''}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Footer: Total Bill + Your Profit in EXACT SAME FONT SIZE */}
+                    <div className="pt-3.5 border-t border-zinc-900 space-y-3.5">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <span className="text-[11px] text-zinc-400 uppercase block font-semibold tracking-wider">Total Bill</span>
+                          <span className="text-xl font-black text-yellow-400 font-mono tracking-tight block">
+                            ₹{order.totalAmount}
+                          </span>
+                        </div>
+
+                        <div className="text-right">
+                          <span className="text-[11px] text-zinc-400 uppercase block font-semibold tracking-wider">Your Profit</span>
+                          <span className="text-xl font-black text-white font-mono tracking-tight block">
+                            ₹{breakdown.netProfit}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Balanced Action Row — View Details gets flex-1, delete triggers delete confirmation modal */}
+                      <div className="flex items-center gap-2.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setIsIngredientsOpen(false);
+                            setIsPackagingOpen(false);
+                            setReceiptOrder(order);
+                          }}
+                          className="flex-1 py-2.5 px-4 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-yellow-400/40 text-zinc-200 hover:text-white font-bold rounded-xl text-xs transition flex items-center justify-center gap-1.5 cursor-pointer shadow-sm active:scale-95"
+                        >
+                          <Eye className="w-4 h-4 text-yellow-400" />
+                          View Details
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOrderToEditDateTime(order);
+                          }}
+                          className="w-10 h-10 flex items-center justify-center bg-zinc-900 hover:bg-yellow-400/10 hover:border-yellow-400/40 text-zinc-400 hover:text-yellow-400 rounded-xl transition cursor-pointer border border-zinc-800 hover:border-zinc-700 shrink-0"
+                          title="Edit Date & Time"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOrderToDelete(order);
+                          }}
+                          className="w-10 h-10 flex items-center justify-center bg-zinc-900 hover:bg-rose-950/40 hover:border-rose-500/40 text-zinc-400 hover:text-rose-400 rounded-xl transition cursor-pointer border border-zinc-800 hover:border-zinc-700 shrink-0"
+                          title="Delete Order"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+
+      {/* MODAL: Professional Order Details & Full Breakdown */}
+      {receiptOrder && (() => {
+        const modalBreakdown = getOrderCostBreakdown(receiptOrder);
+
+        return (
+          <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fade-in">
+            <div className="relative w-full max-w-2xl bg-zinc-950 border border-zinc-800/90 rounded-3xl p-6 md:p-7 shadow-2xl space-y-4.5 max-h-[92vh] overflow-y-auto">
+              
+              {/* Modal Top Header with Close Button at Top */}
+              <div className="flex justify-between items-start pb-4 border-b border-zinc-900">
+                <div className="space-y-1">
+                  <h3 className="text-lg font-extrabold text-white">
+                    Order Details & Cost Breakdown
+                  </h3>
+                  <div className="flex items-center gap-2 text-xs text-zinc-400">
+                    <span className="font-mono text-zinc-300">{receiptOrder.orderNumber}</span>
+                    <span>•</span>
+                    <span className="text-zinc-400">{new Date(receiptOrder.createdAt).toLocaleString()}</span>
+                  </div>
+                </div>
+                
+                {/* Close Button at top */}
+                <button
+                  onClick={() => setReceiptOrder(null)}
+                  className="p-2 bg-zinc-900 hover:bg-zinc-800 rounded-xl text-zinc-400 hover:text-white cursor-pointer transition border border-zinc-800"
+                  title="Close"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Order Mode & Customer Information Card */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="bg-zinc-900/50 p-3 rounded-2xl border border-zinc-900 flex items-center justify-between">
+                  <span className="text-zinc-400 font-medium">Platform / Channel:</span>
+                  <div>{getModeBadge(receiptOrder.orderMode)}</div>
+                </div>
+
+                <div className="bg-zinc-900/50 p-3 rounded-2xl border border-zinc-900 flex items-center justify-between">
+                  <span className="text-zinc-400 font-medium">Customer:</span>
+                  <span className="text-zinc-200 font-semibold truncate max-w-[180px]">
+                    {receiptOrder.customerName || 'Walk-in / Online'}
+                    {receiptOrder.customerPhone ? ` (${receiptOrder.customerPhone})` : ''}
+                  </span>
+                </div>
+
+                {receiptOrder.customerAddress && (
+                  <div className="bg-zinc-900/50 p-3 rounded-2xl border border-zinc-900 sm:col-span-2 flex items-start justify-between gap-2">
+                    <span className="text-zinc-400 font-medium whitespace-nowrap">Address:</span>
+                    <span className="text-zinc-200 font-medium text-right flex-1">{receiptOrder.customerAddress}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* SECTION 1: Ordered Items Summary */}
+              <div className="space-y-2">
+                <span className="text-xs font-extrabold text-zinc-400 uppercase tracking-wider block">
+                  Ordered Items ({receiptOrder.items?.length || 0})
+                </span>
+                <div className="bg-zinc-900/50 rounded-2xl p-3 border border-zinc-900 space-y-2">
+                  {receiptOrder.items?.map((it, idx) => {
+                    const itemImg = getOrderItemImage(it);
+
+                    return (
+                      <div key={idx} className="flex items-center gap-2.5 p-2 bg-zinc-950/40 rounded-xl border border-zinc-900/80">
+                        {/* Food Item Image Thumbnail */}
+                        <div className="w-9 h-9 rounded-lg overflow-hidden border border-zinc-800 bg-zinc-900 shrink-0 relative flex items-center justify-center">
+                          <img
+                            src={itemImg}
+                            alt={it.foodItemName}
+                            className="w-full h-full object-cover rounded-lg"
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500';
+                            }}
+                          />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <span className="text-zinc-200 font-semibold text-xs truncate block">
+                            <span className="text-yellow-400 font-black mr-1.5">{it.quantity}x</span>
+                            {it.foodItemName}
+                            {it.variantName && (
+                              <span className="text-zinc-400 text-[11px] ml-1.5 font-normal">({it.variantName})</span>
+                            )}
+                          </span>
+                        </div>
+                        <span className="text-white font-mono font-bold text-xs shrink-0">₹{it.totalPrice}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* SECTION 2: Dedicated Ingredients Breakdown (Expandable Dropdown) */}
+              <div className="space-y-2 bg-zinc-900/40 rounded-2xl border border-zinc-850 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setIsIngredientsOpen(!isIngredientsOpen)}
+                  className="w-full flex items-center justify-between p-3.5 bg-zinc-900/70 hover:bg-zinc-900 text-left transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-extrabold text-white uppercase tracking-wider flex items-center gap-1.5">
+                      Ingredients Breakdown
+                    </span>
+                    <span className="text-[11px] text-zinc-400 font-medium">
+                      ({modalBreakdown.itemsDetail.reduce((sum, d) => sum + d.ingredients.length, 0)} items)
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-xs font-bold text-zinc-300 bg-zinc-900 px-2.5 py-0.5 rounded-lg border border-zinc-800">
+                      Total: <strong className="text-white font-mono">₹{modalBreakdown.totalIngCost}</strong>
+                    </span>
+                    {isIngredientsOpen ? <ChevronUp className="w-4 h-4 text-zinc-400" /> : <ChevronDown className="w-4 h-4 text-zinc-400" />}
+                  </div>
+                </button>
+                
+                {isIngredientsOpen && (
+                  <div className="border-t border-zinc-850">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="bg-zinc-900/90 text-zinc-400 border-b border-zinc-800 text-[11px] uppercase tracking-wider">
+                          <th className="py-2.5 px-3.5 font-semibold">Ingredient</th>
+                          <th className="py-2.5 px-3.5 font-semibold text-center">Volume Used</th>
+                          <th className="py-2.5 px-3.5 font-semibold text-right">Cost</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-850 text-zinc-300">
+                        {modalBreakdown.itemsDetail.flatMap((detail, dIdx) =>
+                          detail.ingredients.map((ing, iIdx) => (
+                            <tr key={`ing-${dIdx}-${iIdx}`} className="hover:bg-zinc-900/50 transition">
+                              <td className="py-2.5 px-3.5 font-medium">
+                                <span className="text-zinc-200">{ing.name}</span>
+                                {modalBreakdown.itemsDetail.length > 1 && (
+                                   <span className="text-[10px] text-zinc-500 block font-normal">for {detail.itemDto.foodItemName}</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3.5 text-center">
+                                <span className="inline-block px-2.5 py-0.5 rounded-lg bg-zinc-900 border border-zinc-800 font-medium text-zinc-200 font-mono text-[11px]">
+                                  {ing.volume}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3.5 text-right font-mono font-semibold text-zinc-200">
+                                ₹{ing.cost}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* SECTION 3: Dedicated Packaging Materials Breakdown (Expandable Dropdown) */}
+              <div className="space-y-2 bg-zinc-900/40 rounded-2xl border border-zinc-850 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setIsPackagingOpen(!isPackagingOpen)}
+                  className="w-full flex items-center justify-between p-3.5 bg-zinc-900/70 hover:bg-zinc-900 text-left transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-extrabold text-white uppercase tracking-wider flex items-center gap-1.5">
+                      Packaging Materials
+                    </span>
+                    <span className="text-[11px] text-zinc-400 font-medium">
+                      ({modalBreakdown.itemsDetail.reduce((sum, d) => sum + d.packagings.length, 0)} items)
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-xs font-bold text-zinc-300 bg-zinc-900 px-2.5 py-0.5 rounded-lg border border-zinc-800">
+                      Total: <strong className="text-white font-mono">₹{modalBreakdown.totalPkgCost}</strong>
+                    </span>
+                    {isPackagingOpen ? <ChevronUp className="w-4 h-4 text-zinc-400" /> : <ChevronDown className="w-4 h-4 text-zinc-400" />}
+                  </div>
+                </button>
+
+                {isPackagingOpen && (
+                  <div className="border-t border-zinc-850">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="bg-zinc-900/90 text-zinc-400 border-b border-zinc-800 text-[11px] uppercase tracking-wider">
+                          <th className="py-2.5 px-3.5 font-semibold">Packaging Item</th>
+                          <th className="py-2.5 px-3.5 font-semibold text-center">Quantity Used</th>
+                          <th className="py-2.5 px-3.5 font-semibold text-right">Cost</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-850 text-zinc-300">
+                        {modalBreakdown.itemsDetail.flatMap((detail, dIdx) =>
+                          detail.packagings.map((pkg: any, pIdx: number) => (
+                            <tr key={`pkg-${dIdx}-${pIdx}`} className="hover:bg-zinc-900/50 transition">
+                              <td className="py-2.5 px-3.5 font-medium">
+                                <span className="text-zinc-200">{pkg.name}</span>
+                                {modalBreakdown.itemsDetail.length > 1 && (
+                                  <span className="text-[10px] text-zinc-500 block font-normal">for {detail.itemDto.foodItemName}</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3.5 text-center">
+                                <span className="inline-block px-2.5 py-0.5 rounded-lg bg-zinc-900 border border-zinc-800 font-medium text-zinc-200 font-mono text-[11px]">
+                                  {pkg.quantity}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3.5 text-right font-mono font-semibold text-zinc-200">
+                                ₹{pkg.cost}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* SECTION 4: Financial & Platform Commission Summary */}
+              <div className="bg-zinc-900/70 rounded-2xl p-4 border border-zinc-800/80 space-y-2.5 text-xs">
+                <div className="flex justify-between text-zinc-300">
+                  <span>Ingredients Total Cost:</span>
+                  <span className="font-semibold font-mono text-zinc-200">₹{modalBreakdown.totalIngCost}</span>
+                </div>
+                <div className="flex justify-between text-zinc-300">
+                  <span>Packaging Total Cost:</span>
+                  <span className="font-semibold font-mono text-zinc-200">₹{modalBreakdown.totalPkgCost}</span>
+                </div>
+                {modalBreakdown.totalCondCost > 0 && (
+                  <div className="flex justify-between text-zinc-300">
+                    <span>Condition / Markup Cost:</span>
+                    <span className="font-semibold font-mono text-zinc-200">₹{modalBreakdown.totalCondCost}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-white font-bold pt-2 border-t border-zinc-800">
+                  <span>Total Base Production Cost:</span>
+                  <span className="font-mono">₹{modalBreakdown.totalBaseCost}</span>
+                </div>
+                {receiptOrder.deliveryCharge && receiptOrder.deliveryCharge > 0 ? (
+                  <div className="flex justify-between text-zinc-300 font-medium">
+                    <span>Customer Delivery Charge:</span>
+                    <span className="font-mono">+₹{receiptOrder.deliveryCharge}</span>
+                  </div>
+                ) : null}
+                {receiptOrder.restaurantDeliveryCharge && receiptOrder.restaurantDeliveryCharge > 0 ? (
+                  <div className="flex justify-between text-zinc-400 font-medium">
+                    <span>From Restaurant (Delivery Subtracted):</span>
+                    <span className="font-mono">-₹{receiptOrder.restaurantDeliveryCharge}</span>
+                  </div>
+                ) : null}
+                {modalBreakdown.commissionAmount > 0 && (
+                  <div className="flex justify-between text-zinc-300 font-medium">
+                    <span>Platform Commission ({modalBreakdown.commissionPercent}%):</span>
+                    <span className="font-mono">-₹{modalBreakdown.commissionAmount}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* SECTION 5: Grand Total Bill & Net Profit Highlights in EXACT SAME FONT SIZE */}
+              <div className="flex items-center justify-between p-5 bg-zinc-900/90 rounded-2xl border border-zinc-800">
+                <div>
+                  <span className="text-xs text-zinc-400 uppercase tracking-wider block font-semibold">Grand Total Bill</span>
+                  <span className="text-2xl font-black text-yellow-400 font-mono tracking-tight block">₹{receiptOrder.totalAmount}</span>
+                </div>
+                <div className="text-right">
+                  <span className="text-xs text-zinc-400 uppercase tracking-wider block font-semibold">Your Net Profit</span>
+                  <span className="text-2xl font-black text-white font-mono tracking-tight block">₹{modalBreakdown.netProfit}</span>
+                </div>
+              </div>
+
+              {/* Action Buttons: Print Bill + Close */}
+              <div className="pt-2 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handlePrint}
+                  className="flex-1 py-3 bg-yellow-400 hover:bg-yellow-500 text-black font-extrabold rounded-2xl text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-yellow-400/20 active:scale-95"
+                >
+                  <Printer className="w-4 h-4" />
+                  Print Bill
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setReceiptOrder(null)}
+                  className="flex-1 py-3 bg-zinc-900 hover:bg-zinc-800 text-white font-extrabold rounded-2xl text-xs border border-zinc-800 hover:border-zinc-700 transition cursor-pointer shadow-md"
+                >
+                  Close
+                </button>
+              </div>
+
+            </div>
+          </div>
+        );
+      })()}
+
+
+      {/* DELETE CONFIRMATION MODAL */}
+      {orderToDelete && (
+        <div className="fixed inset-0 z-[100000] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fade-in">
+          <div className="relative w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-3xl p-6 shadow-2xl space-y-5 animate-scale-up">
+            {/* Close button at top right */}
+            <button
+              onClick={() => {
+                if (!isDeletingOrder) setOrderToDelete(null);
+              }}
+              className="absolute top-4 right-4 p-2 bg-zinc-900 hover:bg-zinc-800 rounded-xl text-zinc-400 hover:text-white cursor-pointer transition border border-zinc-800"
+              title="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            {/* Warning Icon & Header */}
+            <div className="flex flex-col items-center text-center pt-2">
+              <div className="w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center mb-3.5 shadow-inner">
+                <Trash2 className="w-7 h-7" />
+              </div>
+              <h3 className="text-lg font-black text-white tracking-tight">
+                Delete Order?
+              </h3>
+              <p className="text-xs text-zinc-400 mt-1.5 max-w-xs leading-relaxed">
+                Are you sure you want to delete this order? This action will permanently remove it from records and cannot be undone.
+              </p>
+            </div>
+
+            {/* Order Preview Card */}
+            <div className="bg-zinc-900/60 border border-zinc-800/80 rounded-2xl p-3.5 space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-zinc-400 font-medium">Order Number:</span>
+                <span className="text-white font-mono font-bold">#{orderToDelete.orderNumber}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-zinc-400 font-medium">Platform:</span>
+                <span className="text-white font-bold">{orderToDelete.orderMode}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-zinc-400 font-medium">Total Bill:</span>
+                <span className="text-yellow-400 font-mono font-extrabold text-sm">₹{orderToDelete.totalAmount}</span>
+              </div>
+            </div>
+
+            {/* Actions */}
+            <div className="flex items-center gap-3 pt-1">
+              <button
+                type="button"
+                disabled={isDeletingOrder}
+                onClick={() => setOrderToDelete(null)}
+                className="flex-1 py-3 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-700 text-zinc-300 hover:text-white font-bold rounded-xl text-xs transition cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                disabled={isDeletingOrder}
+                onClick={confirmDeleteOrder}
+                className="flex-1 py-3 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-rose-600/20 disabled:opacity-50 active:scale-95"
+              >
+                {isDeletingOrder ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-4 h-4" />
+                    <span>Delete Order</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT ORDER DATE & TIME MODAL */}
+      {orderToEditDateTime && (
+        <EditOrderDateTimeModal
+          order={orderToEditDateTime}
+          isOpen={Boolean(orderToEditDateTime)}
+          onClose={() => setOrderToEditDateTime(null)}
+          onSuccess={(updatedOrder) => {
+            setOrders((prev) =>
+              prev.map((o) => (o.id === updatedOrder.id ? { ...o, ...updatedOrder, createdAt: updatedOrder.createdAt } : o))
+            );
+            loadOrders();
+          }}
+          triggerToast={triggerToast}
+        />
+      )}
+
+      {/* POS Thermal Bill Print Template (Rendered only on window.print()) */}
+      {receiptOrder && (
+        <div id="pos-receipt-print" className="hidden print:block bg-white text-black font-mono text-xs p-4 max-w-[80mm] mx-auto">
+          {/* Logo & Hotel Address */}
+          <div className="text-center mb-2">
+            <img
+              src="/logo.png"
+              alt="Hungry Yard"
+              loading="eager"
+              style={{
+                width: '64px',
+                height: '64px',
+                borderRadius: '50%',
+                objectFit: 'cover',
+                display: 'block',
+                margin: '0 auto 6px auto',
+                printColorAdjust: 'exact',
+                WebkitPrintColorAdjust: 'exact'
+              } as React.CSSProperties}
+            />
+            <h2 className="text-base font-extrabold tracking-wider uppercase text-black">Hungry Yard</h2>
+            <p className="text-[11px] leading-tight text-black mt-1">
+              #9 Srinivasa Nilaya 10th A cross Sidedhahalli Bengaluru 560073
+            </p>
+          </div>
+
+          <div className="border-t border-b border-dashed border-black py-1.5 my-2 text-[11px] space-y-0.5 text-black">
+            <div className="flex justify-between">
+              <span>Order: <strong>{receiptOrder.orderNumber}</strong></span>
+              <span className="font-bold uppercase">{receiptOrder.orderMode}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>Date: {new Date(receiptOrder.createdAt).toLocaleDateString()}</span>
+              <span>{new Date(receiptOrder.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+            </div>
+            {receiptOrder.customerName && (
+              <div className="flex justify-between">
+                <span>Name: {receiptOrder.customerName}</span>
+                {receiptOrder.customerPhone && <span>{receiptOrder.customerPhone}</span>}
+              </div>
+            )}
+            {receiptOrder.customerAddress && (
+              <div className="pt-0.5 leading-tight">
+                <span>Address: {receiptOrder.customerAddress}</span>
+              </div>
+            )}
+          </div>
+
+          {/* Items Table: Sl No, Item Name, Rate (Price/Qty), Quantity, Total Price */}
+          <table className="w-full text-left text-[11px] my-2 text-black">
+            <thead>
+              <tr className="border-b border-dashed border-black">
+                <th className="py-1 w-5">#</th>
+                <th className="py-1">Item Name</th>
+                <th className="py-1 text-center w-11">Rate</th>
+                <th className="py-1 text-center w-8">Qty</th>
+                <th className="py-1 text-right w-12">Price</th>
+              </tr>
+            </thead>
+            <tbody>
+              {receiptOrder.items?.map((it, idx) => {
+                const qty = typeof it.quantity === 'number' && it.quantity > 0 ? it.quantity : 1;
+                const total = typeof it.totalPrice === 'number' ? it.totalPrice : 0;
+                const unitRate = typeof it.unitPrice === 'number' ? it.unitPrice : Math.round((total / qty) * 100) / 100;
+
+                return (
+                  <tr key={idx} className="border-b border-dotted border-gray-300">
+                    <td className="py-1 align-top">{idx + 1}</td>
+                    <td className="py-1">
+                      <span className="font-semibold">{it.foodItemName}</span>
+                      {it.variantName && <span className="block text-[10px] text-gray-700">({it.variantName})</span>}
+                    </td>
+                    <td className="py-1 text-center align-top font-mono">₹{unitRate}</td>
+                    <td className="py-1 text-center align-top font-bold">{qty}</td>
+                    <td className="py-1 text-right align-top font-bold font-mono">₹{total}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          {/* Charges Breakdown */}
+          <div className="border-t border-dashed border-black pt-1.5 pb-1 text-[11px] space-y-0.5 text-black">
+            <div className="flex justify-between">
+              <span>Subtotal:</span>
+              <span className="font-bold">₹{receiptOrder.subtotal || receiptOrder.items?.reduce((s, i) => s + (i.totalPrice || 0), 0)}</span>
+            </div>
+            {receiptOrder.deliveryCharge && receiptOrder.deliveryCharge > 0 ? (
+              <div className="flex justify-between">
+                <span>Delivery Charges:</span>
+                <span className="font-bold">₹{receiptOrder.deliveryCharge}</span>
+              </div>
+            ) : null}
+            {receiptOrder.restaurantDeliveryCharge && receiptOrder.restaurantDeliveryCharge > 0 ? (
+              <div className="flex justify-between text-[10px] text-gray-700">
+                <span>From Restaurant (Delivery):</span>
+                <span>₹{receiptOrder.restaurantDeliveryCharge}</span>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Grand Total */}
+          <div className="border-t-2 border-b-2 border-black py-2 my-2 flex justify-between items-center text-sm font-bold text-black">
+            <span>GRAND TOTAL</span>
+            <span className="text-base font-black">₹{receiptOrder.totalAmount}</span>
+          </div>
+
+          {/* Small text review and feedback message */}
+          <div className="text-center pt-2 text-[10px] leading-relaxed text-black italic">
+            <p>thrupthi aggi thindhu swalpa review kodthira please , we are waiting for the feedback</p>
+            <p className="mt-1.5 font-bold text-[11px] not-italic tracking-wider uppercase">*** THANK YOU, ORDER AGAIN ***</p>
+          </div>
+        </div>
+      )}
+
+      {/* Global Print Media Styles */}
+      <style>{`
+        @media print {
+          body * {
+            visibility: hidden !important;
+          }
+          #pos-receipt-print, #pos-receipt-print * {
+            visibility: visible !important;
+          }
+          #pos-receipt-print {
+            position: absolute !important;
+            left: 0 !important;
+            right: 0 !important;
+            top: 0 !important;
+            width: 80mm !important;
+            max-width: 80mm !important;
+            margin: 0 auto !important;
+            padding: 10px !important;
+            background: #ffffff !important;
+            color: #000000 !important;
+            display: block !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          #pos-receipt-print img {
+            display: block !important;
+            visibility: visible !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+            max-width: 100% !important;
+          }
+          @page {
+            margin: 0;
+            size: auto;
+          }
+        }
+      `}</style>
+    </div>
+  );
+};
+
+export default Orders;
