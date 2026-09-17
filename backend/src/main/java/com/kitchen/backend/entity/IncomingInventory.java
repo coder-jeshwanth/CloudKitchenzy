@@ -2,6 +2,7 @@ package com.kitchen.backend.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
@@ -14,6 +15,9 @@ public class IncomingInventory {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "kitchen_id")
+    private Long kitchenId;
 
     @Column(nullable = false)
     private LocalDateTime timestamp;
@@ -39,6 +43,9 @@ public class IncomingInventory {
 
     @Column(name = "image_url")
     private String imageUrl;
+
+    @Column(name = "expiry_date")
+    private LocalDate expiryDate;
 
     @PrePersist
     protected void onCreate() {

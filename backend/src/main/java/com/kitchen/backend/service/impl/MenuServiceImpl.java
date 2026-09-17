@@ -25,6 +25,9 @@ public class MenuServiceImpl implements MenuService {
     private FoodCategoryRepository foodCategoryRepository;
 
     @Autowired
+    private com.kitchen.backend.service.KitchenContextService kitchenContextService;
+
+    @Autowired
     private FoodItemRepository foodItemRepository;
 
     @Autowired
@@ -65,16 +68,18 @@ public class MenuServiceImpl implements MenuService {
 
     @Override
     public ApiResponse addCategory(FoodCategoryAddRequest request) {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
         String name = request.getName().trim();
 
-        Optional<FoodCategory> existing = foodCategoryRepository.findByName(name);
+        Optional<FoodCategory> existing = foodCategoryRepository.findByNameAndKitchenId(name, kitchenId);
         if (existing.isPresent()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Category with name already exists");
         }
 
-        int count = (int) foodCategoryRepository.count();
+        int count = foodCategoryRepository.findByKitchenIdOrderByOrderNumberAsc(kitchenId).size();
 
         FoodCategory category = FoodCategory.builder()
+                .kitchenId(kitchenId)
                 .name(name)
                 .orderNumber(count + 1)
                 .build();
@@ -89,7 +94,8 @@ public class MenuServiceImpl implements MenuService {
 
     @Override
     public List<FoodCategoryResponse> getAllCategories() {
-        List<FoodCategory> categories = foodCategoryRepository.findAllByOrderByOrderNumberAsc();
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        List<FoodCategory> categories = foodCategoryRepository.findByKitchenIdOrderByOrderNumberAsc(kitchenId);
         return categories.stream().map(cat -> {
             int itemCount = menuCategoryLinkageRepository.findByFoodCategoryId(cat.getId()).size();
             return FoodCategoryResponse.builder()
@@ -167,8 +173,11 @@ public class MenuServiceImpl implements MenuService {
         FoodType foodType = FoodType.fromString(request.getFoodType());
         boolean isVariant = request.getIsVariant() != null && request.getIsVariant();
 
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+
         // 1. Create and save FoodItem
         FoodItem foodItem = FoodItem.builder()
+                .kitchenId(kitchenId)
                 .name(name)
                 .description(request.getDescription() != null ? request.getDescription().trim() : "")
                 .foodType(foodType)
@@ -664,7 +673,8 @@ public class MenuServiceImpl implements MenuService {
 
     @Override
     public List<FoodItemResponse> getAllFoodItems() {
-        List<FoodItem> items = foodItemRepository.findAll();
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        List<FoodItem> items = foodItemRepository.findByKitchenId(kitchenId);
         return items.stream().map(this::mapToFoodItemResponse).collect(Collectors.toList());
     }
 

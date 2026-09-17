@@ -29,6 +29,9 @@ public class OrderServiceImpl implements OrderService {
     private RestaurantOrderRepository orderRepository;
 
     @Autowired
+    private com.kitchen.backend.service.KitchenContextService kitchenContextService;
+
+    @Autowired
     private RestaurantOrderItemRepository orderItemRepository;
 
     @Autowired
@@ -58,16 +61,37 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional
     public OrderResponse createOrder(OrderCreateRequest request) {
-        // Generate order number: ddMMyyyy + zero-padded sequence (e.g., 0109202601)
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        if (kitchenId == null) {
+            kitchenId = 1L;
+        }
+        // Generate unique order number: ddMMyyyy + zero-padded sequence (e.g., 1309202601)
         LocalDate today = LocalDate.now();
-        LocalDateTime startOfDay = today.atStartOfDay();
-        LocalDateTime endOfDay = today.atTime(LocalTime.MAX);
-        long todayCount = orderRepository.countByCreatedAtBetween(startOfDay, endOfDay);
         String datePart = today.format(DateTimeFormatter.ofPattern("ddMMyyyy"));
-        String seqPart = String.format("%02d", todayCount + 1);
-        String orderNumber = datePart + seqPart;
+
+        List<String> existingNumbers = orderRepository.findOrderNumbersByPrefix(datePart + "%");
+        int nextSeq = 1;
+        if (existingNumbers != null) {
+            for (String num : existingNumbers) {
+                if (num != null && num.startsWith(datePart) && num.length() > datePart.length()) {
+                    try {
+                        int seq = Integer.parseInt(num.substring(datePart.length()));
+                        if (seq >= nextSeq) {
+                            nextSeq = seq + 1;
+                        }
+                    } catch (NumberFormatException ignored) {}
+                }
+            }
+        }
+
+        String orderNumber = String.format("%s%02d", datePart, nextSeq);
+        while (orderRepository.findByOrderNumber(orderNumber).isPresent()) {
+            nextSeq++;
+            orderNumber = String.format("%s%02d", datePart, nextSeq);
+        }
 
         RestaurantOrder order = RestaurantOrder.builder()
+                .kitchenId(kitchenId)
                 .orderNumber(orderNumber)
                 .orderMode(request.getOrderMode() != null ? request.getOrderMode() : "Offline")
                 .status("PLACED")
@@ -157,6 +181,7 @@ public class OrderServiceImpl implements OrderService {
                         double amountDeduct = (link.getAmount() != null ? link.getAmount() : 0.0) * quantity;
 
                         OutGoingInventory outgoing = OutGoingInventory.builder()
+                                .kitchenId(order.getKitchenId())
                                 .order(order)
                                 .timestamp(LocalDateTime.now())
                                 .transactionType(TransactionType.Sold)
@@ -208,6 +233,7 @@ public class OrderServiceImpl implements OrderService {
                     double amountDeduct = (link.getAmount() != null ? link.getAmount() : 0.0) * quantity;
 
                     OutGoingInventory outgoing = OutGoingInventory.builder()
+                            .kitchenId(order.getKitchenId())
                             .order(order)
                             .timestamp(LocalDateTime.now())
                             .transactionType(TransactionType.Sold)
@@ -312,25 +338,29 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional(readOnly = true)
     public List<OrderResponse> getAllOrders(String fromDate, String toDate) {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        if (kitchenId == null) {
+            kitchenId = 1L;
+        }
         List<RestaurantOrder> orders;
         if ("ALL".equalsIgnoreCase(fromDate)) {
-            orders = orderRepository.findAllByOrderByCreatedAtDesc();
+            orders = orderRepository.findByKitchenIdOrderByCreatedAtDesc(kitchenId);
         } else if (fromDate != null && !fromDate.trim().isEmpty() && toDate != null && !toDate.trim().isEmpty()) {
             LocalDateTime start = parseStartOfDay(fromDate);
             LocalDateTime end = parseEndOfDay(toDate);
-            orders = orderRepository.findByCreatedAtBetweenOrderByCreatedAtDesc(start, end);
+            orders = orderRepository.findByKitchenIdAndCreatedAtBetweenOrderByCreatedAtDesc(kitchenId, start, end);
         } else if (fromDate != null && !fromDate.trim().isEmpty()) {
             LocalDateTime start = parseStartOfDay(fromDate);
             LocalDateTime end = LocalDateTime.now().toLocalDate().atTime(23, 59, 59, 999999999);
-            orders = orderRepository.findByCreatedAtBetweenOrderByCreatedAtDesc(start, end);
+            orders = orderRepository.findByKitchenIdAndCreatedAtBetweenOrderByCreatedAtDesc(kitchenId, start, end);
         } else if (toDate != null && !toDate.trim().isEmpty()) {
             LocalDateTime start = LocalDateTime.of(2000, 1, 1, 0, 0, 0);
             LocalDateTime end = parseEndOfDay(toDate);
-            orders = orderRepository.findByCreatedAtBetweenOrderByCreatedAtDesc(start, end);
+            orders = orderRepository.findByKitchenIdAndCreatedAtBetweenOrderByCreatedAtDesc(kitchenId, start, end);
         } else {
             LocalDateTime startOfDay = LocalDateTime.now().toLocalDate().atStartOfDay();
             LocalDateTime endOfDay = LocalDateTime.now().toLocalDate().atTime(23, 59, 59, 999999999);
-            orders = orderRepository.findByCreatedAtBetweenOrderByCreatedAtDesc(startOfDay, endOfDay);
+            orders = orderRepository.findByKitchenIdAndCreatedAtBetweenOrderByCreatedAtDesc(kitchenId, startOfDay, endOfDay);
         }
         return orders.stream()
                 .map(this::mapToOrderResponse)

@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -22,16 +23,21 @@ public class InventoryServiceImpl implements InventoryService {
     @Autowired
     private InventoryItemRepository itemRepository;
 
+    @Autowired
+    private com.kitchen.backend.service.KitchenContextService kitchenContextService;
+
     @Override
     public ApiResponse addCategory(CategoryRequest request) {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
         String name = request.getName().trim();
         
-        Optional<InventoryCategory> existingCategory = categoryRepository.findByName(name);
+        Optional<InventoryCategory> existingCategory = categoryRepository.findByNameAndKitchenId(name, kitchenId);
         if (existingCategory.isPresent()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Category already exists");
         }
 
         InventoryCategory category = InventoryCategory.builder()
+                .kitchenId(kitchenId)
                 .name(name)
                 .build();
 
@@ -45,6 +51,7 @@ public class InventoryServiceImpl implements InventoryService {
 
     @Override
     public ApiResponse addItem(ItemRequest request) {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
         Long categoryId = request.getInventoryCategoryID();
         String name = request.getName().trim();
 
@@ -53,13 +60,14 @@ public class InventoryServiceImpl implements InventoryService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Inventory Category not found"));
 
         // 2. Check for duplicate name in same category
-        Optional<InventoryItem> existingItem = itemRepository.findByCategoryIdAndName(categoryId, name);
+        Optional<InventoryItem> existingItem = itemRepository.findByKitchenIdAndCategoryIdAndName(kitchenId, categoryId, name);
         if (existingItem.isPresent()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Inventory item already exists in this category");
         }
 
         // 3. Save Item
         InventoryItem item = InventoryItem.builder()
+                .kitchenId(kitchenId)
                 .category(category)
                 .name(name)
                 .build();
@@ -104,10 +112,11 @@ public class InventoryServiceImpl implements InventoryService {
 
     @Override
     public List<CategoryResponse> getAllCategoriesWithItems() {
-        List<InventoryCategory> categories = categoryRepository.findAll();
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        List<InventoryCategory> categories = categoryRepository.findByKitchenId(kitchenId);
         
         return categories.stream().map(category -> {
-            List<InventoryItem> items = itemRepository.findByCategoryId(category.getId());
+            List<InventoryItem> items = itemRepository.findByKitchenIdAndCategoryId(kitchenId, category.getId());
             
             List<ItemResponse> itemResponses = items.stream().map(item -> 
                 ItemResponse.builder()
@@ -115,6 +124,7 @@ public class InventoryServiceImpl implements InventoryService {
                         .name(item.getName())
                         .imageUrl(item.getImageUrl())
                         .createdAt(item.getCreatedAt())
+                        .expiryDate(item.getExpiryDate())
                         .build()
             ).collect(Collectors.toList());
 
@@ -135,6 +145,7 @@ public class InventoryServiceImpl implements InventoryService {
 
     @Override
     public ApiResponse addIncomingInventory(IncomingInventoryRequest request, org.springframework.web.multipart.MultipartFile image) {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
         // 1. Fetch Category
         InventoryCategory category = categoryRepository.findById(request.getInventoryCategoryId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Inventory Category not found"));
@@ -152,8 +163,23 @@ public class InventoryServiceImpl implements InventoryService {
             itemRepository.save(item);
         }
 
+        LocalDate expiryDate = null;
+        if (request.getExpiryDate() != null && !request.getExpiryDate().trim().isEmpty()) {
+            try {
+                expiryDate = LocalDate.parse(request.getExpiryDate().trim());
+            } catch (Exception e) {
+                // Ignore parse errors
+            }
+        }
+
+        if (expiryDate != null) {
+            item.setExpiryDate(expiryDate);
+            itemRepository.save(item);
+        }
+
         // 4. Create entity
         IncomingInventory incoming = IncomingInventory.builder()
+                .kitchenId(kitchenId)
                 .timestamp(parseTimestamp(request.getIsCustomDate(), request.getTimestamp()))
                 .category(category)
                 .item(item)
@@ -161,6 +187,7 @@ public class InventoryServiceImpl implements InventoryService {
                 .unitType(parseUnitType(request.getUnitType()))
                 .amount(request.getAmount() != null ? request.getAmount() : 0.0)
                 .imageUrl(imageUrl)
+                .expiryDate(expiryDate)
                 .build();
 
         incomingInventoryRepository.save(incoming);
@@ -173,6 +200,7 @@ public class InventoryServiceImpl implements InventoryService {
 
     @Override
     public ApiResponse addOutgoingInventory(OutgoingInventoryRequest request, org.springframework.web.multipart.MultipartFile image) {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
         // 1. Fetch Category
         InventoryCategory category = categoryRepository.findById(request.getInventoryCategoryId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Inventory Category not found"));
@@ -186,6 +214,7 @@ public class InventoryServiceImpl implements InventoryService {
 
         // 4. Create entity
         OutGoingInventory outgoing = OutGoingInventory.builder()
+                .kitchenId(kitchenId)
                 .timestamp(parseTimestamp(request.getIsCustomDate(), request.getTimestamp()))
                 .transactionType(parseTransactionType(request.getTransactionType()))
                 .category(category)
@@ -265,7 +294,8 @@ public class InventoryServiceImpl implements InventoryService {
 
     @Override
     public List<IncomingInventoryResponse> getAllIncomingInventory() {
-        List<IncomingInventory> list = incomingInventoryRepository.findAll();
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        List<IncomingInventory> list = incomingInventoryRepository.findByKitchenId(kitchenId);
         return list.stream().map(in -> IncomingInventoryResponse.builder()
                 .id(in.getId())
                 .timestamp(in.getTimestamp())
@@ -277,13 +307,15 @@ public class InventoryServiceImpl implements InventoryService {
                 .unitType(in.getUnitType())
                 .amount(in.getAmount())
                 .imageUrl(in.getImageUrl())
+                .expiryDate(in.getExpiryDate())
                 .build()
         ).collect(Collectors.toList());
     }
 
     @Override
     public List<OutgoingInventoryResponse> getAllOutgoingInventory() {
-        List<OutGoingInventory> list = outGoingInventoryRepository.findAll();
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        List<OutGoingInventory> list = outGoingInventoryRepository.findByKitchenId(kitchenId);
         return list.stream().map(out -> OutgoingInventoryResponse.builder()
                 .id(out.getId())
                 .timestamp(out.getTimestamp())
@@ -296,12 +328,15 @@ public class InventoryServiceImpl implements InventoryService {
                 .unitType(out.getUnitType())
                 .amount(out.getAmount())
                 .imageUrl(out.getImageUrl())
+                .orderId(out.getOrder() != null ? out.getOrder().getId() : null)
+                .platform(out.getOrder() != null ? out.getOrder().getOrderMode() : null)
                 .build()
         ).collect(Collectors.toList());
     }
 
     @Override
     public List<OutgoingInventoryResponse> getOutgoingInventoryByType(String type) {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
         String formatted = type.trim().replace(" ", "_").toLowerCase();
         TransactionType tType;
         if (formatted.equals("sold")) {
@@ -316,7 +351,7 @@ public class InventoryServiceImpl implements InventoryService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid transaction type: " + type);
         }
 
-        List<OutGoingInventory> list = outGoingInventoryRepository.findByTransactionType(tType);
+        List<OutGoingInventory> list = outGoingInventoryRepository.findByKitchenIdAndTransactionType(kitchenId, tType);
         return list.stream().map(out -> OutgoingInventoryResponse.builder()
                 .id(out.getId())
                 .timestamp(out.getTimestamp())
@@ -329,6 +364,8 @@ public class InventoryServiceImpl implements InventoryService {
                 .unitType(out.getUnitType())
                 .amount(out.getAmount())
                 .imageUrl(out.getImageUrl())
+                .orderId(out.getOrder() != null ? out.getOrder().getId() : null)
+                .platform(out.getOrder() != null ? out.getOrder().getOrderMode() : null)
                 .build()
         ).collect(Collectors.toList());
     }

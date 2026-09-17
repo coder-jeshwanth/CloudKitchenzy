@@ -2,6 +2,7 @@ package com.kitchen.backend.dto;
 
 import com.kitchen.backend.entity.UnitType;
 import lombok.*;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Data
@@ -19,4 +20,5 @@ public class IncomingInventoryResponse {
     private UnitType unitType;
     private Double amount;
     private String imageUrl;
+    private LocalDate expiryDate;
 }

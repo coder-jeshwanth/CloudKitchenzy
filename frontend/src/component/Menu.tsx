@@ -14,7 +14,10 @@ import {
   TrendingUp,
   Sparkles,
   Check,
-  Loader2
+  Loader2,
+  Download,
+  Printer,
+  FileSpreadsheet
 } from 'lucide-react';
 import {
   fetchCategoriesAndItems,
@@ -344,6 +347,11 @@ const MenuComponent: React.FC = () => {
   const [isApplyingBatchPrices, setIsApplyingBatchPrices] = useState<boolean>(false);
   const [applyProgress, setApplyProgress] = useState<{ current: number; total: number }>({ current: 0, total: 0 });
   const [ackVersion, setAckVersion] = useState<number>(0);
+
+  // Download Menu Price List States
+  const [isDownloadModalOpen, setIsDownloadModalOpen] = useState<boolean>(false);
+  const [selectedDownloadPlatform, setSelectedDownloadPlatform] = useState<string>('Offline');
+  const [downloadCategoryScope, setDownloadCategoryScope] = useState<'all' | number>('all');
 
   // Helper to read acknowledged cost levels from localStorage
   const getAcknowledgedCosts = (): Record<string, number> => {
@@ -1301,6 +1309,348 @@ const MenuComponent: React.FC = () => {
     return menuItems.filter(item => item.categoryIds.includes(catId));
   };
 
+  // List of available platforms for download
+  const availableDownloadPlatforms = React.useMemo(() => {
+    const set = new Set<string>();
+    set.add('Offline');
+    platforms.forEach(p => {
+      if (p.name && p.name.trim()) set.add(p.name.trim());
+    });
+    ['Zomato', 'Swiggy', 'Ownly'].forEach(partner => {
+      set.add(partner);
+    });
+    return Array.from(set);
+  }, [platforms]);
+
+  // Helper to compute / resolve the exact platform price for an item or variant
+  const getResolvedPlatformPrice = (item: MenuItem, variant?: ItemVariant, platformName: string = 'Offline'): number => {
+    const targetPlatformLower = platformName.trim().toLowerCase();
+    const isOffline = targetPlatformLower === 'offline' || targetPlatformLower === 'in-store' || targetPlatformLower === 'instore';
+
+    if (variant) {
+      // 1. Check variant's explicit prices map
+      if (variant.prices) {
+        const foundEntry = Object.entries(variant.prices).find(
+          ([pName]) => pName.trim().toLowerCase() === targetPlatformLower
+        );
+        if (foundEntry && foundEntry[1] !== undefined && foundEntry[1] !== '' && !isNaN(Number(foundEntry[1]))) {
+          const num = Number(foundEntry[1]);
+          if (num > 0) return num;
+        }
+      }
+
+      // 2. Check item.channelPrices for this variant
+      if (item.channelPrices && item.channelPrices.length > 0) {
+        const cp = (item.channelPrices || [])
+          .slice()
+          .reverse()
+          .find(c => c.channelName?.trim().toLowerCase() === targetPlatformLower && String(c.variantId) === String(variant.id));
+        if (cp && Number(cp.price) > 0) {
+          return Number(cp.price);
+        }
+      }
+
+      // 3. Dynamic markup calculation from variant cost
+      const vCost = getVariantRawCost(variant);
+      const itemMarkup = (item.conditions || []).reduce((acc, c) => acc + (typeof c.percentage === 'number' ? c.percentage : (parseFloat(c.percentage as any) || 0)), 0);
+      const vTargetPrice = Math.round(vCost * (1 + itemMarkup / 100));
+
+      const matchedPlat = platforms.find(p => p.name.trim().toLowerCase() === targetPlatformLower);
+      const comm = matchedPlat?.commission || 0;
+      const profitPct = matchedPlat?.profitPercentage || 0;
+      const calculated = calculatePlatformPrice(vTargetPrice, comm, profitPct);
+      if (calculated > 0) return calculated;
+      if (vTargetPrice > 0) return vTargetPrice;
+      return 0;
+    }
+
+    // Non-variant Item:
+    // 1. Check item.channelPrices
+    if (item.channelPrices && item.channelPrices.length > 0) {
+      const cp = (item.channelPrices || [])
+        .slice()
+        .reverse()
+        .find(c => c.channelName?.trim().toLowerCase() === targetPlatformLower && !c.variantId);
+      if (cp && Number(cp.price) > 0) {
+        return Number(cp.price);
+      }
+    }
+
+    // 2. Check direct platform property on item
+    if (isOffline) {
+      if (typeof item.offlinePrice === 'number' && item.offlinePrice > 0) return item.offlinePrice;
+      const parsedPrice = parseFloat(String(item.price || '').replace(/[^\d.]/g, ''));
+      if (!isNaN(parsedPrice) && parsedPrice > 0) return parsedPrice;
+    } else if (targetPlatformLower === 'zomato') {
+      if (typeof item.zomatoPrice === 'number' && item.zomatoPrice > 0) return item.zomatoPrice;
+    } else if (targetPlatformLower === 'swiggy') {
+      if (typeof item.swiggyPrice === 'number' && item.swiggyPrice > 0) return item.swiggyPrice;
+    } else if (targetPlatformLower === 'ownly') {
+      if (typeof item.ownlyPrice === 'number' && item.ownlyPrice > 0) return item.ownlyPrice;
+    }
+
+    // 3. Calculate dynamically from base ingredients & packaging cost
+    const itemIngCost = getRawCostOfIngredients(item.linkedIngredients || []);
+    const itemPkgCost = getPackagingCostTotal(item.linkedPackagings || []);
+    const rawBaseCost = Math.round((itemIngCost + itemPkgCost) * 100) / 100;
+    const itemMarkup = (item.conditions || []).reduce((acc, c) => acc + (typeof c.percentage === 'number' ? c.percentage : (parseFloat(c.percentage as any) || 0)), 0);
+    const targetPrice = Math.round(rawBaseCost * (1 + itemMarkup / 100));
+
+    const matchedPlat = platforms.find(p => p.name.trim().toLowerCase() === targetPlatformLower);
+    const comm = matchedPlat?.commission || 0;
+    const profitPct = matchedPlat?.profitPercentage || 0;
+    const calculated = calculatePlatformPrice(targetPrice, comm, profitPct);
+    if (calculated > 0) return calculated;
+    if (targetPrice > 0) return targetPrice;
+    const fallbackPrice = parseFloat(String(item.price || '').replace(/[^\d.]/g, ''));
+    return !isNaN(fallbackPrice) && fallbackPrice > 0 ? fallbackPrice : 0;
+  };
+
+  // Compute category-wise printable groups based on selected platform and category scope
+  const printableCategoryGroups = React.useMemo(() => {
+    const targetCategories = downloadCategoryScope === 'all'
+      ? categories
+      : categories.filter(c => c.id === downloadCategoryScope);
+
+    const groups: {
+      categoryId: number;
+      categoryName: string;
+      rows: {
+        id: string;
+        slNo: number;
+        imageUrl?: string;
+        itemName: string;
+        isVeg: 'veg' | 'non-veg' | 'egg';
+        variantName: string;
+        price: number;
+        categoryName: string;
+      }[];
+    }[] = [];
+
+    const processedItemIds = new Set<number>();
+
+    targetCategories.forEach(cat => {
+      const catItems = menuItems.filter(item => (item.categoryIds || []).includes(cat.id));
+      if (catItems.length === 0) return;
+
+      const sortedCatItems = [...catItems].sort((a, b) => a.name.localeCompare(b.name));
+      const rows: {
+        id: string;
+        slNo: number;
+        imageUrl?: string;
+        itemName: string;
+        isVeg: 'veg' | 'non-veg' | 'egg';
+        variantName: string;
+        price: number;
+        categoryName: string;
+      }[] = [];
+
+      let catCounter = 1;
+      sortedCatItems.forEach(item => {
+        processedItemIds.add(item.id);
+        if (item.variants && item.variants.length > 0) {
+          item.variants.forEach(variant => {
+            rows.push({
+              id: `${cat.id}-${item.id}-var-${variant.id}`,
+              slNo: catCounter++,
+              imageUrl: item.imageUrl,
+              itemName: item.name,
+              isVeg: normalizeFoodType(item.isVeg),
+              variantName: variant.name || '-',
+              price: getResolvedPlatformPrice(item, variant, selectedDownloadPlatform),
+              categoryName: cat.name
+            });
+          });
+        } else {
+          rows.push({
+            id: `${cat.id}-${item.id}`,
+            slNo: catCounter++,
+            imageUrl: item.imageUrl,
+            itemName: item.name,
+            isVeg: normalizeFoodType(item.isVeg),
+            variantName: '-',
+            price: getResolvedPlatformPrice(item, undefined, selectedDownloadPlatform),
+            categoryName: cat.name
+          });
+        }
+      });
+
+      if (rows.length > 0) {
+        groups.push({
+          categoryId: cat.id,
+          categoryName: cat.name,
+          rows
+        });
+      }
+    });
+
+    if (downloadCategoryScope === 'all') {
+      const uncategorizedItems = menuItems.filter(item => !processedItemIds.has(item.id));
+      if (uncategorizedItems.length > 0) {
+        const sortedUncat = [...uncategorizedItems].sort((a, b) => a.name.localeCompare(b.name));
+        const uncatRows: typeof groups[0]['rows'] = [];
+        let counter = 1;
+        sortedUncat.forEach(item => {
+          if (item.variants && item.variants.length > 0) {
+            item.variants.forEach(variant => {
+              uncatRows.push({
+                id: `uncat-${item.id}-var-${variant.id}`,
+                slNo: counter++,
+                imageUrl: item.imageUrl,
+                itemName: item.name,
+                isVeg: normalizeFoodType(item.isVeg),
+                variantName: variant.name || '-',
+                price: getResolvedPlatformPrice(item, variant, selectedDownloadPlatform),
+                categoryName: 'Other'
+              });
+            });
+          } else {
+            uncatRows.push({
+              id: `uncat-${item.id}`,
+              slNo: counter++,
+              imageUrl: item.imageUrl,
+              itemName: item.name,
+              isVeg: normalizeFoodType(item.isVeg),
+              variantName: '-',
+              price: getResolvedPlatformPrice(item, undefined, selectedDownloadPlatform),
+              categoryName: 'Other'
+            });
+          }
+        });
+        if (uncatRows.length > 0) {
+          groups.push({
+            categoryId: -1,
+            categoryName: 'Other',
+            rows: uncatRows
+          });
+        }
+      }
+    }
+
+    return groups;
+  }, [categories, menuItems, downloadCategoryScope, selectedDownloadPlatform, platforms, inventoryOptions, packagingOptions]);
+
+  // Flattened printable rows for count and CSV export
+  const printableRows = React.useMemo(() => {
+    return printableCategoryGroups.flatMap(g => g.rows);
+  }, [printableCategoryGroups]);
+
+  // CSV Export Handler
+  const handleDownloadCSV = () => {
+    const headers = ['Category', 'Sl.No', 'Food Item Name', 'Variant Name', 'Price (INR)', 'Food Type', 'Image URL'];
+    const rows = printableRows.map(r => [
+      `"${r.categoryName.replace(/"/g, '""')}"`,
+      r.slNo,
+      `"${r.itemName.replace(/"/g, '""')}"`,
+      `"${r.variantName.replace(/"/g, '""')}"`,
+      r.price,
+      `"${r.isVeg}"`,
+      `"${(r.imageUrl || '').replace(/"/g, '""')}"`
+    ]);
+    const csvContent = [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', `Menu_${selectedDownloadPlatform.replace(/\\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  // Dedicated Isolated Print Handler (ensures instant preview and flawless multi-page flow)
+  const handlePrintMenu = () => {
+    const printContainer = document.getElementById('menu-price-print');
+    if (!printContainer) return;
+
+    // Remove any previously created print iframe
+    const oldIframe = document.getElementById('menu-print-iframe');
+    if (oldIframe) {
+      try {
+        document.body.removeChild(oldIframe);
+      } catch {}
+    }
+
+    const iframe = document.createElement('iframe');
+    iframe.id = 'menu-print-iframe';
+    iframe.style.position = 'fixed';
+    iframe.style.top = '0';
+    iframe.style.left = '0';
+    iframe.style.width = '1px';
+    iframe.style.height = '1px';
+    iframe.style.opacity = '0';
+    iframe.style.border = '0';
+    iframe.style.pointerEvents = 'none';
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentWindow?.document;
+    if (!doc) return;
+
+    doc.open();
+    doc.write(`
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Menu</title>
+          <style>
+            @page {
+              margin: 0;
+              size: portrait;
+            }
+            * {
+              box-sizing: border-box;
+            }
+            body {
+              margin: 0;
+              padding: 12mm 15mm;
+              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+              background: #ffffff;
+              color: #000000;
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
+            table {
+              width: 100%;
+              border-collapse: collapse;
+            }
+            tr {
+              page-break-inside: avoid !important;
+              break-inside: avoid !important;
+            }
+            .menu-print-cat-header {
+              page-break-after: avoid !important;
+              break-after: avoid !important;
+            }
+            th, td {
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
+            img {
+              display: block;
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
+          </style>
+        </head>
+        <body>
+          ${printContainer.innerHTML}
+        </body>
+      </html>
+    `);
+    doc.close();
+
+    setTimeout(() => {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+      setTimeout(() => {
+        try {
+          const frame = document.getElementById('menu-print-iframe');
+          if (frame) document.body.removeChild(frame);
+        } catch {}
+      }, 2000);
+    }, 250);
+  };
+
   // Category Actions
   const handleAddCategorySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -2158,13 +2508,25 @@ const MenuComponent: React.FC = () => {
             <h3 className="text-base font-bold text-white tracking-wide">
               Categories ({categories.length})
             </h3>
-            <button
-              onClick={() => setIsAddCategoryOpen(true)}
-              className="text-sm font-bold text-yellow-400 hover:text-yellow-300 transition flex items-center gap-1.5 focus:outline-none cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Add Category
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => {
+                  setDownloadCategoryScope('all');
+                  setIsDownloadModalOpen(true);
+                }}
+                className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-yellow-400 transition cursor-pointer border border-zinc-800/80"
+                title="Download / Print Menu Prices"
+              >
+                <Download className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setIsAddCategoryOpen(true)}
+                className="text-sm font-bold text-yellow-400 hover:text-yellow-300 transition flex items-center gap-1.5 focus:outline-none cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                Add Category
+              </button>
+            </div>
           </div>
 
           {/* Search bar for categories */}
@@ -2306,13 +2668,25 @@ const MenuComponent: React.FC = () => {
                   </div>
 
                   {/* Actions Row */}
-                  <div className="flex items-center gap-5 mb-6 text-sm font-semibold">
+                  <div className="flex items-center justify-between gap-4 mb-6 text-sm font-semibold flex-wrap">
                     <button
                       onClick={handleOpenAddItem}
                       className="text-yellow-400 hover:text-yellow-300 hover:underline transition flex items-center gap-1.5 focus:outline-none cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
                       Add New Item
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setDownloadCategoryScope(selectedCategoryId);
+                        setIsDownloadModalOpen(true);
+                      }}
+                      className="px-3.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-800 hover:border-zinc-700 transition flex items-center gap-2 text-xs font-semibold cursor-pointer shadow-sm ml-auto"
+                      title="Download or Print Menu Prices"
+                    >
+                      <Download className="w-4 h-4 text-yellow-400" />
+                      <span>Download Menu</span>
                     </button>
                   </div>
 
@@ -4069,6 +4443,372 @@ const MenuComponent: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* ================= DOWNLOAD & PLATFORM SELECTION MODAL ================= */}
+      {isDownloadModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
+          <div className="bg-zinc-950 border border-zinc-800 rounded-3xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-scale-up">
+            
+            {/* Modal Header */}
+            <div className="px-6 py-4 border-b border-zinc-800/80 flex items-center justify-between bg-zinc-900/40">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-yellow-400/10 border border-yellow-400/30 flex items-center justify-center text-yellow-400 shadow-inner">
+                  <Download className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white tracking-wide">
+                    Download / Print Menu Prices
+                  </h3>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Select a platform to generate and print or export platform-specific price list
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDownloadModalOpen(false)}
+                className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800/80 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-6 space-y-5 overflow-y-auto flex-1">
+              {/* Platform Selector */}
+              <div>
+                <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider mb-2">
+                  1. Select Platform Prices:
+                </label>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  {availableDownloadPlatforms.map((plat) => {
+                    const isSelected = selectedDownloadPlatform.toLowerCase() === plat.toLowerCase();
+                    return (
+                      <button
+                        key={plat}
+                        type="button"
+                        onClick={() => setSelectedDownloadPlatform(plat)}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+                          isSelected
+                            ? 'bg-yellow-400 text-black shadow-lg shadow-yellow-400/20 scale-[1.02]'
+                            : 'bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white hover:border-zinc-700'
+                        }`}
+                      >
+                        {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                        <span>{plat === 'Offline' ? 'Offline / In-Store' : plat}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Category Scope Selector */}
+              <div>
+                <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider mb-2">
+                  2. Category Scope:
+                </label>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setDownloadCategoryScope('all')}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                      downloadCategoryScope === 'all'
+                        ? 'bg-zinc-800 text-white border border-yellow-400/50'
+                        : 'bg-zinc-900/60 border border-zinc-800/80 text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    All Categories ({menuItems.length} items)
+                  </button>
+                  {selectedCategory && (
+                    <button
+                      type="button"
+                      onClick={() => setDownloadCategoryScope(selectedCategoryId)}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                        downloadCategoryScope === selectedCategoryId
+                          ? 'bg-zinc-800 text-white border border-yellow-400/50'
+                          : 'bg-zinc-900/60 border border-zinc-800/80 text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {selectedCategory.name} ({activeItems.length} items)
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Live Preview Table (Category-Wise) */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider">
+                    Category-Wise Preview ({printableRows.length} items across {printableCategoryGroups.length} categories):
+                  </label>
+                  <span className="text-[11px] text-zinc-500">
+                    Platform: <strong className="text-yellow-400">{selectedDownloadPlatform}</strong>
+                  </span>
+                </div>
+
+                <div className="border border-zinc-800 rounded-2xl overflow-hidden bg-zinc-900/30 max-h-[350px] overflow-y-auto space-y-4 p-3">
+                  {printableCategoryGroups.length === 0 ? (
+                    <div className="py-8 text-center text-zinc-500 italic">
+                      No menu items found in this scope.
+                    </div>
+                  ) : (
+                    printableCategoryGroups.map((group) => (
+                      <div key={group.categoryId} className="border border-zinc-800 rounded-xl overflow-hidden bg-zinc-950/60">
+                        {/* Category Heading Banner */}
+                        <div className="bg-zinc-900 px-4 py-2 flex items-center justify-between border-b border-zinc-800">
+                          <span className="text-xs font-bold text-yellow-400 uppercase tracking-wider">
+                            {group.categoryName}
+                          </span>
+                          <span className="text-[11px] font-mono text-zinc-400 font-semibold">
+                            {group.rows.length} {group.rows.length === 1 ? 'item' : 'items'}
+                          </span>
+                        </div>
+
+                        <table className="w-full text-left text-xs border-collapse">
+                          <thead className="bg-zinc-900/80 text-zinc-400 border-b border-zinc-800">
+                            <tr>
+                              <th className="py-2.5 px-3 text-center w-14 font-bold">Sl.No</th>
+                              <th className="py-2.5 px-3 text-center w-16 font-bold">Image</th>
+                              <th className="py-2.5 px-4 font-bold">Food Item Name</th>
+                              <th className="py-2.5 px-4 font-bold">Variant Name (if exist)</th>
+                              <th className="py-2.5 px-4 text-right font-bold w-28">Price</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-zinc-900">
+                            {group.rows.map((row) => (
+                              <tr key={row.id} className="hover:bg-zinc-900/40 transition-colors">
+                                <td className="py-2 px-3 text-center font-mono text-zinc-400">{row.slNo}</td>
+                                <td className="py-2 px-3 text-center">
+                                  {row.imageUrl ? (
+                                    <img
+                                      src={row.imageUrl}
+                                      alt={row.itemName}
+                                      className="w-8 h-8 rounded-lg object-cover mx-auto bg-zinc-800 border border-zinc-800"
+                                      onError={(e) => {
+                                        (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=100';
+                                      }}
+                                    />
+                                  ) : (
+                                    <span className="text-zinc-600 text-xs">-</span>
+                                  )}
+                                </td>
+                                <td className="py-2 px-4 font-medium text-white">
+                                  <div className="flex items-center gap-2">
+                                    {row.isVeg === 'veg' && (
+                                      <div className="w-3.5 h-3.5 border border-emerald-600 flex items-center justify-center bg-emerald-950/20 p-0.5 rounded-sm flex-shrink-0">
+                                        <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                      </div>
+                                    )}
+                                    {row.isVeg === 'non-veg' && (
+                                      <div className="w-3.5 h-3.5 border border-rose-600 flex items-center justify-center bg-rose-950/20 p-0.5 rounded-sm flex-shrink-0">
+                                        <div className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                                      </div>
+                                    )}
+                                    {row.isVeg === 'egg' && (
+                                      <div className="w-3.5 h-3.5 border border-amber-500 flex items-center justify-center bg-amber-950/20 p-0.5 rounded-sm flex-shrink-0">
+                                        <div className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                                      </div>
+                                    )}
+                                    <span className="truncate">{row.itemName}</span>
+                                  </div>
+                                </td>
+                                <td className="py-2 px-4 text-zinc-300">
+                                  {row.variantName !== '-' ? (
+                                    <span className="px-2 py-0.5 rounded bg-zinc-800 text-yellow-400/90 text-[11px] font-medium border border-zinc-700">
+                                      {row.variantName}
+                                    </span>
+                                  ) : (
+                                    <span className="text-zinc-600">-</span>
+                                  )}
+                                </td>
+                                <td className="py-2 px-4 text-right font-mono font-bold text-sm text-yellow-400">
+                                  ₹{row.price}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-4 bg-zinc-900/60 border-t border-zinc-800 flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div className="text-xs text-zinc-400">
+                <span>Platform: </span>
+                <span className="text-yellow-400 font-bold">{selectedDownloadPlatform}</span>
+                <span> • Total </span>
+                <span className="text-white font-bold font-mono">{printableRows.length}</span>
+                <span> items across </span>
+                <span className="text-white font-bold font-mono">{printableCategoryGroups.length}</span>
+                <span> categories</span>
+              </div>
+
+              <div className="flex items-center gap-3 w-full sm:w-auto justify-end flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setIsDownloadModalOpen(false)}
+                  className="px-4 py-2.5 rounded-xl border border-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-900 text-xs font-semibold transition cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadCSV}
+                  disabled={printableRows.length === 0}
+                  className="px-4 py-2.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 hover:text-white text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-sm disabled:opacity-50"
+                  title="Download CSV spreadsheet"
+                >
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+                  <span>Download CSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrintMenu}
+                  disabled={printableRows.length === 0}
+                  className="px-5 py-2.5 bg-yellow-400 hover:bg-yellow-500 text-black font-extrabold text-xs rounded-xl transition flex items-center gap-2 shadow-xl hover:scale-[1.02] active:scale-[0.98] cursor-pointer disabled:opacity-50"
+                  title="Open Print Dialog to Print or Save as PDF"
+                >
+                  <Printer className="w-4 h-4 stroke-[2.5]" />
+                  <span>Print / Save PDF</span>
+                </button>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      )}
+
+      {/* ================= HIDDEN PRINT TEMPLATE CONTAINER (Read by handlePrintMenu iframe) ================= */}
+      <div id="menu-price-print" style={{ display: 'none' }}>
+        {/* Strictly ONLY heading MENU above the table as requested */}
+        <h1
+          style={{
+            fontSize: '24px',
+            fontWeight: '900',
+            textTransform: 'uppercase',
+            letterSpacing: '3px',
+            textAlign: 'center',
+            margin: '0 0 16px 0',
+            padding: '0',
+            color: '#000000'
+          }}
+        >
+          MENU
+        </h1>
+
+        {/* Category-Wise Tables starting immediately from top below MENU */}
+        {printableCategoryGroups.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: '24px', color: '#6b7280', fontStyle: 'italic', fontSize: '12px' }}>
+            No items found to print.
+          </div>
+        ) : (
+          printableCategoryGroups.map((group) => (
+            <div key={group.categoryId} className="menu-print-cat-section" style={{ marginBottom: '16px' }}>
+              {/* Category Header Banner */}
+              <div
+                className="menu-print-cat-header"
+                style={{
+                  backgroundColor: '#f3f4f6',
+                  border: '1.5px solid #000000',
+                  borderBottom: 'none',
+                  padding: '6px 10px',
+                  fontSize: '12px',
+                  fontWeight: '900',
+                  textTransform: 'uppercase',
+                  letterSpacing: '1px',
+                  color: '#000000',
+                  pageBreakAfter: 'avoid',
+                  breakAfter: 'avoid'
+                }}
+              >
+                {group.categoryName}
+              </div>
+
+              {/* Table */}
+              <table
+                style={{
+                  width: '100%',
+                  borderCollapse: 'collapse',
+                  fontSize: '11px',
+                  border: '1.5px solid #000000'
+                }}
+              >
+                <thead>
+                  <tr style={{ backgroundColor: '#ffffff', borderBottom: '1.5px solid #000000' }}>
+                    <th style={{ padding: '6px 8px', textAlign: 'center', width: '45px', borderRight: '1px solid #d1d5db', fontWeight: '800' }}>Sl.No</th>
+                    <th style={{ padding: '6px 8px', textAlign: 'center', width: '55px', borderRight: '1px solid #d1d5db', fontWeight: '800' }}>Image</th>
+                    <th style={{ padding: '6px 10px', textAlign: 'left', borderRight: '1px solid #d1d5db', fontWeight: '800' }}>Food Item Name</th>
+                    <th style={{ padding: '6px 10px', textAlign: 'left', borderRight: '1px solid #d1d5db', width: '150px', fontWeight: '800' }}>Variant Name (if exist)</th>
+                    <th style={{ padding: '6px 10px', textAlign: 'right', width: '85px', fontWeight: '800' }}>Price</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {group.rows.map((row) => (
+                    <tr key={row.id} style={{ borderBottom: '1px solid #e5e7eb', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                      <td style={{ padding: '6px 8px', textAlign: 'center', borderRight: '1px solid #e5e7eb', fontWeight: '600' }}>
+                        {row.slNo}
+                      </td>
+                      <td style={{ padding: '4px 6px', textAlign: 'center', borderRight: '1px solid #e5e7eb' }}>
+                        {row.imageUrl ? (
+                          <img
+                            src={row.imageUrl}
+                            alt=""
+                            style={{
+                              width: '36px',
+                              height: '36px',
+                              objectFit: 'cover',
+                              borderRadius: '4px',
+                              margin: '0 auto',
+                              display: 'block',
+                              printColorAdjust: 'exact',
+                              WebkitPrintColorAdjust: 'exact'
+                            }}
+                            onError={(e) => {
+                              (e.target as HTMLElement).style.display = 'none';
+                            }}
+                          />
+                        ) : (
+                          <span style={{ color: '#9ca3af', fontSize: '10px' }}>-</span>
+                        )}
+                      </td>
+                      <td style={{ padding: '6px 10px', borderRight: '1px solid #e5e7eb', fontWeight: '600' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          {row.isVeg === 'veg' && (
+                            <span style={{ display: 'inline-block', width: '10px', height: '10px', border: '1px solid #059669', borderRadius: '2px', position: 'relative', flexShrink: 0 }}>
+                              <span style={{ position: 'absolute', top: '2px', left: '2px', width: '4px', height: '4px', borderRadius: '50%', backgroundColor: '#059669', display: 'block' }}></span>
+                            </span>
+                          )}
+                          {row.isVeg === 'non-veg' && (
+                            <span style={{ display: 'inline-block', width: '10px', height: '10px', border: '1px solid #dc2626', borderRadius: '2px', position: 'relative', flexShrink: 0 }}>
+                              <span style={{ position: 'absolute', top: '2px', left: '2px', width: '4px', height: '4px', borderRadius: '50%', backgroundColor: '#dc2626', display: 'block' }}></span>
+                            </span>
+                          )}
+                          {row.isVeg === 'egg' && (
+                            <span style={{ display: 'inline-block', width: '10px', height: '10px', border: '1px solid #d97706', borderRadius: '2px', position: 'relative', flexShrink: 0 }}>
+                              <span style={{ position: 'absolute', top: '2px', left: '2px', width: '4px', height: '4px', borderRadius: '50%', backgroundColor: '#d97706', display: 'block' }}></span>
+                            </span>
+                          )}
+                          <span>{row.itemName}</span>
+                        </div>
+                      </td>
+                      <td style={{ padding: '6px 10px', borderRight: '1px solid #e5e7eb', color: row.variantName !== '-' ? '#000000' : '#9ca3af' }}>
+                        {row.variantName}
+                      </td>
+                      <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: '700', fontSize: '12px' }}>
+                        ₹{row.price}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))
+        )}
+      </div>
 
     </div>
   );

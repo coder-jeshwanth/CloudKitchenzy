@@ -15,6 +15,9 @@ public class PackagingPurchase {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "kitchen_id")
+    private Long kitchenId;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "packaging_item_id", nullable = false)
     private PackagingItem packagingItem;

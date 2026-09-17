@@ -11,4 +11,6 @@ import java.util.Optional;
 public interface FoodCategoryRepository extends JpaRepository<FoodCategory, Long> {
     Optional<FoodCategory> findByName(String name);
     List<FoodCategory> findAllByOrderByOrderNumberAsc();
+    Optional<FoodCategory> findByNameAndKitchenId(String name, Long kitchenId);
+    List<FoodCategory> findByKitchenIdOrderByOrderNumberAsc(Long kitchenId);
 }

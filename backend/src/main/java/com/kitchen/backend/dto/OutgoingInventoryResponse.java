@@ -20,4 +20,6 @@ public class OutgoingInventoryResponse {
     private UnitType unitType;
     private Double amount;
     private String imageUrl;
+    private Long orderId;
+    private String platform;
 }

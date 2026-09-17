@@ -36,9 +36,13 @@ public class PackagingServiceImpl implements PackagingService {
     @Autowired
     private PackagingPurchaseRepository packagingPurchaseRepository;
 
+    @Autowired
+    private com.kitchen.backend.service.KitchenContextService kitchenContextService;
+
     @Override
     @Transactional
     public ApiResponse addPackaging(PackagingAddRequest request, MultipartFile image) {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
         String name = request.getName() != null ? request.getName().trim() : "";
         if (name.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Container name is required");
@@ -60,11 +64,12 @@ public class PackagingServiceImpl implements PackagingService {
         }
 
         PackagingItem savedItem;
-        Optional<PackagingItem> existing = packagingItemRepository.findByName(name);
+        Optional<PackagingItem> existing = packagingItemRepository.findByNameAndKitchenId(name, kitchenId);
         if (existing.isPresent()) {
             savedItem = existing.get();
         } else {
             PackagingItem item = PackagingItem.builder()
+                    .kitchenId(kitchenId)
                     .name(name)
                     .unitSize(unitSize)
                     .unitType(unitType)
@@ -82,6 +87,7 @@ public class PackagingServiceImpl implements PackagingService {
 
         // Record Purchase History Transaction
         PackagingPurchase purchase = PackagingPurchase.builder()
+                .kitchenId(kitchenId)
                 .packagingItem(savedItem)
                 .unitSize(unitSize)
                 .unitType(unitType)
@@ -195,7 +201,8 @@ public class PackagingServiceImpl implements PackagingService {
     @Override
     @Transactional
     public List<PackagingResponse> getAllPackaging() {
-        List<PackagingItem> items = packagingItemRepository.findAllByOrderByCreatedAtDesc();
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        List<PackagingItem> items = packagingItemRepository.findByKitchenIdOrderByCreatedAtDesc(kitchenId);
         for (PackagingItem item : items) {
             List<PackagingPurchase> purchases = packagingPurchaseRepository.findByPackagingItemIdOrderByTimestampDesc(item.getId());
             if (!purchases.isEmpty()) {
@@ -223,26 +230,58 @@ public class PackagingServiceImpl implements PackagingService {
                 }
             }
         }
-        return items.stream().map(item -> PackagingResponse.builder()
-                .id(item.getId())
-                .name(item.getName())
-                .unitSize(item.getUnitSize())
-                .unitType(item.getUnitType())
-                .totalPrice(item.getTotalPrice())
-                .pricePerPiece(item.getPricePerPiece())
-                .currentStock(item.getCurrentStock())
-                .totalPurchased(item.getTotalPurchased())
-                .totalUsed(item.getTotalUsed())
-                .isActive(item.getIsActive())
-                .imageUrl(item.getImageUrl())
-                .createdAt(item.getCreatedAt())
-                .build()
-        ).collect(Collectors.toList());
+        return items.stream().map(item -> {
+            List<PackagingPurchase> purchases = packagingPurchaseRepository.findByPackagingItemIdOrderByTimestampDesc(item.getId());
+            Double prevPricePerPiece = null;
+            Double priceDiff = null;
+            Double pricePercentChange = null;
+            String priceTrend = "none";
+
+            if (purchases != null && purchases.size() > 1) {
+                PackagingPurchase latest = purchases.get(0);
+                PackagingPurchase prev = purchases.get(1);
+                Double latestRate = latest.getPricePerPiece() != null ? latest.getPricePerPiece() : (latest.getUnitSize() != null && latest.getUnitSize() > 0 ? latest.getTotalPrice() / latest.getUnitSize() : null);
+                Double prevRate = prev.getPricePerPiece() != null ? prev.getPricePerPiece() : (prev.getUnitSize() != null && prev.getUnitSize() > 0 ? prev.getTotalPrice() / prev.getUnitSize() : null);
+
+                if (latestRate != null && prevRate != null && prevRate > 0 && latestRate > 0) {
+                    prevPricePerPiece = prevRate;
+                    priceDiff = latestRate - prevRate;
+                    pricePercentChange = ((latestRate - prevRate) / prevRate) * 100.0;
+                    if (priceDiff > 0.005) {
+                        priceTrend = "increased";
+                    } else if (priceDiff < -0.005) {
+                        priceTrend = "decreased";
+                    } else {
+                        priceTrend = "unchanged";
+                    }
+                }
+            }
+
+            return PackagingResponse.builder()
+                    .id(item.getId())
+                    .name(item.getName())
+                    .unitSize(item.getUnitSize())
+                    .unitType(item.getUnitType())
+                    .totalPrice(item.getTotalPrice())
+                    .pricePerPiece(item.getPricePerPiece())
+                    .currentStock(item.getCurrentStock())
+                    .totalPurchased(item.getTotalPurchased())
+                    .totalUsed(item.getTotalUsed())
+                    .isActive(item.getIsActive())
+                    .imageUrl(item.getImageUrl())
+                    .createdAt(item.getCreatedAt())
+                    .prevPricePerPiece(prevPricePerPiece)
+                    .priceDiff(priceDiff)
+                    .pricePercentChange(pricePercentChange)
+                    .priceTrend(priceTrend)
+                    .build();
+        }).collect(Collectors.toList());
     }
 
     @Override
     public PackagingStatsResponse getPackagingStats() {
-        List<PackagingItem> items = packagingItemRepository.findAll();
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        List<PackagingItem> items = packagingItemRepository.findByKitchenIdOrderByCreatedAtDesc(kitchenId);
         long totalContainers = items.size();
         double totalPurchased = items.stream().mapToDouble(i -> i.getTotalPurchased() != null ? i.getTotalPurchased() : 0.0).sum();
         double totalSold = items.stream().mapToDouble(i -> i.getTotalUsed() != null ? i.getTotalUsed() : 0.0).sum();
@@ -301,7 +340,8 @@ public class PackagingServiceImpl implements PackagingService {
 
     @Override
     public List<PackagingPurchaseResponse> getAllPurchases() {
-        List<PackagingPurchase> purchases = packagingPurchaseRepository.findAllByOrderByTimestampDesc();
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        List<PackagingPurchase> purchases = packagingPurchaseRepository.findByKitchenIdOrderByTimestampDesc(kitchenId);
         return purchases.stream().map(p -> PackagingPurchaseResponse.builder()
                 .id(p.getId())
                 .packagingItemId(p.getPackagingItem().getId())

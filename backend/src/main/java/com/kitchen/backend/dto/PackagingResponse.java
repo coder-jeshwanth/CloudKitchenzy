@@ -24,4 +24,8 @@ public class PackagingResponse {
     private Boolean isActive;
     private String imageUrl;
     private LocalDateTime createdAt;
+    private Double prevPricePerPiece;
+    private Double priceDiff;
+    private Double pricePercentChange;
+    private String priceTrend;
 }

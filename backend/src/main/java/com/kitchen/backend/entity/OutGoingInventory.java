@@ -15,6 +15,9 @@ public class OutGoingInventory {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "kitchen_id")
+    private Long kitchenId;
+
     @Column(nullable = false)
     private LocalDateTime timestamp;
 

@@ -14,4 +14,6 @@ public class LoginResponse {
     private String message;
     private String name;
     private String accessToken;
+    private Boolean needsOnboarding;
+    private String kitchenName;
 }

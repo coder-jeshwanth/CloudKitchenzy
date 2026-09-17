@@ -27,10 +27,26 @@ export const sendOtp = async (email: string) => {
   return data;
 };
 
+export interface LoginResponseData {
+  statusCode: number;
+  message: string;
+  name: string;
+  accessToken: string;
+  needsOnboarding?: boolean;
+  kitchenName?: string;
+}
+
+export interface OnboardingData {
+  name: string;
+  gender: string;
+  dob: string;
+  kitchenName: string;
+}
+
 /**
  * Verifies the login OTP code and retrieves the access token.
  */
-export const verifyOtp = async (email: string, otpCode: string) => {
+export const verifyOtp = async (email: string, otpCode: string): Promise<LoginResponseData> => {
   const response = await fetch(`${BASE_URL}/api/admin/login/verify`, {
     method: 'POST',
     headers: {
@@ -41,6 +57,22 @@ export const verifyOtp = async (email: string, otpCode: string) => {
   const data = await response.json();
   if (!response.ok) {
     throw new Error(data.message || 'Invalid or expired OTP');
+  }
+  return data;
+};
+
+/**
+ * Completes admin onboarding by updating personal details and creating/linking the kitchen.
+ */
+export const completeOnboarding = async (onboardingData: OnboardingData): Promise<LoginResponseData> => {
+  const response = await fetch(`${BASE_URL}/api/admin/onboard`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(onboardingData)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to complete onboarding');
   }
   return data;
 };
@@ -840,6 +872,54 @@ export const deletePayout = async (payoutId: number) => {
   }
   return data;
 };
+
+export interface KitchenInfo {
+  id: number;
+  name: string;
+  userId: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+/**
+ * Fetches the currently authenticated user's kitchen profile.
+ */
+export const fetchCurrentKitchen = async (): Promise<KitchenInfo | null> => {
+  try {
+    const response = await fetch(`${BASE_URL}/api/admin/kitchen`, {
+      method: 'GET',
+      headers: getAuthHeaders()
+    });
+    if (response.status === 404) {
+      return null;
+    }
+    const data = await response.json();
+    if (!response.ok) {
+      return null;
+    }
+    return data;
+  } catch (err) {
+    console.warn('Could not fetch current kitchen:', err);
+    return null;
+  }
+};
+
+/**
+ * Updates or sets the current kitchen name.
+ */
+export const saveKitchenName = async (name: string): Promise<KitchenInfo> => {
+  const response = await fetch(`${BASE_URL}/api/admin/kitchen`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ name })
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to update kitchen name');
+  }
+  return data;
+};
+
 
 
 

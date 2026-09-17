@@ -10,6 +10,8 @@ import {
   Upload,
   X,
   TrendingUp,
+  TrendingDown,
+  Minus,
   AlertCircle,
   Eye,
   ChevronDown,
@@ -43,6 +45,10 @@ export interface PackagingItem {
   isActive: boolean;
   imageUrl?: string;
   createdAt: string;
+  prevPricePerPiece?: number | null;
+  priceDiff?: number | null;
+  pricePercentChange?: number | null;
+  priceTrend?: 'increased' | 'decreased' | 'unchanged' | 'none';
 }
 
 export interface PackagingStats {
@@ -219,6 +225,55 @@ const PackagingComponent: React.FC = () => {
   const parsedUnitSize = parseFloat(formUnitSize) || 0;
   const parsedTotalPrice = parseFloat(formTotalPrice) || 0;
   const calculatedPricePerPiece = parsedUnitSize > 0 ? (parsedTotalPrice / parsedUnitSize) : 0;
+
+  // Real-time price trend calculation for Add Packaging modal
+  const newPackagingTrendInfo = React.useMemo(() => {
+    if (isAddingCustomContainer || !selectedContainerItem) {
+      if (calculatedPricePerPiece <= 0) return null;
+      return {
+        currentRate: calculatedPricePerPiece,
+        prevRate: null,
+        priceDiff: null,
+        pricePercentChange: null,
+        priceTrend: 'none' as const,
+        isFirstPurchase: true
+      };
+    }
+
+    if (calculatedPricePerPiece <= 0) return null;
+
+    const prevRate = selectedContainerItem.pricePerPiece;
+    if (!prevRate || prevRate <= 0) {
+      return {
+        currentRate: calculatedPricePerPiece,
+        prevRate: null,
+        priceDiff: null,
+        pricePercentChange: null,
+        priceTrend: 'none' as const,
+        isFirstPurchase: true
+      };
+    }
+
+    const priceDiff = calculatedPricePerPiece - prevRate;
+    const pricePercentChange = ((calculatedPricePerPiece - prevRate) / prevRate) * 100;
+    let priceTrend: 'increased' | 'decreased' | 'unchanged' = 'unchanged';
+    if (priceDiff > 0.005) {
+      priceTrend = 'increased';
+    } else if (priceDiff < -0.005) {
+      priceTrend = 'decreased';
+    } else {
+      priceTrend = 'unchanged';
+    }
+
+    return {
+      currentRate: calculatedPricePerPiece,
+      prevRate,
+      priceDiff,
+      pricePercentChange,
+      priceTrend,
+      isFirstPurchase: false
+    };
+  }, [isAddingCustomContainer, selectedContainerItem, calculatedPricePerPiece]);
 
   // Filtered analysis items for dropdown search
   const filteredAnalysisItems = packagingItems.filter(item =>
@@ -855,6 +910,7 @@ const PackagingComponent: React.FC = () => {
                   <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-zinc-300">Image</th>
                   <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-zinc-300">Container Name</th>
                   <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-zinc-300 text-right">Price per piece</th>
+                  <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-zinc-300 text-center">Price Trend</th>
                   <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-zinc-300 text-center">Current Stock</th>
                   <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-zinc-300 text-center">Is Active</th>
                   <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-zinc-300 text-center">Actions</th>
@@ -910,6 +966,52 @@ const PackagingComponent: React.FC = () => {
                           <span className="bg-zinc-900 border border-zinc-800 px-3 py-1 rounded-xl text-yellow-400">
                             ₹{item.pricePerPiece ? item.pricePerPiece.toFixed(2) : '0.00'}
                           </span>
+                        </td>
+
+                        {/* Price Trend Column */}
+                        <td className="px-6 py-4 text-center">
+                          {item.priceTrend === 'increased' ? (
+                            <div
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-950/50 border border-rose-800/60 text-rose-400 text-xs font-bold font-mono shadow-sm"
+                              title={`Price increased by ₹${item.priceDiff?.toFixed(2)} (${item.pricePercentChange?.toFixed(1)}%) compared to previous purchase`}
+                            >
+                              <TrendingUp className="w-3.5 h-3.5 stroke-[2.5]" />
+                              <span>+₹{item.priceDiff?.toFixed(2)}</span>
+                              {item.pricePercentChange !== null && item.pricePercentChange !== undefined && (
+                                <span className="text-[10px] text-rose-300 font-normal">
+                                  ({item.pricePercentChange >= 0 ? `+${item.pricePercentChange.toFixed(1)}%` : `${item.pricePercentChange.toFixed(1)}%`})
+                                </span>
+                              )}
+                            </div>
+                          ) : item.priceTrend === 'decreased' ? (
+                            <div
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-950/50 border border-emerald-800/60 text-emerald-400 text-xs font-bold font-mono shadow-sm"
+                              title={`Price decreased by ₹${Math.abs(item.priceDiff || 0).toFixed(2)} (${item.pricePercentChange?.toFixed(1)}%) compared to previous purchase`}
+                            >
+                              <TrendingDown className="w-3.5 h-3.5 stroke-[2.5]" />
+                              <span>-₹{Math.abs(item.priceDiff || 0).toFixed(2)}</span>
+                              {item.pricePercentChange !== null && item.pricePercentChange !== undefined && (
+                                <span className="text-[10px] text-emerald-300 font-normal">
+                                  ({item.pricePercentChange.toFixed(1)}%)
+                                </span>
+                              )}
+                            </div>
+                          ) : item.priceTrend === 'unchanged' ? (
+                            <div
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 text-xs font-medium"
+                              title="Price unchanged from previous purchase"
+                            >
+                              <Minus className="w-3 h-3" />
+                              <span>No change</span>
+                            </div>
+                          ) : (
+                            <span
+                              className="text-zinc-500 text-xs font-mono px-2 py-0.5 bg-zinc-900/40 rounded border border-zinc-800/40"
+                              title="First purchase / No previous history"
+                            >
+                              1st Purchase
+                            </span>
+                          )}
                         </td>
 
                         {/* Current Stock */}
@@ -982,7 +1084,7 @@ const PackagingComponent: React.FC = () => {
                   })
                 ) : (
                   <tr>
-                    <td colSpan={7} className="px-6 py-12 text-center text-zinc-500">
+                    <td colSpan={8} className="px-6 py-12 text-center text-zinc-500">
                       <Package className="w-8 h-8 mx-auto mb-2 opacity-50" />
                       <p className="text-base font-semibold">No packaging materials found matching your filters.</p>
                       <p className="text-xs text-zinc-600 mt-1">Try resetting the filter or add a new container above.</p>
@@ -1230,9 +1332,14 @@ const PackagingComponent: React.FC = () => {
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-xs font-bold text-white truncate">{selectedContainerItem.name}</p>
-                          <p className="text-[11px] text-zinc-400 font-mono">
-                            Current Stock: <span className="text-yellow-400 font-bold">{selectedContainerItem.currentStock} {selectedContainerItem.unitType}</span>
+                          <div className="flex items-center justify-between">
+                            <p className="text-xs font-bold text-white truncate">{selectedContainerItem.name}</p>
+                            <span className="text-[11px] font-mono text-zinc-400">
+                              Previous Rate: <span className="text-yellow-400 font-bold">₹{selectedContainerItem.pricePerPiece ? selectedContainerItem.pricePerPiece.toFixed(2) : '0.00'}/{selectedContainerItem.unitType}</span>
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-zinc-400 font-mono mt-0.5">
+                            Current Stock: <span className="text-zinc-200 font-semibold">{selectedContainerItem.currentStock} {selectedContainerItem.unitType}</span>
                           </p>
                         </div>
                       </div>
@@ -1321,14 +1428,128 @@ const PackagingComponent: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-zinc-300 uppercase tracking-wider mb-2">
-                    Price Per Piece
-                  </label>
-                  <div className="w-full bg-zinc-900/60 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-yellow-400 font-mono font-bold flex items-center">
-                    ₹{calculatedPricePerPiece > 0 ? calculatedPricePerPiece.toFixed(2) : '0.00'}
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="block text-xs font-bold text-zinc-300 uppercase tracking-wider">
+                      Price Per Piece
+                    </label>
+                    {newPackagingTrendInfo && (
+                      <div className="animate-fade-in">
+                        {newPackagingTrendInfo.isFirstPurchase ? (
+                          <span
+                            className="text-zinc-500 text-xs font-mono px-2 py-0.5 bg-zinc-900/40 rounded border border-zinc-800/40"
+                            title="First purchase / No previous history"
+                          >
+                            1st Purchase
+                          </span>
+                        ) : newPackagingTrendInfo.priceTrend === 'increased' ? (
+                          <div
+                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-rose-950/50 border border-rose-800/60 text-rose-400 text-xs font-bold font-mono shadow-sm"
+                            title={`Price increased by ₹${newPackagingTrendInfo.priceDiff?.toFixed(2)} (${newPackagingTrendInfo.pricePercentChange?.toFixed(1)}%) compared to previous purchase`}
+                          >
+                            <TrendingUp className="w-3.5 h-3.5 stroke-[2.5]" />
+                            <span>+₹{newPackagingTrendInfo.priceDiff?.toFixed(2)}</span>
+                            {newPackagingTrendInfo.pricePercentChange !== null && (
+                              <span className="text-[10px] text-rose-300 font-normal">
+                                ({newPackagingTrendInfo.pricePercentChange >= 0 ? `+${newPackagingTrendInfo.pricePercentChange.toFixed(1)}%` : `${newPackagingTrendInfo.pricePercentChange.toFixed(1)}%`})
+                              </span>
+                            )}
+                          </div>
+                        ) : newPackagingTrendInfo.priceTrend === 'decreased' ? (
+                          <div
+                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-950/50 border border-emerald-800/60 text-emerald-400 text-xs font-bold font-mono shadow-sm"
+                            title={`Price decreased by ₹${Math.abs(newPackagingTrendInfo.priceDiff || 0).toFixed(2)} (${newPackagingTrendInfo.pricePercentChange?.toFixed(1)}%) compared to previous purchase`}
+                          >
+                            <TrendingDown className="w-3.5 h-3.5 stroke-[2.5]" />
+                            <span>-₹{Math.abs(newPackagingTrendInfo.priceDiff || 0).toFixed(2)}</span>
+                            {newPackagingTrendInfo.pricePercentChange !== null && (
+                              <span className="text-[10px] text-emerald-300 font-normal">
+                                ({newPackagingTrendInfo.pricePercentChange.toFixed(1)}%)
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <div
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 text-xs font-medium"
+                            title="Price unchanged from previous purchase"
+                          >
+                            <Minus className="w-3 h-3" />
+                            <span>No change</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="w-full bg-zinc-900/60 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-yellow-400 font-mono font-bold flex items-center justify-between">
+                    <span>₹{calculatedPricePerPiece > 0 ? calculatedPricePerPiece.toFixed(2) : '0.00'}</span>
+                    <span className="text-xs text-zinc-500 font-normal">per {formUnitType}</span>
                   </div>
                 </div>
               </div>
+
+              {/* Live price comparison breakdown card */}
+              {newPackagingTrendInfo && (
+                <div className={`px-3.5 py-2.5 rounded-xl border text-xs space-y-1.5 animate-fade-in ${
+                  newPackagingTrendInfo.isFirstPurchase
+                    ? 'bg-zinc-900/60 border-zinc-800'
+                    : newPackagingTrendInfo.priceTrend === 'increased'
+                      ? 'bg-rose-950/30 border-rose-800/50'
+                      : newPackagingTrendInfo.priceTrend === 'decreased'
+                        ? 'bg-emerald-950/30 border-emerald-800/50'
+                        : 'bg-zinc-900/60 border-zinc-800'
+                }`}>
+                  <div className="flex items-center justify-between">
+                    <span className="text-zinc-400 font-medium">New Price per {formUnitType}:</span>
+                    <span className="font-mono font-bold text-white text-xs">
+                      ₹{newPackagingTrendInfo.currentRate.toFixed(2)}/{formUnitType}
+                    </span>
+                  </div>
+
+                  {!newPackagingTrendInfo.isFirstPurchase && newPackagingTrendInfo.prevRate !== null && (
+                    <div className="flex items-center justify-between pt-1 border-t border-zinc-800/60 text-[11px]">
+                      <span className="text-zinc-400">Previous Price:</span>
+                      <span className="font-mono text-zinc-300">
+                        ₹{newPackagingTrendInfo.prevRate.toFixed(2)}/{formUnitType}
+                      </span>
+                    </div>
+                  )}
+
+                  {!newPackagingTrendInfo.isFirstPurchase && newPackagingTrendInfo.priceDiff !== null && (
+                    <div className="flex items-center justify-between pt-0.5 text-xs font-semibold">
+                      <span className="text-zinc-400 font-normal">Price Comparison:</span>
+                      {newPackagingTrendInfo.priceTrend === 'increased' && (
+                        <span className="text-rose-400 font-bold font-mono inline-flex items-center gap-1">
+                          <TrendingUp className="w-3.5 h-3.5 stroke-[2.5]" />
+                          Increased by +₹{newPackagingTrendInfo.priceDiff.toFixed(2)}/{formUnitType} ({newPackagingTrendInfo.pricePercentChange! >= 0 ? `+${newPackagingTrendInfo.pricePercentChange!.toFixed(1)}%` : `${newPackagingTrendInfo.pricePercentChange!.toFixed(1)}%`})
+                        </span>
+                      )}
+                      {newPackagingTrendInfo.priceTrend === 'decreased' && (
+                        <span className="text-emerald-400 font-bold font-mono inline-flex items-center gap-1">
+                          <TrendingDown className="w-3.5 h-3.5 stroke-[2.5]" />
+                          Decreased by -₹{Math.abs(newPackagingTrendInfo.priceDiff).toFixed(2)}/{formUnitType} ({newPackagingTrendInfo.pricePercentChange!.toFixed(1)}%)
+                        </span>
+                      )}
+                      {newPackagingTrendInfo.priceTrend === 'unchanged' && (
+                        <span className="text-zinc-400 font-medium inline-flex items-center gap-1">
+                          <Minus className="w-3 h-3" />
+                          Same price as previous purchase
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {newPackagingTrendInfo.isFirstPurchase && (
+                    <p className="text-[11px] text-zinc-500 pt-0.5">
+                      First purchase for this container — establishes initial rate.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {formTotalPrice && (!formUnitSize || parseFloat(formUnitSize) <= 0) && (
+                <p className="text-[11px] text-zinc-500 leading-snug">
+                  Enter purchased count above to calculate price per piece and compare price trend.
+                </p>
+              )}
 
               {/* Upload Bill (Optional) */}
               <div>

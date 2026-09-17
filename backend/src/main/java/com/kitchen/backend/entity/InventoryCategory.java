@@ -15,7 +15,10 @@ public class InventoryCategory {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true)
+    @Column(name = "kitchen_id")
+    private Long kitchenId;
+
+    @Column(nullable = false)
     private String name;
 
     @Column(name = "created_at", updatable = false)

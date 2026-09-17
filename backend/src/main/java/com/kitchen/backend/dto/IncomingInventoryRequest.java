@@ -28,4 +28,10 @@ public class IncomingInventoryRequest {
 
     @JsonProperty("amount")
     private Double amount;
+
+    @JsonProperty("has_expiry")
+    private Boolean hasExpiry;
+
+    @JsonProperty("expiry_date")
+    private String expiryDate;
 }

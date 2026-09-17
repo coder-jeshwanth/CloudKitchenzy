@@ -28,16 +28,21 @@ public class DeliveryAppServiceImpl implements DeliveryAppService {
     @Autowired
     private DeliveryAppRepository deliveryAppRepository;
 
+    @Autowired
+    private com.kitchen.backend.service.KitchenContextService kitchenContextService;
+
     @Override
     public ApiResponse addDeliveryApp(DeliveryAppAddRequest request) {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
         String name = request.getName().trim();
 
-        Optional<DeliveryApp> existingApp = deliveryAppRepository.findByName(name);
+        Optional<DeliveryApp> existingApp = deliveryAppRepository.findByNameAndKitchenId(name, kitchenId);
         if (existingApp.isPresent()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Delivery app with this name already exists");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Delivery app with this name already exists in this kitchen");
         }
 
         DeliveryApp app = DeliveryApp.builder()
+                .kitchenId(kitchenId)
                 .name(name)
                 .overallCommission(request.getOverallPercentage())
                 .profitPercentage(request.getProfitPercentage() != null ? request.getProfitPercentage() : 0.0)
@@ -54,7 +59,11 @@ public class DeliveryAppServiceImpl implements DeliveryAppService {
 
     @Override
     public List<DeliveryAppResponse> getAllDeliveryApps() {
-        List<DeliveryApp> apps = deliveryAppRepository.findAll();
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        List<DeliveryApp> apps = deliveryAppRepository.findByKitchenId(kitchenId);
+        if (apps.isEmpty() && kitchenId != null) {
+            apps = seedDefaultPlatformsForKitchen(kitchenId);
+        }
         return apps.stream().map(app ->
                 DeliveryAppResponse.builder()
                         .id(app.getId())
@@ -66,43 +75,83 @@ public class DeliveryAppServiceImpl implements DeliveryAppService {
         ).collect(Collectors.toList());
     }
 
+    private List<DeliveryApp> seedDefaultPlatformsForKitchen(Long kitchenId) {
+        if (kitchenId == null) return Collections.emptyList();
+
+        List<DeliveryApp> defaults = new ArrayList<>();
+        defaults.add(DeliveryApp.builder()
+                .kitchenId(kitchenId)
+                .name("Swiggy")
+                .overallCommission(50.0)
+                .profitPercentage(100.0)
+                .imageUrl("/uploads/platform_2dbe8963-6d20-4ee0-8827-e99a830a1906.png")
+                .build());
+        defaults.add(DeliveryApp.builder()
+                .kitchenId(kitchenId)
+                .name("Zomato")
+                .overallCommission(50.0)
+                .profitPercentage(100.0)
+                .imageUrl("/uploads/platform_93f09e9f-508c-41f4-9735-ba0a401b211c.png")
+                .build());
+        defaults.add(DeliveryApp.builder()
+                .kitchenId(kitchenId)
+                .name("Ownly")
+                .overallCommission(0.0)
+                .profitPercentage(100.0)
+                .imageUrl("/uploads/platform_4fe60184-63e5-44b0-96c6-641a9ef3ed5f.jfif")
+                .build());
+        defaults.add(DeliveryApp.builder()
+                .kitchenId(kitchenId)
+                .name("Offline")
+                .overallCommission(0.0)
+                .profitPercentage(100.0)
+                .imageUrl("/uploads/platform_8716d767-0373-4e8e-aa5a-94536e7e8406.png")
+                .build());
+
+        return deliveryAppRepository.saveAll(defaults);
+    }
+
     @Override
     @Transactional
     public ApiResponse updateDeliveryApps(List<DeliveryAppUpdateRequest> requests) {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
         Set<Long> requestIds = new java.util.HashSet<>();
-        List<DeliveryApp> existingApps = deliveryAppRepository.findAll();
+        List<DeliveryApp> existingApps = deliveryAppRepository.findByKitchenId(kitchenId);
         Set<String> processedNames = new java.util.HashSet<>();
 
         for (DeliveryAppUpdateRequest req : requests) {
             String name = req.getName().trim();
             if (processedNames.contains(name.toLowerCase())) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Duplicate name in request: " + req.getName());
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Duplicate platform name in request: " + req.getName());
             }
             processedNames.add(name.toLowerCase());
 
             double profitPct = req.getProfitPercentage() != null ? req.getProfitPercentage() : 0.0;
 
             if (req.getId() != null) {
-                DeliveryApp existing = deliveryAppRepository.findById(req.getId()).orElse(null);
+                // Ensure this ID belongs to the current kitchen!
+                DeliveryApp existing = deliveryAppRepository.findByIdAndKitchenId(req.getId(), kitchenId).orElse(null);
 
                 if (existing != null) {
-                    Optional<DeliveryApp> namedApp = deliveryAppRepository.findByName(name);
+                    Optional<DeliveryApp> namedApp = deliveryAppRepository.findByNameAndKitchenId(name, kitchenId);
                     if (namedApp.isPresent() && !namedApp.get().getId().equals(existing.getId())) {
-                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Delivery app with name '" + req.getName() + "' already exists");
+                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Delivery app with name '" + req.getName() + "' already exists in this kitchen");
                     }
 
                     existing.setName(name);
+                    existing.setKitchenId(kitchenId);
                     existing.setOverallCommission(req.getOverallPercentage());
                     existing.setProfitPercentage(profitPct);
                     existing.setImageUrl(req.getImageUrl());
                     deliveryAppRepository.save(existing);
                     requestIds.add(existing.getId());
                 } else {
-                    Optional<DeliveryApp> namedApp = deliveryAppRepository.findByName(name);
+                    Optional<DeliveryApp> namedApp = deliveryAppRepository.findByNameAndKitchenId(name, kitchenId);
                     if (namedApp.isPresent()) {
-                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Delivery app with name '" + req.getName() + "' already exists");
+                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Delivery app with name '" + req.getName() + "' already exists in this kitchen");
                     }
                     DeliveryApp newApp = DeliveryApp.builder()
+                            .kitchenId(kitchenId)
                             .name(name)
                             .overallCommission(req.getOverallPercentage())
                             .profitPercentage(profitPct)
@@ -112,11 +161,12 @@ public class DeliveryAppServiceImpl implements DeliveryAppService {
                     requestIds.add(saved.getId());
                 }
             } else {
-                Optional<DeliveryApp> namedApp = deliveryAppRepository.findByName(name);
+                Optional<DeliveryApp> namedApp = deliveryAppRepository.findByNameAndKitchenId(name, kitchenId);
                 if (namedApp.isPresent()) {
-                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Delivery app with name '" + req.getName() + "' already exists");
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Delivery app with name '" + req.getName() + "' already exists in this kitchen");
                 }
                 DeliveryApp newApp = DeliveryApp.builder()
+                        .kitchenId(kitchenId)
                         .name(name)
                         .overallCommission(req.getOverallPercentage())
                         .profitPercentage(profitPct)

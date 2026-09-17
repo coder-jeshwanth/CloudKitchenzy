@@ -2,6 +2,7 @@ package com.kitchen.backend.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
@@ -15,6 +16,9 @@ public class InventoryItem {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "kitchen_id")
+    private Long kitchenId;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "inventory_category_id", nullable = false)
     private InventoryCategory category;
@@ -24,6 +28,9 @@ public class InventoryItem {
 
     @Column(name = "image_url")
     private String imageUrl;
+
+    @Column(name = "expiry_date")
+    private LocalDate expiryDate;
 
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

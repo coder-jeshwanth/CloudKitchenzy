@@ -15,7 +15,6 @@ import {
   Utensils,
   TrendingUp,
   ChevronDown,
-  ChevronUp,
   Printer,
   Calendar,
   Loader2,
@@ -196,8 +195,19 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
   const [orderToDelete, setOrderToDelete] = useState<Order | null>(null);
   const [orderToEditDateTime, setOrderToEditDateTime] = useState<Order | null>(null);
   const [isDeletingOrder, setIsDeletingOrder] = useState<boolean>(false);
-  const [isIngredientsOpen, setIsIngredientsOpen] = useState<boolean>(false);
-  const [isPackagingOpen, setIsPackagingOpen] = useState<boolean>(false);
+  const [expandedOrderItems, setExpandedOrderItems] = useState<Set<number>>(new Set());
+
+  const toggleExpandOrderItem = (idx: number) => {
+    setExpandedOrderItems((prev) => {
+      const next = new Set(prev);
+      if (next.has(idx)) {
+        next.delete(idx);
+      } else {
+        next.add(idx);
+      }
+      return next;
+    });
+  };
 
   const handlePrint = () => {
     window.print();
@@ -221,7 +231,16 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
       const from = fDate !== undefined ? fDate : appliedFromDate;
       const to = tDate !== undefined ? tDate : appliedToDate;
       const data = await fetchOrdersAll(from, to);
-      setOrders(Array.isArray(data) ? data : []);
+      const list = Array.isArray(data) ? data : [];
+      list.sort((a: Order, b: Order) => {
+        const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        const validA = isNaN(timeA) ? 0 : timeA;
+        const validB = isNaN(timeB) ? 0 : timeB;
+        if (validA !== validB) return validB - validA;
+        return (b.id || 0) - (a.id || 0);
+      });
+      setOrders(list);
     } catch (err: any) {
       console.error('Failed to load orders', err);
     } finally {
@@ -680,12 +699,20 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
     }
   };
 
+  const format12HourTime = (d: Date) => {
+    let hours = d.getHours();
+    const minutes = String(d.getMinutes()).padStart(2, '0');
+    const ampm = hours >= 12 ? 'pm' : 'am';
+    hours = hours % 12 || 12;
+    return `${hours}:${minutes} ${ampm}`;
+  };
+
   const formatOrderTime = (dateStr: string) => {
     try {
       const d = new Date(dateStr);
       if (isNaN(d.getTime())) return dateStr;
       const now = new Date();
-      const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const timeStr = format12HourTime(d);
 
       const isSameDay =
         d.getDate() === now.getDate() &&
@@ -812,15 +839,24 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
     });
   }, [foodItems, selectedCategory, menuSearchQuery]);
 
-  // Filtered Orders List: Channel / Platform Filter
+  // Filtered Orders List: Channel / Platform Filter & Latest Orders First
   const filteredOrders = useMemo(() => {
-    return orders.filter(o => {
-      const matchesChannel =
-        selectedChannelFilter === 'ALL' ||
-        o.orderMode.toLowerCase() === selectedChannelFilter.toLowerCase();
+    return orders
+      .filter(o => {
+        const matchesChannel =
+          selectedChannelFilter === 'ALL' ||
+          o.orderMode.toLowerCase() === selectedChannelFilter.toLowerCase();
 
-      return matchesChannel;
-    });
+        return matchesChannel;
+      })
+      .sort((a, b) => {
+        const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        const validA = isNaN(timeA) ? 0 : timeA;
+        const validB = isNaN(timeB) ? 0 : timeB;
+        if (validA !== validB) return validB - validA;
+        return (b.id || 0) - (a.id || 0);
+      });
   }, [orders, selectedChannelFilter]);
 
   // Platform styling helper:
@@ -1759,8 +1795,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                   <div
                     key={order.id}
                     onClick={() => {
-                      setIsIngredientsOpen(false);
-                      setIsPackagingOpen(false);
+                      setExpandedOrderItems(new Set());
                       setReceiptOrder(order);
                     }}
                     className="bg-zinc-950/95 hover:bg-zinc-950 border border-zinc-900 hover:border-yellow-400/50 rounded-2xl p-5 space-y-4 shadow-md transition-all duration-200 hover:shadow-xl flex flex-col justify-between cursor-pointer group"
@@ -1895,8 +1930,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setIsIngredientsOpen(false);
-                            setIsPackagingOpen(false);
+                            setExpandedOrderItems(new Set());
                             setReceiptOrder(order);
                           }}
                           className="flex-1 py-2.5 px-4 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-yellow-400/40 text-zinc-200 hover:text-white font-bold rounded-xl text-xs transition flex items-center justify-center gap-1.5 cursor-pointer shadow-sm active:scale-95"
@@ -1957,7 +1991,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                   <div className="flex items-center gap-2 text-xs text-zinc-400">
                     <span className="font-mono text-zinc-300">{receiptOrder.orderNumber}</span>
                     <span>•</span>
-                    <span className="text-zinc-400">{new Date(receiptOrder.createdAt).toLocaleString()}</span>
+                    <span className="text-zinc-400">{new Date(receiptOrder.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} • {format12HourTime(new Date(receiptOrder.createdAt))}</span>
                   </div>
                 </div>
                 
@@ -1994,162 +2028,220 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                 )}
               </div>
 
-              {/* SECTION 1: Ordered Items Summary */}
+              {/* SECTION 1: Ordered Items with Per-Item Dropdown Breakdown (Ingredients & Packaging) */}
               <div className="space-y-2">
-                <span className="text-xs font-extrabold text-zinc-400 uppercase tracking-wider block">
-                  Ordered Items ({receiptOrder.items?.length || 0})
-                </span>
-                <div className="bg-zinc-900/50 rounded-2xl p-3 border border-zinc-900 space-y-2">
-                  {receiptOrder.items?.map((it, idx) => {
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-zinc-400 uppercase tracking-wider block">
+                    Ordered Items ({receiptOrder.items?.length || 0})
+                  </span>
+                  <span className="text-[11px] text-zinc-500 font-medium">
+                    Click any food item to view its ingredients & packaging
+                  </span>
+                </div>
+
+                <div className="space-y-2.5">
+                  {modalBreakdown.itemsDetail.map((detail, idx) => {
+                    const it = detail.itemDto;
                     const itemImg = getOrderItemImage(it);
+                    const isExpanded = expandedOrderItems.has(idx);
 
                     return (
-                      <div key={idx} className="flex items-center gap-2.5 p-2 bg-zinc-950/40 rounded-xl border border-zinc-900/80">
-                        {/* Food Item Image Thumbnail */}
-                        <div className="w-9 h-9 rounded-lg overflow-hidden border border-zinc-800 bg-zinc-900 shrink-0 relative flex items-center justify-center">
-                          <img
-                            src={itemImg}
-                            alt={it.foodItemName}
-                            className="w-full h-full object-cover rounded-lg"
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500';
-                            }}
-                          />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <span className="text-zinc-200 font-semibold text-xs truncate block">
-                            <span className="text-yellow-400 font-black mr-1.5">{it.quantity}x</span>
-                            {it.foodItemName}
-                            {it.variantName && (
-                              <span className="text-zinc-400 text-[11px] ml-1.5 font-normal">({it.variantName})</span>
-                            )}
-                          </span>
-                        </div>
-                        <span className="text-white font-mono font-bold text-xs shrink-0">₹{it.totalPrice}</span>
+                      <div
+                        key={idx}
+                        className={`rounded-2xl border transition-all duration-200 overflow-hidden ${
+                          isExpanded
+                            ? 'bg-zinc-900/70 border-zinc-700/80 shadow-lg'
+                            : 'bg-zinc-950/40 border-zinc-900/80 hover:border-zinc-800 hover:bg-zinc-900/40'
+                        }`}
+                      >
+                        {/* Clickable Food Item Card Header - Acts as Dropdown */}
+                        <button
+                          type="button"
+                          onClick={() => toggleExpandOrderItem(idx)}
+                          className="w-full flex items-center gap-3 p-3.5 text-left transition cursor-pointer select-none"
+                        >
+                          {/* Food Item Image Thumbnail */}
+                          <div className="w-11 h-11 rounded-xl overflow-hidden border border-zinc-800 bg-zinc-900 shrink-0 relative flex items-center justify-center">
+                            <img
+                              src={itemImg}
+                              alt={it.foodItemName}
+                              className="w-full h-full object-cover rounded-xl"
+                              onError={(e) => {
+                                (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500';
+                              }}
+                            />
+                          </div>
+
+                          {/* Name and Quick Meta */}
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-yellow-400 font-black text-xs">{it.quantity}x</span>
+                              <span className="text-zinc-100 font-bold text-xs truncate">
+                                {it.foodItemName}
+                              </span>
+                              {it.variantName && (
+                                <span className="text-zinc-400 text-[11px] font-normal">({it.variantName})</span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 mt-1 text-[11px] text-zinc-400">
+                              <span className="flex items-center gap-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400/80 inline-block" />
+                                {detail.ingredients.length} {detail.ingredients.length === 1 ? 'ingredient' : 'ingredients'} (₹{detail.itemIngCost})
+                              </span>
+                              <span>•</span>
+                              <span className="flex items-center gap-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-blue-400/80 inline-block" />
+                                {detail.packagings.length} {detail.packagings.length === 1 ? 'packaging' : 'packagings'} (₹{detail.itemPkgCost})
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Price & Expand Chevron */}
+                          <div className="flex items-center gap-3 shrink-0">
+                            <div className="text-right">
+                              <span className="text-white font-mono font-bold text-sm block">₹{it.totalPrice}</span>
+                              <span className="text-[10px] text-zinc-500 font-medium block">
+                                {isExpanded ? 'Collapse' : 'Details'}
+                              </span>
+                            </div>
+                            <div
+                              className={`w-7 h-7 rounded-xl flex items-center justify-center border transition-all duration-200 ${
+                                isExpanded
+                                  ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400 rotate-180'
+                                  : 'bg-zinc-900 border-zinc-800 text-zinc-400'
+                              }`}
+                            >
+                              <ChevronDown className="w-4 h-4" />
+                            </div>
+                          </div>
+                        </button>
+
+                        {/* Expanded Dropdown Content: Ingredients & Packaging for this Food Item Only */}
+                        {isExpanded && (
+                          <div className="px-3.5 pb-3.5 pt-1 space-y-3 border-t border-zinc-800/60 bg-zinc-950/60 animate-fade-in">
+                            
+                            {/* 1. Ingredients Breakdown for this item */}
+                            <div className="space-y-1.5 bg-zinc-900/40 rounded-xl border border-zinc-850 p-3">
+                              <div className="flex items-center justify-between">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                                  <span className="text-xs font-bold text-white uppercase tracking-wide">
+                                    Ingredients Breakdown
+                                  </span>
+                                  <span className="text-[11px] text-zinc-400">
+                                    ({detail.ingredients.length} {detail.ingredients.length === 1 ? 'item' : 'items'})
+                                  </span>
+                                </div>
+                                <span className="text-xs font-bold text-zinc-200 bg-zinc-900 px-2 py-0.5 rounded-lg border border-zinc-800">
+                                  Subtotal: <strong className="text-white font-mono">₹{detail.itemIngCost}</strong>
+                                </span>
+                              </div>
+
+                              {detail.ingredients.length > 0 ? (
+                                <div className="overflow-x-auto pt-1">
+                                  <table className="w-full text-left text-xs">
+                                    <thead>
+                                      <tr className="text-zinc-400 border-b border-zinc-800 text-[10px] uppercase tracking-wider">
+                                        <th className="py-1.5 px-2 font-semibold">Ingredient</th>
+                                        <th className="py-1.5 px-2 font-semibold text-center">Volume Used</th>
+                                        <th className="py-1.5 px-2 font-semibold text-right">Cost</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-zinc-850 text-zinc-300">
+                                      {detail.ingredients.map((ing: any, iIdx: number) => (
+                                        <tr key={`ing-${idx}-${iIdx}`} className="hover:bg-zinc-900/40 transition">
+                                          <td className="py-2 px-2 font-medium text-zinc-200">
+                                            {ing.name}
+                                          </td>
+                                          <td className="py-2 px-2 text-center">
+                                            <span className="inline-block px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300 font-mono text-[11px]">
+                                              {ing.volume}
+                                            </span>
+                                          </td>
+                                          <td className="py-2 px-2 text-right font-mono font-semibold text-zinc-200">
+                                            ₹{ing.cost}
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              ) : (
+                                <p className="text-[11px] text-zinc-500 italic py-1">
+                                  No linked ingredients recorded for this food item.
+                                </p>
+                              )}
+                            </div>
+
+                            {/* 2. Packaging Materials for this item */}
+                            <div className="space-y-1.5 bg-zinc-900/40 rounded-xl border border-zinc-850 p-3">
+                              <div className="flex items-center justify-between">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="w-2 h-2 rounded-full bg-blue-400" />
+                                  <span className="text-xs font-bold text-white uppercase tracking-wide">
+                                    Packaging Materials
+                                  </span>
+                                  <span className="text-[11px] text-zinc-400">
+                                    ({detail.packagings.length} {detail.packagings.length === 1 ? 'item' : 'items'})
+                                  </span>
+                                </div>
+                                <span className="text-xs font-bold text-zinc-200 bg-zinc-900 px-2 py-0.5 rounded-lg border border-zinc-800">
+                                  Subtotal: <strong className="text-white font-mono">₹{detail.itemPkgCost}</strong>
+                                </span>
+                              </div>
+
+                              {detail.packagings.length > 0 ? (
+                                <div className="overflow-x-auto pt-1">
+                                  <table className="w-full text-left text-xs">
+                                    <thead>
+                                      <tr className="text-zinc-400 border-b border-zinc-800 text-[10px] uppercase tracking-wider">
+                                        <th className="py-1.5 px-2 font-semibold">Packaging Item</th>
+                                        <th className="py-1.5 px-2 font-semibold text-center">Quantity Used</th>
+                                        <th className="py-1.5 px-2 font-semibold text-right">Cost</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-zinc-850 text-zinc-300">
+                                      {detail.packagings.map((pkg: any, pIdx: number) => (
+                                        <tr key={`pkg-${idx}-${pIdx}`} className="hover:bg-zinc-900/40 transition">
+                                          <td className="py-2 px-2 font-medium text-zinc-200">
+                                            {pkg.name}
+                                          </td>
+                                          <td className="py-2 px-2 text-center">
+                                            <span className="inline-block px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300 font-mono text-[11px]">
+                                              {pkg.quantity}
+                                            </span>
+                                          </td>
+                                          <td className="py-2 px-2 text-right font-mono font-semibold text-zinc-200">
+                                            ₹{pkg.cost}
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              ) : (
+                                <p className="text-[11px] text-zinc-500 italic py-1">
+                                  No packaging materials assigned to this food item.
+                                </p>
+                              )}
+                            </div>
+
+                            {/* 3. Base Production Cost Footer for this item */}
+                            <div className="flex items-center justify-between px-3 py-2 bg-zinc-900/70 rounded-xl border border-zinc-800/80 text-xs">
+                              <span className="text-zinc-400 font-medium">
+                                Base Production Cost ({it.quantity}x {it.foodItemName}):
+                              </span>
+                              <span className="font-mono font-bold text-yellow-400">
+                                ₹{Math.round((detail.itemIngCost + detail.itemPkgCost + detail.itemCondCost) * 100) / 100}
+                              </span>
+                            </div>
+
+                          </div>
+                        )}
                       </div>
                     );
                   })}
                 </div>
-              </div>
-
-              {/* SECTION 2: Dedicated Ingredients Breakdown (Expandable Dropdown) */}
-              <div className="space-y-2 bg-zinc-900/40 rounded-2xl border border-zinc-850 overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setIsIngredientsOpen(!isIngredientsOpen)}
-                  className="w-full flex items-center justify-between p-3.5 bg-zinc-900/70 hover:bg-zinc-900 text-left transition cursor-pointer"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-extrabold text-white uppercase tracking-wider flex items-center gap-1.5">
-                      Ingredients Breakdown
-                    </span>
-                    <span className="text-[11px] text-zinc-400 font-medium">
-                      ({modalBreakdown.itemsDetail.reduce((sum, d) => sum + d.ingredients.length, 0)} items)
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-xs font-bold text-zinc-300 bg-zinc-900 px-2.5 py-0.5 rounded-lg border border-zinc-800">
-                      Total: <strong className="text-white font-mono">₹{modalBreakdown.totalIngCost}</strong>
-                    </span>
-                    {isIngredientsOpen ? <ChevronUp className="w-4 h-4 text-zinc-400" /> : <ChevronDown className="w-4 h-4 text-zinc-400" />}
-                  </div>
-                </button>
-                
-                {isIngredientsOpen && (
-                  <div className="border-t border-zinc-850">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="bg-zinc-900/90 text-zinc-400 border-b border-zinc-800 text-[11px] uppercase tracking-wider">
-                          <th className="py-2.5 px-3.5 font-semibold">Ingredient</th>
-                          <th className="py-2.5 px-3.5 font-semibold text-center">Volume Used</th>
-                          <th className="py-2.5 px-3.5 font-semibold text-right">Cost</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-zinc-850 text-zinc-300">
-                        {modalBreakdown.itemsDetail.flatMap((detail, dIdx) =>
-                          detail.ingredients.map((ing, iIdx) => (
-                            <tr key={`ing-${dIdx}-${iIdx}`} className="hover:bg-zinc-900/50 transition">
-                              <td className="py-2.5 px-3.5 font-medium">
-                                <span className="text-zinc-200">{ing.name}</span>
-                                {modalBreakdown.itemsDetail.length > 1 && (
-                                   <span className="text-[10px] text-zinc-500 block font-normal">for {detail.itemDto.foodItemName}</span>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-3.5 text-center">
-                                <span className="inline-block px-2.5 py-0.5 rounded-lg bg-zinc-900 border border-zinc-800 font-medium text-zinc-200 font-mono text-[11px]">
-                                  {ing.volume}
-                                </span>
-                              </td>
-                              <td className="py-2.5 px-3.5 text-right font-mono font-semibold text-zinc-200">
-                                ₹{ing.cost}
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-
-              {/* SECTION 3: Dedicated Packaging Materials Breakdown (Expandable Dropdown) */}
-              <div className="space-y-2 bg-zinc-900/40 rounded-2xl border border-zinc-850 overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setIsPackagingOpen(!isPackagingOpen)}
-                  className="w-full flex items-center justify-between p-3.5 bg-zinc-900/70 hover:bg-zinc-900 text-left transition cursor-pointer"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-extrabold text-white uppercase tracking-wider flex items-center gap-1.5">
-                      Packaging Materials
-                    </span>
-                    <span className="text-[11px] text-zinc-400 font-medium">
-                      ({modalBreakdown.itemsDetail.reduce((sum, d) => sum + d.packagings.length, 0)} items)
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-xs font-bold text-zinc-300 bg-zinc-900 px-2.5 py-0.5 rounded-lg border border-zinc-800">
-                      Total: <strong className="text-white font-mono">₹{modalBreakdown.totalPkgCost}</strong>
-                    </span>
-                    {isPackagingOpen ? <ChevronUp className="w-4 h-4 text-zinc-400" /> : <ChevronDown className="w-4 h-4 text-zinc-400" />}
-                  </div>
-                </button>
-
-                {isPackagingOpen && (
-                  <div className="border-t border-zinc-850">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="bg-zinc-900/90 text-zinc-400 border-b border-zinc-800 text-[11px] uppercase tracking-wider">
-                          <th className="py-2.5 px-3.5 font-semibold">Packaging Item</th>
-                          <th className="py-2.5 px-3.5 font-semibold text-center">Quantity Used</th>
-                          <th className="py-2.5 px-3.5 font-semibold text-right">Cost</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-zinc-850 text-zinc-300">
-                        {modalBreakdown.itemsDetail.flatMap((detail, dIdx) =>
-                          detail.packagings.map((pkg: any, pIdx: number) => (
-                            <tr key={`pkg-${dIdx}-${pIdx}`} className="hover:bg-zinc-900/50 transition">
-                              <td className="py-2.5 px-3.5 font-medium">
-                                <span className="text-zinc-200">{pkg.name}</span>
-                                {modalBreakdown.itemsDetail.length > 1 && (
-                                  <span className="text-[10px] text-zinc-500 block font-normal">for {detail.itemDto.foodItemName}</span>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-3.5 text-center">
-                                <span className="inline-block px-2.5 py-0.5 rounded-lg bg-zinc-900 border border-zinc-800 font-medium text-zinc-200 font-mono text-[11px]">
-                                  {pkg.quantity}
-                                </span>
-                              </td>
-                              <td className="py-2.5 px-3.5 text-right font-mono font-semibold text-zinc-200">
-                                ₹{pkg.cost}
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
               </div>
 
               {/* SECTION 4: Financial & Platform Commission Summary */}
@@ -2357,7 +2449,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
             </div>
             <div className="flex justify-between">
               <span>Date: {new Date(receiptOrder.createdAt).toLocaleDateString()}</span>
-              <span>{new Date(receiptOrder.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+              <span>{format12HourTime(new Date(receiptOrder.createdAt))}</span>
             </div>
             {receiptOrder.customerName && (
               <div className="flex justify-between">

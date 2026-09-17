@@ -868,8 +868,10 @@ export const FoodPayStreak: React.FC<FoodPayStreakProps> = ({ triggerToast }) =>
                       <div
                         className="flex items-center transition-all duration-1000 ease-out pointer-events-auto"
                         style={{
-                          transform: `translateX(${racer.progressPct}%)`,
-                          willChange: 'transform'
+                          left: `${racer.progressPct}%`,
+                          transform: `translateX(-${racer.progressPct}%)`,
+                          position: 'absolute',
+                          willChange: 'left, transform'
                         }}
                       >
                         {/* BACKSIDE: Aerodynamic Trailing Nameplate Badge */}
@@ -884,8 +886,8 @@ export const FoodPayStreak: React.FC<FoodPayStreakProps> = ({ triggerToast }) =>
                               : 'bg-zinc-950/95 border-zinc-800 hover:border-zinc-700'
                           }`}
                         >
-                          {/* Food Name on Backside */}
-                          <div className="text-right min-w-[90px] md:min-w-[130px] max-w-[120px] md:max-w-[200px]">
+                          {/* Food Name on Backside - Uniform width & padding */}
+                          <div className="text-right w-[110px] md:w-[150px] shrink-0" title={racer.name}>
                             <div className="text-xs md:text-sm font-black text-white truncate tracking-tight group-hover:text-yellow-400 transition-colors">
                               {racer.name}
                             </div>

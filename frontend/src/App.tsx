@@ -24,7 +24,10 @@ import {
   Boxes,
   ShoppingBag,
   BarChart3,
-  Receipt
+  Receipt,
+  Sparkles,
+  Calendar,
+  Store
 } from 'lucide-react';
 import Inventory from './component/Inventory';
 import MenuComponent from './component/Menu';
@@ -33,12 +36,13 @@ import SettingsComponent from './component/Settings';
 import OrdersComponent from './component/Orders';
 import PayoutsComponent from './component/Payouts';
 import ReportingComponent from './component/Reporting';
+import InvestMoreComponent from './component/InvestMore';
 import FoodPayStreakComponent from './component/FoodPayStreak';
 import DailyExpensesComponent from './component/DailyExpenses';
-import { sendOtp, verifyOtp } from './apiConfig';
+import { sendOtp, verifyOtp, completeOnboarding, fetchCurrentKitchen } from './apiConfig';
 
 // Type definitions
-type PageName = 'Dashboard' | 'Orders' | 'Inventory' | 'Packaging' | 'Menu' | 'Reporting' | 'Order history' | 'Payouts' | 'Food Pay Streak' | 'Daily Expenses' | 'Settings';
+type PageName = 'Dashboard' | 'Orders' | 'Inventory' | 'Packaging' | 'Menu' | 'Reporting' | 'Invest More' | 'Order history' | 'Payouts' | 'Food Pay Streak' | 'Daily Expenses' | 'Settings';
 
 interface MenuItem {
   name: PageName;
@@ -50,12 +54,20 @@ interface MenuItem {
 function App() {
   // Authentication State
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
-  const [loginStep, setLoginStep] = useState<'email' | 'otp'>('email');
+  const [loginStep, setLoginStep] = useState<'email' | 'otp' | 'onboarding'>('email');
   const [email, setEmail] = useState<string>('');
   const [emailError, setEmailError] = useState<string>('');
   const [otp, setOtp] = useState<string[]>(new Array(6).fill(''));
   const [otpError, setOtpError] = useState<string>('');
   
+  // Onboarding State
+  const [onboardingName, setOnboardingName] = useState<string>('');
+  const [onboardingGender, setOnboardingGender] = useState<string>('Female');
+  const [onboardingDob, setOnboardingDob] = useState<string>('');
+  const [onboardingKitchenName, setOnboardingKitchenName] = useState<string>('');
+  const [onboardingError, setOnboardingError] = useState<string>('');
+  const [isOnboardingLoading, setIsOnboardingLoading] = useState<boolean>(false);
+
   // Loading & Timer States
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [resendTimer, setResendTimer] = useState<number>(30);
@@ -96,15 +108,38 @@ function App() {
     };
   }, []);
 
+  // Kitchen Context
+  const [_kitchenName, setKitchenName] = useState<string>('');
+
   // Check if already logged in on mount
   useEffect(() => {
     const token = localStorage.getItem('accessToken');
     const savedEmail = localStorage.getItem('adminEmail');
+    const needsOnboarding = localStorage.getItem('needsOnboarding');
     if (token && savedEmail) {
-      setIsLoggedIn(true);
-      setEmail(savedEmail);
+      if (needsOnboarding === 'true') {
+        setEmail(savedEmail);
+        setLoginStep('onboarding');
+        setIsLoggedIn(false);
+      } else {
+        setIsLoggedIn(true);
+        setEmail(savedEmail);
+      }
     }
   }, []);
+
+  // Fetch kitchen name when logged in
+  useEffect(() => {
+    if (isLoggedIn) {
+      fetchCurrentKitchen()
+        .then((k) => {
+          if (k && k.name) {
+            setKitchenName(k.name);
+          }
+        })
+        .catch((e) => console.warn('Navbar kitchen load:', e));
+    }
+  }, [isLoggedIn]);
 
   // Email Validation & OTP Request
   const handleSendOtp = async (e: React.FormEvent) => {
@@ -209,15 +244,71 @@ function App() {
 
       // Save token, name and email in localStorage
       localStorage.setItem('accessToken', data.accessToken);
-      localStorage.setItem('adminName', data.name);
       localStorage.setItem('adminEmail', email.trim());
+      if (data.name) localStorage.setItem('adminName', data.name);
+      if (data.kitchenName) {
+        localStorage.setItem('kitchenName', data.kitchenName);
+        setKitchenName(data.kitchenName);
+      }
 
-      setIsLoggedIn(true);
-      triggerToast(data.message || 'Logged in successfully!');
+      if (data.needsOnboarding) {
+        localStorage.setItem('needsOnboarding', 'true');
+        if (data.name) setOnboardingName(data.name);
+        setLoginStep('onboarding');
+        triggerToast('Account verified! Please set up your kitchen profile.');
+      } else {
+        localStorage.removeItem('needsOnboarding');
+        setIsLoggedIn(true);
+        triggerToast(data.message || 'Logged in successfully!');
+      }
     } catch (error: any) {
       setOtpError(error.message || 'Failed to verify OTP');
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  // Complete Onboarding & Enter Dashboard
+  const handleCompleteOnboarding = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setOnboardingError('');
+
+    if (!onboardingName.trim()) {
+      setOnboardingError('Please enter your full name');
+      return;
+    }
+    if (!onboardingGender) {
+      setOnboardingError('Please select your gender');
+      return;
+    }
+    if (!onboardingDob) {
+      setOnboardingError('Please select your date of birth');
+      return;
+    }
+    if (!onboardingKitchenName.trim()) {
+      setOnboardingError('Please enter your kitchen name');
+      return;
+    }
+
+    setIsOnboardingLoading(true);
+    try {
+      const res = await completeOnboarding({
+        name: onboardingName.trim(),
+        gender: onboardingGender,
+        dob: onboardingDob,
+        kitchenName: onboardingKitchenName.trim()
+      });
+
+      localStorage.removeItem('needsOnboarding');
+      localStorage.setItem('adminName', onboardingName.trim());
+      localStorage.setItem('kitchenName', onboardingKitchenName.trim());
+      setKitchenName(onboardingKitchenName.trim());
+      setIsLoggedIn(true);
+      triggerToast(res.message || 'Welcome to Hungry Yard! Your kitchen is ready.');
+    } catch (err: any) {
+      setOnboardingError(err.message || 'Failed to complete onboarding. Please try again.');
+    } finally {
+      setIsOnboardingLoading(false);
     }
   };
 
@@ -226,10 +317,17 @@ function App() {
     localStorage.removeItem('accessToken');
     localStorage.removeItem('adminName');
     localStorage.removeItem('adminEmail');
+    localStorage.removeItem('needsOnboarding');
+    localStorage.removeItem('kitchenName');
     setIsLoggedIn(false);
     setLoginStep('email');
     setEmail('');
     setOtp(new Array(6).fill(''));
+    setOnboardingName('');
+    setOnboardingGender('Female');
+    setOnboardingDob('');
+    setOnboardingKitchenName('');
+    setOnboardingError('');
     setIsProfileOpen(false);
     setIsProfileModalOpen(false);
     triggerToast('Logged out successfully.');
@@ -253,6 +351,7 @@ function App() {
     { name: 'Packaging', icon: Boxes },
     { name: 'Menu', icon: UtensilsCrossed },
     { name: 'Reporting', icon: BarChart3 },
+    { name: 'Invest More', icon: Sparkles },
     { name: 'Order history', icon: History },
     { name: 'Payouts', icon: CreditCard },
     { name: 'Food Pay Streak', icon: Flame },
@@ -298,7 +397,7 @@ function App() {
           </div>
 
           {/* Card Container */}
-          <div className="w-full max-w-md bg-zinc-950/70 backdrop-blur-md rounded-2xl border border-zinc-800/80 p-8 shadow-2xl z-10">
+          <div className={`w-full ${loginStep === 'onboarding' ? 'max-w-lg' : 'max-w-md'} bg-zinc-950/70 backdrop-blur-md rounded-2xl border border-zinc-800/80 p-8 shadow-2xl z-10 transition-all duration-300`}>
             
             {/* Step 1: Email Form */}
             {loginStep === 'email' && (
@@ -429,6 +528,159 @@ function App() {
                       Resend OTP Code
                     </button>
                   )}
+                </div>
+              </form>
+            )}
+
+            {/* Step 3: Onboarding Form */}
+            {loginStep === 'onboarding' && (
+              <form onSubmit={handleCompleteOnboarding} className="space-y-5">
+                <div className="text-center pb-2 border-b border-zinc-900">
+                  <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-yellow-400/10 border border-yellow-400/30 text-yellow-400 mb-3 shadow-lg shadow-yellow-500/10">
+                    <Store className="w-6 h-6" />
+                  </div>
+                  <h2 className="text-xl font-bold text-white tracking-tight">
+                    Welcome to Hungry Yard!
+                  </h2>
+                  <p className="text-xs text-zinc-400 mt-1">
+                    Set up your partner profile and kitchen details to get started.
+                  </p>
+                </div>
+
+                {onboardingError && (
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-xs text-red-400 flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                    <span>{onboardingError}</span>
+                  </div>
+                )}
+
+                {/* Full Name */}
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">
+                    Full Name *
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+                      <User className="h-4 w-4 text-zinc-500" />
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Jeshwanth Annamalai"
+                      value={onboardingName}
+                      onChange={(e) => {
+                        setOnboardingName(e.target.value);
+                        if (onboardingError) setOnboardingError('');
+                      }}
+                      disabled={isOnboardingLoading}
+                      className="block w-full pl-10 pr-3 py-2.5 bg-zinc-900 border border-zinc-800 focus:border-yellow-400/70 text-white rounded-xl placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-yellow-400/50 transition-all text-sm"
+                    />
+                  </div>
+                </div>
+
+                {/* Gender Selection */}
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">
+                    Gender *
+                  </label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {['Female', 'Male', 'Other'].map((g) => (
+                      <button
+                        key={g}
+                        type="button"
+                        onClick={() => setOnboardingGender(g)}
+                        disabled={isOnboardingLoading}
+                        className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all text-center focus:outline-none cursor-pointer ${
+                          onboardingGender === g
+                            ? 'bg-yellow-400/15 border-yellow-400 text-yellow-400 ring-1 ring-yellow-400/40 shadow-sm'
+                            : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700'
+                        }`}
+                      >
+                        {g}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Date of Birth */}
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">
+                    Date of Birth *
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+                      <Calendar className="h-4 w-4 text-zinc-500" />
+                    </div>
+                    <input
+                      type="date"
+                      required
+                      max={new Date().toISOString().split('T')[0]}
+                      value={onboardingDob}
+                      onChange={(e) => {
+                        setOnboardingDob(e.target.value);
+                        if (onboardingError) setOnboardingError('');
+                      }}
+                      disabled={isOnboardingLoading}
+                      className="block w-full pl-10 pr-3 py-2.5 bg-zinc-900 border border-zinc-800 focus:border-yellow-400/70 text-white rounded-xl placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-yellow-400/50 transition-all text-sm [color-scheme:dark]"
+                    />
+                  </div>
+                </div>
+
+                {/* Kitchen Name */}
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">
+                    Kitchen Name *
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+                      <Store className="h-4 w-4 text-zinc-500" />
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Thrupthi Home Foods"
+                      value={onboardingKitchenName}
+                      onChange={(e) => {
+                        setOnboardingKitchenName(e.target.value);
+                        if (onboardingError) setOnboardingError('');
+                      }}
+                      disabled={isOnboardingLoading}
+                      className="block w-full pl-10 pr-3 py-2.5 bg-zinc-900 border border-zinc-800 focus:border-yellow-400/70 text-white rounded-xl placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-yellow-400/50 transition-all text-sm"
+                    />
+                  </div>
+                  <p className="text-[11px] text-zinc-500 mt-1">
+                    This will be your primary cloud kitchen brand name.
+                  </p>
+                </div>
+
+                {/* Submit Button */}
+                <button
+                  type="submit"
+                  disabled={isOnboardingLoading}
+                  className="w-full flex items-center justify-center py-3.5 px-4 bg-yellow-400 hover:bg-yellow-500 disabled:bg-zinc-800 text-black font-bold rounded-xl text-sm transition-all focus:outline-none focus:ring-2 focus:ring-yellow-400/50 disabled:text-zinc-500 disabled:cursor-not-allowed hover:scale-[1.01] active:scale-[0.99] cursor-pointer shadow-lg shadow-yellow-500/20 mt-2"
+                >
+                  {isOnboardingLoading ? (
+                    <span className="flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Creating Your Kitchen...
+                    </span>
+                  ) : (
+                    <span className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4" />
+                      Complete Setup & Launch Kitchen
+                    </span>
+                  )}
+                </button>
+
+                <div className="text-center pt-2">
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    disabled={isOnboardingLoading}
+                    className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors focus:outline-none cursor-pointer"
+                  >
+                    Switch Account / Logout
+                  </button>
                 </div>
               </form>
             )}
@@ -589,9 +841,11 @@ function App() {
                 >
                   <Menu className="w-6 h-6" />
                 </button>
-                <h1 className="text-xl font-bold text-white tracking-tight">
-                  {activePage}
-                </h1>
+                <div className="flex items-center gap-3">
+                  <h1 className="text-xl font-bold text-white tracking-tight">
+                    {activePage}
+                  </h1>
+                </div>
               </div>
 
               {/* Right Side: Profile Dropdown */}
@@ -661,6 +915,8 @@ function App() {
                   <MenuComponent />
                 ) : activePage === 'Reporting' ? (
                   <ReportingComponent triggerToast={triggerToast} />
+                ) : activePage === 'Invest More' ? (
+                  <InvestMoreComponent triggerToast={triggerToast} />
                 ) : activePage === 'Payouts' ? (
                   <PayoutsComponent triggerToast={triggerToast} />
                 ) : activePage === 'Food Pay Streak' ? (

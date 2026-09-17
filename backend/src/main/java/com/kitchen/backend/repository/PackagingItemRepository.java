@@ -11,4 +11,6 @@ import java.util.Optional;
 public interface PackagingItemRepository extends JpaRepository<PackagingItem, Long> {
     Optional<PackagingItem> findByName(String name);
     List<PackagingItem> findAllByOrderByCreatedAtDesc();
+    Optional<PackagingItem> findByNameAndKitchenId(String name, Long kitchenId);
+    List<PackagingItem> findByKitchenIdOrderByCreatedAtDesc(Long kitchenId);
 }

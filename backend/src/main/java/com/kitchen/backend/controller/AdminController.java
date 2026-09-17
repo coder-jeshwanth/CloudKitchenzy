@@ -31,4 +31,10 @@ public class AdminController {
         LoginResponse response = userService.verifyOtp(request);
         return ResponseEntity.ok(response);
     }
+
+    @PostMapping("/onboard")
+    public ResponseEntity<LoginResponse> completeOnboarding(@Valid @RequestBody OnboardingRequest request) {
+        LoginResponse response = userService.completeOnboarding(request);
+        return ResponseEntity.ok(response);
+    }
 }

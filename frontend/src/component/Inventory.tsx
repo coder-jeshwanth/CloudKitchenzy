@@ -25,6 +25,7 @@ import { fetchCategoriesAndItems, addCategory, addItem, updateInventoryItem, add
 export interface InventoryItem {
   id: number;
   dateLastPurchased: string;
+  expiryDate?: string | null;
   name: string;
   category: string;
   unit: string; // gm, kg, litre, piece, etc.
@@ -61,6 +62,7 @@ export interface IncomingTransaction {
   unitValue: number;
   unitType: string;
   amount: number;
+  expiryDate?: string | null;
 }
 
 export const calculateStandardUnitRate = (unitVal: number, unitType: string, txAmount: number) => {
@@ -139,6 +141,8 @@ export default function Inventory() {
   const [formUnitValue, setFormUnitValue] = useState<string>('');
   const [formUnitType, setFormUnitType] = useState<string>('kg');
   const [formAmount, setFormAmount] = useState<string>('');
+  const [formHasExpiry, setFormHasExpiry] = useState<boolean>(false);
+  const [formExpiryDate, setFormExpiryDate] = useState<string>('');
 
   // Add Inventory Custom Fields
   const [isAddingCustomCategory, setIsAddingCustomCategory] = useState<boolean>(false);
@@ -331,10 +335,11 @@ export default function Inventory() {
       const localIncoming: IncomingTransaction[] = incomingTxs.map((tx: any) => ({
         id: tx.id,
         itemId: tx.itemId,
-        date: tx.timestamp.split('T')[0],
+        date: tx.timestamp ? tx.timestamp.split('T')[0] : '',
         unitValue: tx.unitSize,
-        unitType: tx.unitType.toLowerCase(),
-        amount: tx.amount
+        unitType: tx.unitType ? tx.unitType.toLowerCase() : '',
+        amount: tx.amount,
+        expiryDate: tx.expiryDate ? String(tx.expiryDate).split('T')[0] : null
       }));
       setIncomingTransactions(localIncoming);
 
@@ -344,9 +349,9 @@ export default function Inventory() {
         itemId: tx.itemId,
         itemName: tx.itemName,
         categoryName: tx.categoryName,
-        date: tx.timestamp.split('T')[0],
+        date: tx.timestamp ? tx.timestamp.split('T')[0] : '',
         unitValue: tx.unitSize,
-        unitType: tx.unitType.toLowerCase(),
+        unitType: tx.unitType ? tx.unitType.toLowerCase() : '',
         amount: tx.amount,
         image: tx.imageUrl || undefined,
         type: tx.transactionType.toLowerCase().replace('_', ' ') as any
@@ -374,6 +379,7 @@ export default function Inventory() {
           const remainingBase = totalIncomingBase - totalOutgoingBase;
 
           let dateLastPurchased = item.createdAt ? item.createdAt.split('T')[0] : new Date().toISOString().split('T')[0];
+          let expiryDate: string | null = item.expiryDate ? String(item.expiryDate).split('T')[0] : null;
           let unit = '0 kg';
           let amount = 0.0;
           let image: string | undefined = item.imageUrl || undefined;
@@ -391,6 +397,9 @@ export default function Inventory() {
             const sortedIncoming = [...itemIncoming].sort((a: any, b: any) => b.id - a.id);
             const latest = sortedIncoming[0];
             dateLastPurchased = latest.timestamp.split('T')[0];
+            if (latest.expiryDate) {
+              expiryDate = String(latest.expiryDate).split('T')[0];
+            }
             amount = latest.amount;
             image = item.imageUrl || latest.imageUrl || undefined;
 
@@ -449,6 +458,7 @@ export default function Inventory() {
           computedItems.push({
             id: item.id,
             dateLastPurchased,
+            expiryDate,
             name: item.name,
             category: cat.name,
             unit,
@@ -764,7 +774,9 @@ export default function Inventory() {
       Inventory_Item_id: matchedItem.id,
       unit_size: parseFloat(formUnitValue.trim()),
       unit_type: formUnitType.toUpperCase(),
-      amount: amountVal
+      amount: amountVal,
+      has_expiry: formHasExpiry,
+      expiry_date: formHasExpiry && formExpiryDate ? formExpiryDate : null
     };
 
     setIsSubmitting(true);
@@ -779,6 +791,8 @@ export default function Inventory() {
       setFormUnitValue('');
       setFormUnitType('kg');
       setFormAmount('');
+      setFormHasExpiry(false);
+      setFormExpiryDate('');
       setFormImageFile(null);
       setIsAddModalOpen(false);
     } catch (err: any) {
@@ -1546,7 +1560,7 @@ export default function Inventory() {
                 <tr>
                   <th className="px-5 py-4 text-xs font-bold uppercase tracking-wider text-zinc-300">Sl.No</th>
                   <th className="px-5 py-4 text-xs font-bold uppercase tracking-wider text-zinc-300">
-                    {activeTab === 'current' ? 'Date of Last Purchased' : 'Date'}
+                    {activeTab === 'current' ? 'Expiry Date' : 'Date'}
                   </th>
                   <th className="px-5 py-4 text-xs font-bold uppercase tracking-wider text-zinc-300">Item Name</th>
                   <th className="px-5 py-4 text-xs font-bold uppercase tracking-wider text-zinc-300">Category</th>
@@ -1565,7 +1579,17 @@ export default function Inventory() {
                       return (
                         <tr key={item.id} className="hover:bg-zinc-900/20 transition-colors">
                           <td className="px-5 py-4 font-mono text-zinc-500 font-semibold">{serialNum}</td>
-                          <td className="px-5 py-4 font-mono text-zinc-400">{item.dateLastPurchased}</td>
+                          <td className="px-5 py-4 font-mono text-zinc-300">
+                            {item.expiryDate ? (
+                              <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-semibold">
+                                {item.expiryDate}
+                              </span>
+                            ) : (
+                              <span className="text-zinc-500 text-xs font-mono">
+                                No Expiry
+                              </span>
+                            )}
+                          </td>
                           <td className="px-5 py-4 font-semibold text-white">
                             <div className="flex items-center gap-3">
                               <div className="w-9 h-9 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center overflow-hidden flex-shrink-0">
@@ -1813,6 +1837,8 @@ export default function Inventory() {
                   setIsAddModalOpen(false);
                   setIsAddingCustomCategory(false);
                   setIsAddingCustomItem(false);
+                  setFormHasExpiry(false);
+                  setFormExpiryDate('');
                 }}
                 className="text-zinc-400 hover:text-white transition-colors cursor-pointer focus:outline-none"
               >
@@ -2174,6 +2200,41 @@ export default function Inventory() {
                 )}
               </div>
 
+              {/* Product Expiry Date Checkbox & Date Picker */}
+              <div className="p-3 bg-zinc-900/60 border border-zinc-800 rounded-xl space-y-2">
+                <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={formHasExpiry}
+                    onChange={(e) => {
+                      setFormHasExpiry(e.target.checked);
+                      if (!e.target.checked) {
+                        setFormExpiryDate('');
+                      }
+                    }}
+                    className="w-4 h-4 rounded border-zinc-700 bg-zinc-800 text-yellow-400 focus:ring-0 focus:ring-offset-0 cursor-pointer accent-yellow-400"
+                  />
+                  <span className="text-xs font-semibold text-zinc-300">
+                    Does this product have an expiry date?
+                  </span>
+                </label>
+
+                {formHasExpiry && (
+                  <div className="pt-1 animate-fade-in space-y-1">
+                    <label className="block text-[11px] font-medium text-zinc-400">
+                      Pick Expiry Date <span className="text-yellow-400">*</span>
+                    </label>
+                    <input
+                      type="date"
+                      value={formExpiryDate}
+                      onChange={(e) => setFormExpiryDate(e.target.value)}
+                      className="w-full bg-zinc-900 border border-zinc-800 focus:border-yellow-400 text-white rounded-xl px-3.5 py-2 text-xs focus:outline-none font-medium cursor-pointer"
+                      required={formHasExpiry}
+                    />
+                  </div>
+                )}
+              </div>
+
               {/* Upload Image */}
               <div>
                 <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider mb-2">
@@ -2215,6 +2276,8 @@ export default function Inventory() {
                     setIsAddModalOpen(false);
                     setIsAddingCustomCategory(false);
                     setIsAddingCustomItem(false);
+                    setFormHasExpiry(false);
+                    setFormExpiryDate('');
                   }}
                   className="px-4 py-2.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-white font-medium rounded-xl text-sm transition-colors focus:outline-none cursor-pointer"
                 >
@@ -2896,12 +2959,13 @@ export default function Inventory() {
                   <thead className="bg-zinc-900/50">
                     {historyTab === 'incoming' ? (
                       <tr>
-                        <th className="px-4 py-3.5 text-zinc-300 font-bold uppercase tracking-wider w-[18%] text-xs">Date Added</th>
-                        <th className="px-4 py-3.5 text-zinc-300 font-bold uppercase tracking-wider w-[12%] text-xs">Image</th>
-                        <th className="px-4 py-3.5 text-zinc-300 font-bold uppercase tracking-wider w-[20%] text-xs">Transaction Type</th>
-                        <th className="px-4 py-3.5 text-zinc-300 font-bold uppercase tracking-wider w-[18%] text-xs">Unit Size</th>
-                        <th className="px-4 py-3.5 text-zinc-300 font-bold uppercase tracking-wider text-center w-[16%] text-xs">Unit Rate</th>
-                        <th className="px-4 py-3.5 text-zinc-300 font-bold uppercase tracking-wider text-right w-[16%] text-xs">Amount (₹)</th>
+                        <th className="px-4 py-3.5 text-zinc-300 font-bold uppercase tracking-wider w-[16%] text-xs">Date Added</th>
+                        <th className="px-4 py-3.5 text-zinc-300 font-bold uppercase tracking-wider w-[10%] text-xs">Image</th>
+                        <th className="px-4 py-3.5 text-zinc-300 font-bold uppercase tracking-wider w-[16%] text-xs">Transaction Type</th>
+                        <th className="px-4 py-3.5 text-zinc-300 font-bold uppercase tracking-wider w-[16%] text-xs">Unit Size</th>
+                        <th className="px-4 py-3.5 text-zinc-300 font-bold uppercase tracking-wider text-center w-[14%] text-xs">Unit Rate</th>
+                        <th className="px-4 py-3.5 text-zinc-300 font-bold uppercase tracking-wider text-center w-[14%] text-xs">Expiry Date</th>
+                        <th className="px-4 py-3.5 text-zinc-300 font-bold uppercase tracking-wider text-right w-[14%] text-xs">Amount (₹)</th>
                       </tr>
                     ) : (
                       <tr>
@@ -2918,8 +2982,8 @@ export default function Inventory() {
                       activeFilteredIncoming.length > 0 ? (
                         activeFilteredIncoming.map((incoming) => (
                           <tr key={incoming.id} className="hover:bg-zinc-900/40">
-                            <td className="px-4 py-3 font-mono w-[18%]">{incoming.date}</td>
-                            <td className="px-4 py-3 w-[12%]">
+                            <td className="px-4 py-3 font-mono w-[16%]">{incoming.date}</td>
+                            <td className="px-4 py-3 w-[10%]">
                               {historyItem.image ? (
                                 <img src={historyItem.image} alt={historyItem.name} className="w-8 h-8 rounded object-cover border border-zinc-800" />
                               ) : (
@@ -2928,13 +2992,13 @@ export default function Inventory() {
                                 </div>
                               )}
                             </td>
-                            <td className="px-4 py-3 w-[20%]">
+                            <td className="px-4 py-3 w-[16%]">
                               <span className="px-2.5 py-1 rounded-full text-xs font-semibold border bg-zinc-900/40 border-zinc-800 text-zinc-300 animate-fade-in">
                                 Incoming
                               </span>
                             </td>
-                            <td className="px-4 py-3 font-mono w-[18%]">{incoming.unitValue} {incoming.unitType}</td>
-                            <td className="px-4 py-3 text-center font-mono font-bold text-yellow-400 text-xs w-[16%]">
+                            <td className="px-4 py-3 font-mono w-[16%]">{incoming.unitValue} {incoming.unitType}</td>
+                            <td className="px-4 py-3 text-center font-mono font-bold text-yellow-400 text-xs w-[14%]">
                               {(() => {
                                 const t = (incoming.unitType || '').toLowerCase().trim();
                                 if (incoming.unitValue <= 0 || incoming.amount <= 0) return '-';
@@ -2956,12 +3020,23 @@ export default function Inventory() {
                                 return `₹${(incoming.amount / incoming.unitValue).toFixed(2)}/${t}`;
                               })()}
                             </td>
-                            <td className="px-4 py-3 text-right font-mono font-bold text-white w-[16%]">₹{incoming.amount.toFixed(2)}</td>
+                            <td className="px-4 py-3 text-center font-mono text-xs w-[14%]">
+                              {incoming.expiryDate ? (
+                                <span className="px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-200">
+                                  {incoming.expiryDate}
+                                </span>
+                              ) : (
+                                <span className="text-zinc-500 font-mono">
+                                  No Expiry
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono font-bold text-white w-[14%]">₹{incoming.amount.toFixed(2)}</td>
                           </tr>
                         ))
                       ) : (
                         <tr>
-                          <td colSpan={6} className="px-4 py-12 text-center text-zinc-400 text-sm">
+                          <td colSpan={7} className="px-4 py-12 text-center text-zinc-400 text-sm">
                             No stock additions logged in the selected range.
                           </td>
                         </tr>

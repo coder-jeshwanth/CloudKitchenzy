@@ -25,7 +25,7 @@ public class DeliveryAppController {
         return ResponseEntity.ok(response);
     }
 
-    @GetMapping
+    @GetMapping(value = {"", "/all"})
     public ResponseEntity<List<DeliveryAppResponse>> getAllDeliveryApps() {
         List<DeliveryAppResponse> response = deliveryAppService.getAllDeliveryApps();
         return ResponseEntity.ok(response);

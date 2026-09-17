@@ -19,6 +19,9 @@ public class RestaurantOrder {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "kitchen_id")
+    private Long kitchenId;
+
     @Column(name = "order_number", nullable = false, unique = true)
     private String orderNumber;
 

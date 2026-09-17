@@ -24,9 +24,13 @@ public class PayoutServiceImpl implements PayoutService {
     @Autowired
     private PayoutRepository payoutRepository;
 
+    @Autowired
+    private com.kitchen.backend.service.KitchenContextService kitchenContextService;
+
     @Override
     @Transactional
     public PayoutResponse createPayout(PayoutCreateRequest request) {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
         LocalDateTime date = parseDateTime(request.getPayoutDate());
         LocalDateTime effectivePayoutDate = date != null ? date : LocalDateTime.now();
 
@@ -41,6 +45,7 @@ public class PayoutServiceImpl implements PayoutService {
         }
 
         Payout payout = Payout.builder()
+                .kitchenId(kitchenId)
                 .platform(request.getPlatform().trim())
                 .amount(request.getAmount())
                 .payoutDate(effectivePayoutDate)
@@ -56,6 +61,7 @@ public class PayoutServiceImpl implements PayoutService {
     @Override
     @Transactional(readOnly = true)
     public List<PayoutResponse> getAllPayouts(String platform, String fromDate, String toDate) {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
         List<Payout> payouts;
 
         boolean hasPlatform = platform != null && !platform.trim().isEmpty() && !platform.equalsIgnoreCase("ALL");
@@ -64,22 +70,22 @@ public class PayoutServiceImpl implements PayoutService {
 
         if ("ALL".equalsIgnoreCase(fromDate)) {
             if (hasPlatform) {
-                payouts = payoutRepository.findByPlatformIgnoreCaseOrderByPayoutDateDesc(platform.trim());
+                payouts = payoutRepository.findByKitchenIdAndPlatformIgnoreCaseOrderByPayoutDateDesc(kitchenId, platform.trim());
             } else {
-                payouts = payoutRepository.findAllByOrderByPayoutDateDesc();
+                payouts = payoutRepository.findByKitchenIdOrderByPayoutDateDesc(kitchenId);
             }
         } else if (hasPlatform && (hasFrom || hasTo)) {
             LocalDateTime start = hasFrom ? parseStartOfDay(fromDate) : LocalDateTime.of(2000, 1, 1, 0, 0, 0);
             LocalDateTime end = hasTo ? parseEndOfDay(toDate) : LocalDateTime.now().toLocalDate().atTime(23, 59, 59, 999999999);
-            payouts = payoutRepository.findByPlatformIgnoreCaseAndPayoutDateBetweenOrderByPayoutDateDesc(platform.trim(), start, end);
+            payouts = payoutRepository.findByKitchenIdAndPlatformIgnoreCaseAndPayoutDateBetweenOrderByPayoutDateDesc(kitchenId, platform.trim(), start, end);
         } else if (hasPlatform) {
-            payouts = payoutRepository.findByPlatformIgnoreCaseOrderByPayoutDateDesc(platform.trim());
+            payouts = payoutRepository.findByKitchenIdAndPlatformIgnoreCaseOrderByPayoutDateDesc(kitchenId, platform.trim());
         } else if (hasFrom || hasTo) {
             LocalDateTime start = hasFrom ? parseStartOfDay(fromDate) : LocalDateTime.of(2000, 1, 1, 0, 0, 0);
             LocalDateTime end = hasTo ? parseEndOfDay(toDate) : LocalDateTime.now().toLocalDate().atTime(23, 59, 59, 999999999);
-            payouts = payoutRepository.findByPayoutDateBetweenOrderByPayoutDateDesc(start, end);
+            payouts = payoutRepository.findByKitchenIdAndPayoutDateBetweenOrderByPayoutDateDesc(kitchenId, start, end);
         } else {
-            payouts = payoutRepository.findAllByOrderByPayoutDateDesc();
+            payouts = payoutRepository.findByKitchenIdOrderByPayoutDateDesc(kitchenId);
         }
 
         return payouts.stream()

@@ -10,4 +10,6 @@ import java.util.List;
 public interface PackagingPurchaseRepository extends JpaRepository<PackagingPurchase, Long> {
     List<PackagingPurchase> findByPackagingItemIdOrderByTimestampDesc(Long packagingItemId);
     List<PackagingPurchase> findAllByOrderByTimestampDesc();
+    List<PackagingPurchase> findByKitchenIdOrderByTimestampDesc(Long kitchenId);
+    List<PackagingPurchase> findByKitchenIdAndPackagingItemIdOrderByTimestampDesc(Long kitchenId, Long packagingItemId);
 }

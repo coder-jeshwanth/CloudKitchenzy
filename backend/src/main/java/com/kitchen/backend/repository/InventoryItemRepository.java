@@ -11,4 +11,7 @@ import java.util.Optional;
 public interface InventoryItemRepository extends JpaRepository<InventoryItem, Long> {
     List<InventoryItem> findByCategoryId(Long categoryId);
     Optional<InventoryItem> findByCategoryIdAndName(Long categoryId, String name);
+    List<InventoryItem> findByKitchenId(Long kitchenId);
+    List<InventoryItem> findByKitchenIdAndCategoryId(Long kitchenId, Long categoryId);
+    Optional<InventoryItem> findByKitchenIdAndCategoryIdAndName(Long kitchenId, Long categoryId, String name);
 }

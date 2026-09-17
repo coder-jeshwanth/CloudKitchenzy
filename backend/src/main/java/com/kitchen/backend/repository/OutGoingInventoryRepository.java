@@ -12,4 +12,6 @@ public interface OutGoingInventoryRepository extends JpaRepository<OutGoingInven
     List<OutGoingInventory> findByTransactionType(TransactionType transactionType);
     List<OutGoingInventory> findByOrderId(Long orderId);
     void deleteByOrderId(Long orderId);
+    List<OutGoingInventory> findByKitchenId(Long kitchenId);
+    List<OutGoingInventory> findByKitchenIdAndTransactionType(Long kitchenId, TransactionType transactionType);
 }
