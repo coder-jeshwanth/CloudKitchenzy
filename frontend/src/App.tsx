@@ -27,11 +27,13 @@ import {
   Receipt,
   Sparkles,
   Calendar,
-  Store
+  Store,
+  ChefHat
 } from 'lucide-react';
 import Inventory from './component/Inventory';
 import MenuComponent from './component/Menu';
 import PackagingComponent from './component/Packaging';
+import RecipeEngineComponent from './component/RecipeEngine';
 import SettingsComponent from './component/Settings';
 import OrdersComponent from './component/Orders';
 import PayoutsComponent from './component/Payouts';
@@ -42,7 +44,7 @@ import DailyExpensesComponent from './component/DailyExpenses';
 import { sendOtp, verifyOtp, completeOnboarding, fetchCurrentKitchen } from './apiConfig';
 
 // Type definitions
-type PageName = 'Dashboard' | 'Orders' | 'Inventory' | 'Packaging' | 'Menu' | 'Reporting' | 'Invest More' | 'Order history' | 'Payouts' | 'Food Pay Streak' | 'Daily Expenses' | 'Settings';
+type PageName = 'Dashboard' | 'Orders' | 'Inventory' | 'Packaging' | 'Recipe Engine' | 'Menu' | 'Reporting' | 'Invest More' | 'Order history' | 'Payouts' | 'Food Pay Streak' | 'Daily Expenses' | 'Settings';
 
 interface MenuItem {
   name: PageName;
@@ -349,6 +351,7 @@ function App() {
     { name: 'Orders', icon: ShoppingBag },
     { name: 'Inventory', icon: Package },
     { name: 'Packaging', icon: Boxes },
+    { name: 'Recipe Engine', icon: ChefHat },
     { name: 'Menu', icon: UtensilsCrossed },
     { name: 'Reporting', icon: BarChart3 },
     { name: 'Invest More', icon: Sparkles },
@@ -911,6 +914,8 @@ function App() {
                   <Inventory />
                 ) : activePage === 'Packaging' ? (
                   <PackagingComponent />
+                ) : activePage === 'Recipe Engine' ? (
+                  <RecipeEngineComponent triggerToast={triggerToast} />
                 ) : activePage === 'Menu' ? (
                   <MenuComponent />
                 ) : activePage === 'Reporting' ? (

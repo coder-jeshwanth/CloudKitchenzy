@@ -367,10 +367,11 @@ export default function Inventory() {
 
           const convertToBase = (value: number, type: string) => {
             const normalizedType = type.toLowerCase().trim();
-            if (normalizedType === 'kg') return { baseValue: value * 1000, category: 'mass' };
-            if (normalizedType === 'gm') return { baseValue: value, category: 'mass' };
-            if (normalizedType === 'litre') return { baseValue: value, category: 'volume' };
-            if (normalizedType === 'piece' || normalizedType === 'peice') return { baseValue: value, category: 'count' };
+            if (normalizedType === 'kg' || normalizedType === 'kilogram') return { baseValue: value * 1000, category: 'mass' };
+            if (normalizedType === 'gm' || normalizedType === 'g' || normalizedType === 'gram') return { baseValue: value, category: 'mass' };
+            if (normalizedType === 'litre' || normalizedType === 'liter' || normalizedType === 'l') return { baseValue: value * 1000, category: 'volume' };
+            if (normalizedType === 'ml' || normalizedType === 'millilitre') return { baseValue: value, category: 'volume' };
+            if (normalizedType === 'piece' || normalizedType === 'peice' || normalizedType === 'pc' || normalizedType === 'pcs') return { baseValue: value, category: 'count' };
             return { baseValue: value, category: 'unknown' };
           };
 
@@ -413,8 +414,12 @@ export default function Inventory() {
             } else if (latestUnitType === 'gm') {
               unit = `${remainingBase} gm`;
               stock = latestUnitSize > 0 ? remainingBase / latestUnitSize : 0;
-            } else if (latestUnitType === 'litre') {
-              unit = `${remainingBase} litre`;
+            } else if (latestUnitType === 'litre' || latestUnitType === 'liter' || latestUnitType === 'l') {
+              const remainingVal = remainingBase / 1000;
+              unit = `${remainingVal} litre`;
+              stock = latestUnitSize > 0 ? remainingBase / (latestUnitSize * 1000) : 0;
+            } else if (latestUnitType === 'ml' || latestUnitType === 'millilitre') {
+              unit = `${remainingBase} ml`;
               stock = latestUnitSize > 0 ? remainingBase / latestUnitSize : 0;
             } else if (latestUnitType === 'piece' || latestUnitType === 'peice') {
               unit = `${remainingBase} piece`;
@@ -873,10 +878,11 @@ export default function Inventory() {
 
     const convertToBase = (value: number, type: string) => {
       const normalizedType = type.toLowerCase().trim();
-      if (normalizedType === 'kg') return { baseValue: value * 1000, category: 'mass' };
-      if (normalizedType === 'gm') return { baseValue: value, category: 'mass' };
-      if (normalizedType === 'litre') return { baseValue: value, category: 'volume' };
-      if (normalizedType === 'piece' || normalizedType === 'peice') return { baseValue: value, category: 'count' };
+      if (normalizedType === 'kg' || normalizedType === 'kilogram') return { baseValue: value * 1000, category: 'mass' };
+      if (normalizedType === 'gm' || normalizedType === 'g' || normalizedType === 'gram') return { baseValue: value, category: 'mass' };
+      if (normalizedType === 'litre' || normalizedType === 'liter' || normalizedType === 'l') return { baseValue: value * 1000, category: 'volume' };
+      if (normalizedType === 'ml' || normalizedType === 'millilitre') return { baseValue: value, category: 'volume' };
+      if (normalizedType === 'piece' || normalizedType === 'peice' || normalizedType === 'pc' || normalizedType === 'pcs') return { baseValue: value, category: 'count' };
       return { baseValue: value, category: 'unknown' };
     };
 

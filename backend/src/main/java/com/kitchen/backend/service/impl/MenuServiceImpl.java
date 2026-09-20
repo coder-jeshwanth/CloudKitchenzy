@@ -66,6 +66,12 @@ public class MenuServiceImpl implements MenuService {
     @Autowired
     private FoodItemProfitAnalysisRepository foodItemProfitAnalysisRepository;
 
+    @Autowired
+    private com.kitchen.backend.repository.RecipeRepository recipeRepository;
+
+    @Autowired
+    private com.kitchen.backend.repository.LinkFoodItemRecipeRepository linkFoodItemRecipeRepository;
+
     @Override
     public ApiResponse addCategory(FoodCategoryAddRequest request) {
         Long kitchenId = kitchenContextService.getCurrentKitchenId();
@@ -320,6 +326,31 @@ public class MenuServiceImpl implements MenuService {
                             }
                         }
                     }
+                    if (varDto.getLinkedRecipes() != null) {
+                        for (LinkedRecipeDto recDto : varDto.getLinkedRecipes()) {
+                            if (recDto.getRecipeId() != null) {
+                                Optional<com.kitchen.backend.entity.Recipe> recOpt = recipeRepository.findById(recDto.getRecipeId());
+                                if (recOpt.isPresent()) {
+                                    com.kitchen.backend.entity.Recipe r = recOpt.get();
+                                    double units = recDto.getRecipeUnits() != null && recDto.getRecipeUnits() > 0 ? recDto.getRecipeUnits() : 1.0;
+                                    double cost = recDto.getCost() != null ? recDto.getCost() : (units * (r.getTotalCost() != null ? r.getTotalCost() : 0.0));
+                                    String unit = recDto.getUnit() != null && !recDto.getUnit().trim().isEmpty()
+                                            ? recDto.getUnit().trim()
+                                            : (r.getUnit() != null ? r.getUnit() : "kg");
+                                    com.kitchen.backend.entity.LinkFoodItemRecipe linkRec = com.kitchen.backend.entity.LinkFoodItemRecipe.builder()
+                                            .foodItem(savedFoodItem)
+                                            .variant(savedVariant)
+                                            .recipe(r)
+                                            .recipeUnits(units)
+                                            .unit(unit)
+                                            .cost(cost)
+                                            .build();
+                                    linkFoodItemRecipeRepository.save(linkRec);
+                                }
+                            }
+                        }
+                    }
+
                     if (varDto.getChannelPrices() != null) {
                         for (ChannelPriceDto cpDto : varDto.getChannelPrices()) {
                             if (cpDto.getPrice() != null && cpDto.getPrice() > 0) {
@@ -334,6 +365,32 @@ public class MenuServiceImpl implements MenuService {
                                 foodItemChannelPriceRepository.save(cp);
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // 3.5 Link Recipes (Optional for Non-variant items)
+        if (!isVariant && request.getLinkedRecipes() != null) {
+            for (LinkedRecipeDto recDto : request.getLinkedRecipes()) {
+                if (recDto.getRecipeId() != null) {
+                    Optional<com.kitchen.backend.entity.Recipe> recOpt = recipeRepository.findById(recDto.getRecipeId());
+                    if (recOpt.isPresent()) {
+                        com.kitchen.backend.entity.Recipe r = recOpt.get();
+                        double units = recDto.getRecipeUnits() != null && recDto.getRecipeUnits() > 0 ? recDto.getRecipeUnits() : 1.0;
+                        double cost = recDto.getCost() != null ? recDto.getCost() : (units * (r.getTotalCost() != null ? r.getTotalCost() : 0.0));
+                        String unit = recDto.getUnit() != null && !recDto.getUnit().trim().isEmpty()
+                                ? recDto.getUnit().trim()
+                                : (r.getUnit() != null ? r.getUnit() : "kg");
+                        com.kitchen.backend.entity.LinkFoodItemRecipe linkRec = com.kitchen.backend.entity.LinkFoodItemRecipe.builder()
+                                .foodItem(savedFoodItem)
+                                .variant(null)
+                                .recipe(r)
+                                .recipeUnits(units)
+                                .unit(unit)
+                                .cost(cost)
+                                .build();
+                        linkFoodItemRecipeRepository.save(linkRec);
                     }
                 }
             }
@@ -439,6 +496,7 @@ public class MenuServiceImpl implements MenuService {
         menuCategoryLinkageRepository.deleteByFoodItemId(id);
         linkFoodItemInventoryRepository.deleteByFoodItemId(id);
         linkFoodItemPackagingRepository.deleteByFoodItemId(id);
+        linkFoodItemRecipeRepository.deleteByFoodItemId(id);
         foodItemChannelPriceRepository.deleteByFoodItemId(id);
 
         List<FoodItemVariant> existingVariants = foodItemVariantRepository.findByFoodItemId(id);
@@ -582,6 +640,31 @@ public class MenuServiceImpl implements MenuService {
                         }
                     }
 
+                    if (varDto.getLinkedRecipes() != null) {
+                        for (LinkedRecipeDto recDto : varDto.getLinkedRecipes()) {
+                            if (recDto.getRecipeId() != null) {
+                                Optional<com.kitchen.backend.entity.Recipe> recOpt = recipeRepository.findById(recDto.getRecipeId());
+                                if (recOpt.isPresent()) {
+                                    com.kitchen.backend.entity.Recipe r = recOpt.get();
+                                    double units = recDto.getRecipeUnits() != null && recDto.getRecipeUnits() > 0 ? recDto.getRecipeUnits() : 1.0;
+                                    double cost = recDto.getCost() != null ? recDto.getCost() : (units * (r.getTotalCost() != null ? r.getTotalCost() : 0.0));
+                                    String unit = recDto.getUnit() != null && !recDto.getUnit().trim().isEmpty()
+                                            ? recDto.getUnit().trim()
+                                            : (r.getUnit() != null ? r.getUnit() : "kg");
+                                    com.kitchen.backend.entity.LinkFoodItemRecipe linkRec = com.kitchen.backend.entity.LinkFoodItemRecipe.builder()
+                                            .foodItem(savedFoodItem)
+                                            .variant(savedVariant)
+                                            .recipe(r)
+                                            .recipeUnits(units)
+                                            .unit(unit)
+                                            .cost(cost)
+                                            .build();
+                                    linkFoodItemRecipeRepository.save(linkRec);
+                                }
+                            }
+                        }
+                    }
+
                     if (varDto.getChannelPrices() != null) {
                         for (ChannelPriceDto cpDto : varDto.getChannelPrices()) {
                             if (cpDto.getPrice() != null && cpDto.getPrice() > 0) {
@@ -596,6 +679,32 @@ public class MenuServiceImpl implements MenuService {
                                 foodItemChannelPriceRepository.save(cp);
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // 3.5 Link Recipes (Optional for Non-variant items)
+        if (!isVariant && request.getLinkedRecipes() != null) {
+            for (LinkedRecipeDto recDto : request.getLinkedRecipes()) {
+                if (recDto.getRecipeId() != null) {
+                    Optional<com.kitchen.backend.entity.Recipe> recOpt = recipeRepository.findById(recDto.getRecipeId());
+                    if (recOpt.isPresent()) {
+                        com.kitchen.backend.entity.Recipe r = recOpt.get();
+                        double units = recDto.getRecipeUnits() != null && recDto.getRecipeUnits() > 0 ? recDto.getRecipeUnits() : 1.0;
+                        double cost = recDto.getCost() != null ? recDto.getCost() : (units * (r.getTotalCost() != null ? r.getTotalCost() : 0.0));
+                        String unit = recDto.getUnit() != null && !recDto.getUnit().trim().isEmpty()
+                                ? recDto.getUnit().trim()
+                                : (r.getUnit() != null ? r.getUnit() : "kg");
+                        com.kitchen.backend.entity.LinkFoodItemRecipe linkRec = com.kitchen.backend.entity.LinkFoodItemRecipe.builder()
+                                .foodItem(savedFoodItem)
+                                .variant(null)
+                                .recipe(r)
+                                .recipeUnits(units)
+                                .unit(unit)
+                                .cost(cost)
+                                .build();
+                        linkFoodItemRecipeRepository.save(linkRec);
                     }
                 }
             }
@@ -693,12 +802,14 @@ public class MenuServiceImpl implements MenuService {
         menuCategoryLinkageRepository.deleteByFoodItemId(id);
         linkFoodItemInventoryRepository.deleteByFoodItemId(id);
         linkFoodItemPackagingRepository.deleteByFoodItemId(id);
+        linkFoodItemRecipeRepository.deleteByFoodItemId(id);
         foodItemChannelPriceRepository.deleteByFoodItemId(id);
 
         List<FoodItemVariant> existingVariants = foodItemVariantRepository.findByFoodItemId(id);
         for (FoodItemVariant v : existingVariants) {
             linkFoodItemVariantInventoryRepository.deleteByVariantId(v.getId());
             linkFoodItemVariantPackagingRepository.deleteByVariantId(v.getId());
+            linkFoodItemRecipeRepository.deleteByVariantId(v.getId());
         }
         foodItemVariantRepository.deleteByFoodItemId(id);
         conditionMarkupRepository.deleteByFoodItemId(id);
@@ -722,49 +833,49 @@ public class MenuServiceImpl implements MenuService {
         List<LinkedPackagingDto> linkedPackagings = new ArrayList<>();
 
         if (!Boolean.TRUE.equals(item.getIsVariant())) {
-            List<LinkFoodItemInventory> invs = linkFoodItemInventoryRepository.findByFoodItemId(item.getId());
-            linkedIngredients = invs.stream().map(inv -> LinkedIngredientDto.builder()
-                    .inventoryItemId(inv.getInventoryItem().getId())
-                    .itemName(inv.getInventoryItem().getName())
-                    .categoryName(inv.getInventoryItem().getCategory() != null ? inv.getInventoryItem().getCategory().getName() : "")
-                    .unitSize(inv.getUnitSize())
-                    .unitType(inv.getUnitType() != null ? inv.getUnitType().name() : "Kg")
-                    .amount(inv.getAmount())
+            List<LinkFoodItemInventory> itemIngs = linkFoodItemInventoryRepository.findByFoodItemId(item.getId());
+            linkedIngredients = itemIngs.stream().map(ii -> LinkedIngredientDto.builder()
+                    .inventoryItemId(ii.getInventoryItem().getId())
+                    .itemName(ii.getInventoryItem().getName())
+                    .categoryName(ii.getInventoryItem().getCategory() != null ? ii.getInventoryItem().getCategory().getName() : "")
+                    .unitSize(ii.getUnitSize())
+                    .unitType(ii.getUnitType() != null ? ii.getUnitType().name() : "Kg")
+                    .amount(ii.getAmount())
                     .build()).collect(Collectors.toList());
 
-            List<LinkFoodItemPackaging> pkgs = linkFoodItemPackagingRepository.findByFoodItemId(item.getId());
-            linkedPackagings = pkgs.stream().map(pkg -> LinkedPackagingDto.builder()
-                    .packagingItemId(pkg.getPackagingItem().getId())
-                    .packagingItemName(pkg.getPackagingItem().getName())
-                    .unitType(pkg.getPackagingItem().getUnitType())
-                    .quantity(pkg.getQuantity())
-                    .pricePerPiece(pkg.getPackagingItem().getPricePerPiece())
-                    .cost(pkg.getCost())
+            List<LinkFoodItemPackaging> itemPkgs = linkFoodItemPackagingRepository.findByFoodItemId(item.getId());
+            linkedPackagings = itemPkgs.stream().map(ip -> LinkedPackagingDto.builder()
+                    .packagingItemId(ip.getPackagingItem().getId())
+                    .packagingItemName(ip.getPackagingItem().getName())
+                    .unitType(ip.getPackagingItem().getUnitType())
+                    .quantity(ip.getQuantity())
+                    .pricePerPiece(ip.getPackagingItem().getPricePerPiece())
+                    .cost(ip.getCost())
                     .build()).collect(Collectors.toList());
         }
 
-        List<VariantDto> variants = new ArrayList<>();
+        List<VariantDto> variants = null;
         if (Boolean.TRUE.equals(item.getIsVariant())) {
-            List<FoodItemVariant> vars = foodItemVariantRepository.findByFoodItemId(item.getId());
-            variants = vars.stream().map(v -> {
-                List<LinkFoodItemVariantInventory> varInvs = linkFoodItemVariantInventoryRepository.findByVariantId(v.getId());
-                List<LinkedIngredientDto> varIngs = varInvs.stream().map(inv -> LinkedIngredientDto.builder()
-                        .inventoryItemId(inv.getInventoryItem().getId())
-                        .itemName(inv.getInventoryItem().getName())
-                        .categoryName(inv.getInventoryItem().getCategory() != null ? inv.getInventoryItem().getCategory().getName() : "")
-                        .unitSize(inv.getUnitSize())
-                        .unitType(inv.getUnitType() != null ? inv.getUnitType().name() : "Kg")
-                        .amount(inv.getAmount())
+            List<FoodItemVariant> itemVariants = foodItemVariantRepository.findByFoodItemId(item.getId());
+            variants = itemVariants.stream().map(v -> {
+                List<LinkFoodItemVariantInventory> vIngs = linkFoodItemVariantInventoryRepository.findByVariantId(v.getId());
+                List<LinkedIngredientDto> varIngs = vIngs.stream().map(vi -> LinkedIngredientDto.builder()
+                        .inventoryItemId(vi.getInventoryItem().getId())
+                        .itemName(vi.getInventoryItem().getName())
+                        .categoryName(vi.getInventoryItem().getCategory() != null ? vi.getInventoryItem().getCategory().getName() : "")
+                        .unitSize(vi.getUnitSize())
+                        .unitType(vi.getUnitType() != null ? vi.getUnitType().name() : "Kg")
+                        .amount(vi.getAmount())
                         .build()).collect(Collectors.toList());
 
-                List<LinkFoodItemVariantPackaging> varPkgs = linkFoodItemVariantPackagingRepository.findByVariantId(v.getId());
-                List<LinkedPackagingDto> varPackagings = varPkgs.stream().map(pkg -> LinkedPackagingDto.builder()
-                        .packagingItemId(pkg.getPackagingItem().getId())
-                        .packagingItemName(pkg.getPackagingItem().getName())
-                        .unitType(pkg.getPackagingItem().getUnitType())
-                        .quantity(pkg.getQuantity())
-                        .pricePerPiece(pkg.getPackagingItem().getPricePerPiece())
-                        .cost(pkg.getCost())
+                List<LinkFoodItemVariantPackaging> vPkgs = linkFoodItemVariantPackagingRepository.findByVariantId(v.getId());
+                List<LinkedPackagingDto> varPackagings = vPkgs.stream().map(vp -> LinkedPackagingDto.builder()
+                        .packagingItemId(vp.getPackagingItem().getId())
+                        .packagingItemName(vp.getPackagingItem().getName())
+                        .unitType(vp.getPackagingItem().getUnitType())
+                        .quantity(vp.getQuantity())
+                        .pricePerPiece(vp.getPackagingItem().getPricePerPiece())
+                        .cost(vp.getCost())
                         .build()).collect(Collectors.toList());
 
                 if (varPackagings.isEmpty() && v.getPackagingItem() != null) {
@@ -789,6 +900,16 @@ public class MenuServiceImpl implements MenuService {
                         .variantName(v.getVariantName())
                         .build()).collect(Collectors.toList());
 
+                List<com.kitchen.backend.entity.LinkFoodItemRecipe> varRecipes = linkFoodItemRecipeRepository.findByVariantId(v.getId());
+                List<LinkedRecipeDto> varLinkedRecipes = varRecipes.stream().map(lr -> LinkedRecipeDto.builder()
+                        .id(lr.getId())
+                        .recipeId(lr.getRecipe().getId())
+                        .recipeName(lr.getRecipe().getName())
+                        .recipeUnits(lr.getRecipeUnits())
+                        .unit(lr.getUnit() != null && !lr.getUnit().trim().isEmpty() ? lr.getUnit() : (lr.getRecipe() != null ? lr.getRecipe().getUnit() : "kg"))
+                        .cost(lr.getCost())
+                        .build()).collect(Collectors.toList());
+
                 return VariantDto.builder()
                         .id(v.getId())
                         .variantName(v.getVariantName())
@@ -797,6 +918,7 @@ public class MenuServiceImpl implements MenuService {
                         .packagingCost(v.getPackagingCost() != null ? v.getPackagingCost() : (v.getPackagingItem() != null ? v.getPackagingItem().getPricePerPiece() : null))
                         .packagings(varPackagings)
                         .ingredients(varIngs)
+                        .linkedRecipes(varLinkedRecipes)
                         .channelPrices(varChannelPrices)
                         .build();
             }).collect(Collectors.toList());
@@ -840,6 +962,26 @@ public class MenuServiceImpl implements MenuService {
                 .profitMarginPercentage(pa.getProfitMarginPercentage())
                 .build()).collect(Collectors.toList());
 
+        List<com.kitchen.backend.entity.LinkFoodItemRecipe> recipes;
+        if (Boolean.TRUE.equals(item.getIsVariant())) {
+            recipes = java.util.Collections.emptyList();
+        } else {
+            recipes = linkFoodItemRecipeRepository.findByFoodItemIdAndVariantIsNull(item.getId());
+            if (recipes.isEmpty()) {
+                recipes = linkFoodItemRecipeRepository.findByFoodItemId(item.getId()).stream()
+                        .filter(lr -> lr.getVariant() == null)
+                        .collect(Collectors.toList());
+            }
+        }
+        List<LinkedRecipeDto> linkedRecipes = recipes.stream().map(lr -> LinkedRecipeDto.builder()
+                .id(lr.getId())
+                .recipeId(lr.getRecipe().getId())
+                .recipeName(lr.getRecipe().getName())
+                .recipeUnits(lr.getRecipeUnits())
+                .unit(lr.getUnit() != null && !lr.getUnit().trim().isEmpty() ? lr.getUnit() : (lr.getRecipe() != null ? lr.getRecipe().getUnit() : "kg"))
+                .cost(lr.getCost())
+                .build()).collect(Collectors.toList());
+
         return FoodItemResponse.builder()
                 .id(item.getId())
                 .name(item.getName())
@@ -851,6 +993,7 @@ public class MenuServiceImpl implements MenuService {
                 .categoryNames(catNames)
                 .linkedIngredients(linkedIngredients)
                 .linkedPackagings(linkedPackagings)
+                .linkedRecipes(linkedRecipes)
                 .variants(variants)
                 .conditions(conditions)
                 .channelPrices(channelPrices)

@@ -24,6 +24,7 @@ public class FoodItemResponse {
     private List<String> categoryNames;
     private List<LinkedIngredientDto> linkedIngredients;
     private List<LinkedPackagingDto> linkedPackagings;
+    private List<LinkedRecipeDto> linkedRecipes;
     private List<VariantDto> variants;
     private List<ConditionDto> conditions;
     private List<ChannelPriceDto> channelPrices;

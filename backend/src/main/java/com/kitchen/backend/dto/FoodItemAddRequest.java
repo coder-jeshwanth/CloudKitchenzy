@@ -39,6 +39,9 @@ public class FoodItemAddRequest {
     @JsonAlias({"linkedPackagings", "linked_packagings", "packagings", "packagingList"})
     private List<LinkedPackagingDto> linkedPackagings;
 
+    @JsonAlias({"linkedRecipes", "linked_recipes", "recipes", "recipeList"})
+    private List<LinkedRecipeDto> linkedRecipes;
+
     @JsonAlias({"variants", "formVariants"})
     private List<VariantDto> variants;
 

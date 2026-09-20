@@ -82,3 +82,155 @@ input[type="number"] {
 .animate-fade-in {
   animation: fadeIn 0.15s ease-out forwards;
 }
+
+/* =========================================================================
+   PROFESSIONAL FLUID WATER RESERVOIR WAVE ANIMATIONS
+   Smooth horizontal sloshing left-and-right with organic vertical wave motion
+   ========================================================================= */
+
+@keyframes waveSloshPrimary {
+  0% {
+    transform: translate3d(0, 0, 0) scaleY(1);
+  }
+  25% {
+    transform: translate3d(-18%, -2px, 0) scaleY(1.08);
+  }
+  50% {
+    transform: translate3d(-35%, 1.5px, 0) scaleY(0.94);
+  }
+  75% {
+    transform: translate3d(-18%, -1px, 0) scaleY(1.06);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scaleY(1);
+  }
+}
+
+@keyframes waveSloshSecondary {
+  0% {
+    transform: translate3d(-35%, 1.5px, 0) scaleY(0.92);
+  }
+  30% {
+    transform: translate3d(-16%, -2.5px, 0) scaleY(1.12);
+  }
+  60% {
+    transform: translate3d(0%, 0.5px, 0) scaleY(0.98);
+  }
+  85% {
+    transform: translate3d(-20%, -1px, 0) scaleY(1.06);
+  }
+  100% {
+    transform: translate3d(-35%, 1.5px, 0) scaleY(0.92);
+  }
+}
+
+@keyframes waveSloshHighlight {
+  0% {
+    transform: translate3d(0, 0, 0) scaleY(1);
+    opacity: 0.5;
+  }
+  50% {
+    transform: translate3d(-25%, -1.5px, 0) scaleY(1.2);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scaleY(1);
+    opacity: 0.5;
+  }
+}
+
+@keyframes waterBubbleFloat1 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.6);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.75;
+    transform: translate3d(-4px, -15px, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(5px, -45px, 0) scale(1.1);
+  }
+  80% {
+    opacity: 0.6;
+    transform: translate3d(-3px, -75px, 0) scale(0.95);
+  }
+  100% {
+    transform: translate3d(3px, -110px, 0) scale(0.5);
+    opacity: 0;
+  }
+}
+
+@keyframes waterBubbleFloat2 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.7);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.8;
+    transform: translate3d(4px, -20px, 0) scale(1);
+  }
+  55% {
+    transform: translate3d(-5px, -55px, 0) scale(1.15);
+  }
+  85% {
+    opacity: 0.5;
+    transform: translate3d(3px, -85px, 0) scale(0.9);
+  }
+  100% {
+    transform: translate3d(-2px, -115px, 0) scale(0.5);
+    opacity: 0;
+  }
+}
+
+@keyframes waterBubbleFloat3 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.5);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.7;
+    transform: translate3d(-3px, -25px, 0) scale(1);
+  }
+  60% {
+    transform: translate3d(4px, -60px, 0) scale(1.05);
+  }
+  90% {
+    opacity: 0.4;
+    transform: translate3d(-2px, -95px, 0) scale(0.85);
+  }
+  100% {
+    transform: translate3d(1px, -120px, 0) scale(0.4);
+    opacity: 0;
+  }
+}
+
+.wave-slosh-1 {
+  animation: waveSloshPrimary 4.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.wave-slosh-2 {
+  animation: waveSloshSecondary 6.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.wave-slosh-highlight {
+  animation: waveSloshHighlight 3.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.water-bubble-1 {
+  animation: waterBubbleFloat1 4.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.water-bubble-2 {
+  animation: waterBubbleFloat2 5.6s ease-in-out infinite 1.2s;
+  will-change: transform, opacity;
+}
+
+.water-bubble-3 {
+  animation: waterBubbleFloat3 4.9s ease-in-out infinite 2.5s;
+  will-change: transform, opacity;
+}

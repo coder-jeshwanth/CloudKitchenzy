@@ -33,7 +33,8 @@ import {
   Check,
   X,
   AlertTriangle,
-  AlertCircle
+  AlertCircle,
+  Tag
 } from 'lucide-react';
 import {
   fetchOrdersAll,
@@ -45,6 +46,7 @@ import {
   fetchAllOutgoingInventory,
   fetchCategoriesAndItems
 } from '../apiConfig';
+import PriceHistoryTab from './PriceHistoryTab';
 
 export interface PayoutRecord {
   id: number;
@@ -188,7 +190,7 @@ const MONTH_SHORT = [
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
 ];
 
-type ReportingTab = 'timeslot' | 'sales_profit' | 'profit_expenses' | 'platform_wise' | 'minute_based' | 'hour_based' | 'week_based' | 'payout' | 'inventory';
+type ReportingTab = 'timeslot' | 'sales_profit' | 'profit_expenses' | 'platform_wise' | 'minute_based' | 'hour_based' | 'week_based' | 'payout' | 'inventory' | 'price_history';
 
 export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
   const [activeTab, setActiveTab] = useState<ReportingTab>('timeslot');
@@ -4464,6 +4466,24 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
               activeTab === 'inventory' ? 'bg-black/20 text-black' : 'bg-yellow-400/20 text-yellow-400'
             }`}>
               Live
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('price_history')}
+            className={`flex items-center gap-2 px-4 md:px-5 py-2.5 rounded-xl text-xs md:text-sm font-bold transition cursor-pointer shrink-0 whitespace-nowrap ${
+              activeTab === 'price_history'
+                ? 'bg-yellow-400 text-black shadow-lg shadow-yellow-400/20'
+                : 'text-zinc-400 hover:text-white hover:bg-zinc-900/80'
+            }`}
+          >
+            <Tag className="w-4 h-4" />
+            <span>Price History</span>
+            <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-extrabold ${
+              activeTab === 'price_history' ? 'bg-black/20 text-black' : 'bg-yellow-400/20 text-yellow-400'
+            }`}>
+              Analytics
             </span>
           </button>
         </div>
@@ -11266,6 +11286,20 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
           </div>
 
         </div>
+      )}
+
+      {/* =========================================================================
+          PRICE HISTORY & DEMAND ANALYSIS
+          ========================================================================= */}
+      {activeTab === 'price_history' && (
+        <PriceHistoryTab
+          orders={orders}
+          foodItems={foodItems}
+          availablePlatforms={availablePlatforms}
+          deliveryAppsList={deliveryAppsList}
+          onRefresh={loadData}
+          isLoading={isLoading}
+        />
       )}
 
     </div>

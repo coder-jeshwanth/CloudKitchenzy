@@ -17,7 +17,8 @@ import {
   Loader2,
   Download,
   Printer,
-  FileSpreadsheet
+  FileSpreadsheet,
+  ChefHat
 } from 'lucide-react';
 import {
   fetchCategoriesAndItems,
@@ -33,8 +34,10 @@ import {
   fetchAllFoodItems,
   deleteFoodItem,
   fetchPackagingAll,
-  fetchAllPackagingPurchases
+  fetchAllPackagingPurchases,
+  fetchRecipes
 } from '../apiConfig';
+import type { RecipeDto, LinkedRecipeDto } from '../apiConfig';
 
 export const normalizeUnit = (u?: string): string => {
   if (!u) return 'Kg';
@@ -236,6 +239,7 @@ export interface ItemVariant {
   packagings?: LinkedPackaging[];
   prices: { [platform: string]: number | '' };
   ingredients: VariantIngredient[];
+  recipes?: LinkedRecipeDto[];
 }
 
 export interface MenuItem {
@@ -249,6 +253,7 @@ export interface MenuItem {
   imageUrl?: string;
   linkedIngredients: LinkedIngredient[];
   linkedPackagings?: LinkedPackaging[];
+  linkedRecipes?: LinkedRecipeDto[];
   offlinePrice: number;
   zomatoPrice: number;
   swiggyPrice: number;
@@ -318,6 +323,8 @@ const MenuComponent: React.FC = () => {
   const [formImageUrl, setFormImageUrl] = useState<string>('');
   const [formIngredients, setFormIngredients] = useState<LinkedIngredient[]>([]);
   const [formPackagings, setFormPackagings] = useState<LinkedPackaging[]>([]);
+  const [availableRecipes, setAvailableRecipes] = useState<RecipeDto[]>([]);
+  const [formLinkedRecipes, setFormLinkedRecipes] = useState<LinkedRecipeDto[]>([]);
   
   // Custom Pricing Condition markups
   const [formConditions, setFormConditions] = useState<MarkupCondition[]>([]);
@@ -460,13 +467,19 @@ const MenuComponent: React.FC = () => {
 
   const loadMenuAndCategories = async () => {
     try {
-      const cats = await fetchMenuCategories();
+      const [cats, items, recs] = await Promise.all([
+        fetchMenuCategories(),
+        fetchAllFoodItems(),
+        fetchRecipes().catch(() => [])
+      ]);
       setCategories(cats);
+      if (Array.isArray(recs)) {
+        setAvailableRecipes(recs);
+      }
       if (cats.length > 0) {
         setSelectedCategoryId(prev => (prev && cats.some((c: any) => c.id === prev) ? prev : cats[0].id));
       }
 
-      const items = await fetchAllFoodItems();
       const mapped: MenuItem[] = items.map((item: any) => {
         return {
           id: item.id,
@@ -488,6 +501,14 @@ const MenuComponent: React.FC = () => {
             unitType: pkg.unitType || 'Piece',
             pricePerPiece: pkg.pricePerPiece || 0,
             cost: pkg.cost || 0
+          })),
+          linkedRecipes: (item.linkedRecipes || []).map((r: any) => ({
+            id: r.id,
+            recipeId: r.recipeId,
+            recipeName: r.recipeName,
+            recipeUnits: r.recipeUnits !== undefined && r.recipeUnits !== null ? r.recipeUnits : 1.0,
+            unit: r.unit || 'kg',
+            cost: r.cost || 0
           })),
           offlinePrice: 0,
           zomatoPrice: 0,
@@ -538,6 +559,14 @@ const MenuComponent: React.FC = () => {
                 inventoryItemId: ing.inventoryItemId,
                 volume: ing.unitSize !== undefined && ing.unitSize !== null ? ing.unitSize : '',
                 unit: normalizeUnit(ing.unitType) || 'Kg'
+              })),
+              recipes: (v.linkedRecipes || v.recipes || []).map((r: any) => ({
+                id: r.id,
+                recipeId: r.recipeId,
+                recipeName: r.recipeName,
+                recipeUnits: r.recipeUnits !== undefined && r.recipeUnits !== null ? r.recipeUnits : 1.0,
+                unit: r.unit || 'kg',
+                cost: r.cost || 0
               }))
             };
           }) : undefined,
@@ -1222,16 +1251,28 @@ const MenuComponent: React.FC = () => {
     return typeof v.packagingCost === 'number' ? v.packagingCost : (parseFloat(v.packagingCost as any) || 0);
   };
 
+  const getTotalLinkedRecipesCost = () => {
+    const sum = formLinkedRecipes.reduce((acc, r) => acc + (r.cost || 0), 0);
+    return Math.round(sum * 100) / 100;
+  };
+
+  const getVariantRecipesCost = (v: ItemVariant) => {
+    const sum = (v.recipes || []).reduce((acc, r) => acc + (r.cost || 0), 0);
+    return Math.round(sum * 100) / 100;
+  };
+
   const getVariantRawCost = (v: ItemVariant) => {
     const vIngCost = getRawCostOfIngredients(v.ingredients || []);
     const vPkgCost = getVariantPackagingCost(v);
-    return Math.round((vIngCost + vPkgCost) * 100) / 100;
+    const recipeCost = getVariantRecipesCost(v);
+    return Math.round((vIngCost + vPkgCost + recipeCost) * 100) / 100;
   };
 
   const getCalculatedBaseCost = () => {
     const rawIngs = getRawCostOfIngredients(formIngredients);
     const rawPkg = !hasVariants ? getPackagingCostTotal(formPackagings) : 0;
-    return Math.round((rawIngs + rawPkg) * 100) / 100;
+    const recipeCost = !hasVariants ? getTotalLinkedRecipesCost() : 0;
+    return Math.round((rawIngs + rawPkg + recipeCost) * 100) / 100;
   };
 
   // Compute calculated target prices
@@ -1294,7 +1335,7 @@ const MenuComponent: React.FC = () => {
         return isDifferent ? updated : prevVariants;
       });
     }
-  }, [hasOverriddenPrice, hasVariants, formIngredients, formVariants.map(v => `${getVariantPackagingCost(v)}-${(v.ingredients || []).map(i => `${i.inventoryItemId}:${i.volume}`).join('|')}`).join(';'), totalMarkupPercent, platforms]);
+  }, [hasOverriddenPrice, hasVariants, formIngredients, formVariants.map(v => `${getVariantPackagingCost(v)}-${(v.ingredients || []).map(i => `${i.inventoryItemId}:${i.volume}`).join('|')}-${(v.recipes || []).map(r => `${r.recipeId}:${r.recipeUnits}:${r.cost}`).join('|')}`).join(';'), totalMarkupPercent, platforms]);
 
   const triggerToast = (msg: string) => {
     setToastMessage(msg);
@@ -2014,6 +2055,171 @@ const MenuComponent: React.FC = () => {
     setFormPackagings(updated);
   };
 
+  // Linked Recipe actions
+  const addLinkedRecipeRow = () => {
+    if (availableRecipes.length === 0) {
+      triggerToast('No recipes found. Please formulate a recipe in Recipe Engine first.');
+      return;
+    }
+    const existingIds = new Set(formLinkedRecipes.map(r => r.recipeId));
+    const defaultRecipe = availableRecipes.find(r => !existingIds.has(r.id)) || availableRecipes[0];
+    const defaultUnit = (defaultRecipe.unit || 'kg').toLowerCase().trim();
+    const unitRate = defaultRecipe.costPerUnit || (defaultRecipe.yieldVolume ? defaultRecipe.totalCost / defaultRecipe.yieldVolume : defaultRecipe.totalCost) || 0;
+    const newRecipe: LinkedRecipeDto = {
+      recipeId: defaultRecipe.id,
+      recipeName: defaultRecipe.name,
+      recipeUnits: 1.0,
+      unit: defaultUnit,
+      cost: Math.round(unitRate * 100) / 100
+    };
+    setFormLinkedRecipes([...formLinkedRecipes, newRecipe]);
+  };
+
+  const removeLinkedRecipeRow = (index: number) => {
+    setFormLinkedRecipes(formLinkedRecipes.filter((_, idx) => idx !== index));
+  };
+
+  const updateLinkedRecipeRow = (index: number, key: 'recipeId' | 'recipeUnits' | 'unit', val: any) => {
+    const updated = formLinkedRecipes.map((r, idx) => {
+      if (idx === index) {
+        const updatedRow = { ...r };
+        if (key === 'recipeId') {
+          const rec = availableRecipes.find(item => item.id === Number(val));
+          updatedRow.recipeId = Number(val);
+          updatedRow.recipeName = rec ? rec.name : '';
+          updatedRow.unit = rec?.unit ? rec.unit.toLowerCase().trim() : 'kg';
+          const units = typeof updatedRow.recipeUnits === 'number' ? updatedRow.recipeUnits : (parseFloat(updatedRow.recipeUnits as any) || 1.0);
+          const rate = rec ? (rec.costPerUnit || (rec.yieldVolume ? rec.totalCost / rec.yieldVolume : rec.totalCost) || 0) : 0;
+          updatedRow.cost = Math.round(units * rate * 100) / 100;
+        } else if (key === 'recipeUnits') {
+          updatedRow.recipeUnits = val;
+          const units = val === '' ? 0 : (parseFloat(val as any) || 0);
+          const rec = availableRecipes.find(item => item.id === updatedRow.recipeId);
+          const currentUnit = (updatedRow.unit || rec?.unit || 'kg').toLowerCase().trim();
+          const baseUnit = (rec?.unit || 'kg').toLowerCase().trim();
+          let effectiveUnits = units;
+          if ((baseUnit === 'kg' || baseUnit === 'kilogram') && (currentUnit === 'gm' || currentUnit === 'g')) {
+            effectiveUnits = units / 1000;
+          } else if ((baseUnit === 'litre' || baseUnit === 'liter') && (currentUnit === 'ml' || currentUnit === 'millilitre')) {
+            effectiveUnits = units / 1000;
+          }
+          const rate = rec ? (rec.costPerUnit || (rec.yieldVolume ? rec.totalCost / rec.yieldVolume : rec.totalCost) || 0) : 0;
+          updatedRow.cost = Math.round(effectiveUnits * rate * 100) / 100;
+        } else if (key === 'unit') {
+          updatedRow.unit = val;
+          const units = typeof updatedRow.recipeUnits === 'number' ? updatedRow.recipeUnits : (parseFloat(updatedRow.recipeUnits as any) || 0);
+          const rec = availableRecipes.find(item => item.id === updatedRow.recipeId);
+          const currentUnit = (val || 'kg').toLowerCase().trim();
+          const baseUnit = (rec?.unit || 'kg').toLowerCase().trim();
+          let effectiveUnits = units;
+          if ((baseUnit === 'kg' || baseUnit === 'kilogram') && (currentUnit === 'gm' || currentUnit === 'g')) {
+            effectiveUnits = units / 1000;
+          } else if ((baseUnit === 'litre' || baseUnit === 'liter') && (currentUnit === 'ml' || currentUnit === 'millilitre')) {
+            effectiveUnits = units / 1000;
+          }
+          const rate = rec ? (rec.costPerUnit || (rec.yieldVolume ? rec.totalCost / rec.yieldVolume : rec.totalCost) || 0) : 0;
+          updatedRow.cost = Math.round(effectiveUnits * rate * 100) / 100;
+        }
+        return updatedRow;
+      }
+      return r;
+    });
+    setFormLinkedRecipes(updated);
+  };
+
+  // Variant Recipe actions
+  const addVariantRecipeRow = (vIdx: number) => {
+    if (availableRecipes.length === 0) {
+      triggerToast('No recipes found. Please formulate a recipe in Recipe Engine first.');
+      return;
+    }
+    const currentVariant = formVariants[vIdx];
+    const existingIds = new Set((currentVariant?.recipes || []).map(r => r.recipeId));
+    const defaultRecipe = availableRecipes.find(r => !existingIds.has(r.id)) || availableRecipes[0];
+    const defaultUnit = (defaultRecipe.unit || 'kg').toLowerCase().trim();
+    const unitRate = defaultRecipe.costPerUnit || (defaultRecipe.yieldVolume ? defaultRecipe.totalCost / defaultRecipe.yieldVolume : defaultRecipe.totalCost) || 0;
+    const newRecipe: LinkedRecipeDto = {
+      recipeId: defaultRecipe.id,
+      recipeName: defaultRecipe.name,
+      recipeUnits: 1.0,
+      unit: defaultUnit,
+      cost: Math.round(unitRate * 100) / 100
+    };
+    const updatedVariants = formVariants.map((v, idx) => {
+      if (idx === vIdx) {
+        return {
+          ...v,
+          recipes: [...(v.recipes || []), newRecipe]
+        };
+      }
+      return v;
+    });
+    setFormVariants(updatedVariants);
+  };
+
+  const removeVariantRecipeRow = (vIdx: number, rIdx: number) => {
+    const updatedVariants = formVariants.map((v, idx) => {
+      if (idx === vIdx) {
+        return {
+          ...v,
+          recipes: (v.recipes || []).filter((_, i) => i !== rIdx)
+        };
+      }
+      return v;
+    });
+    setFormVariants(updatedVariants);
+  };
+
+  const updateVariantRecipeRow = (vIdx: number, rIdx: number, key: 'recipeId' | 'recipeUnits' | 'unit', val: any) => {
+    const updatedVariants = formVariants.map((v, idx) => {
+      if (idx !== vIdx) return v;
+      const updatedRecipes = (v.recipes || []).map((r, i) => {
+        if (i !== rIdx) return r;
+        const updatedRow = { ...r };
+        if (key === 'recipeId') {
+          const rec = availableRecipes.find(item => item.id === Number(val));
+          updatedRow.recipeId = Number(val);
+          updatedRow.recipeName = rec ? rec.name : '';
+          updatedRow.unit = rec?.unit ? rec.unit.toLowerCase().trim() : 'kg';
+          const units = typeof updatedRow.recipeUnits === 'number' ? updatedRow.recipeUnits : (parseFloat(updatedRow.recipeUnits as any) || 1.0);
+          const rate = rec ? (rec.costPerUnit || (rec.yieldVolume ? rec.totalCost / rec.yieldVolume : rec.totalCost) || 0) : 0;
+          updatedRow.cost = Math.round(units * rate * 100) / 100;
+        } else if (key === 'recipeUnits') {
+          updatedRow.recipeUnits = val;
+          const units = val === '' ? 0 : (parseFloat(val as any) || 0);
+          const rec = availableRecipes.find(item => item.id === updatedRow.recipeId);
+          const currentUnit = (updatedRow.unit || rec?.unit || 'kg').toLowerCase().trim();
+          const baseUnit = (rec?.unit || 'kg').toLowerCase().trim();
+          let effectiveUnits = units;
+          if ((baseUnit === 'kg' || baseUnit === 'kilogram') && (currentUnit === 'gm' || currentUnit === 'g')) {
+            effectiveUnits = units / 1000;
+          } else if ((baseUnit === 'litre' || baseUnit === 'liter') && (currentUnit === 'ml' || currentUnit === 'millilitre')) {
+            effectiveUnits = units / 1000;
+          }
+          const rate = rec ? (rec.costPerUnit || (rec.yieldVolume ? rec.totalCost / rec.yieldVolume : rec.totalCost) || 0) : 0;
+          updatedRow.cost = Math.round(effectiveUnits * rate * 100) / 100;
+        } else if (key === 'unit') {
+          updatedRow.unit = val;
+          const units = typeof updatedRow.recipeUnits === 'number' ? updatedRow.recipeUnits : (parseFloat(updatedRow.recipeUnits as any) || 0);
+          const rec = availableRecipes.find(item => item.id === updatedRow.recipeId);
+          const currentUnit = (val || 'kg').toLowerCase().trim();
+          const baseUnit = (rec?.unit || 'kg').toLowerCase().trim();
+          let effectiveUnits = units;
+          if ((baseUnit === 'kg' || baseUnit === 'kilogram') && (currentUnit === 'gm' || currentUnit === 'g')) {
+            effectiveUnits = units / 1000;
+          } else if ((baseUnit === 'litre' || baseUnit === 'liter') && (currentUnit === 'ml' || currentUnit === 'millilitre')) {
+            effectiveUnits = units / 1000;
+          }
+          const rate = rec ? (rec.costPerUnit || (rec.yieldVolume ? rec.totalCost / rec.yieldVolume : rec.totalCost) || 0) : 0;
+          updatedRow.cost = Math.round(effectiveUnits * rate * 100) / 100;
+        }
+        return updatedRow;
+      });
+      return { ...v, recipes: updatedRecipes };
+    });
+    setFormVariants(updatedVariants);
+  };
+
   // Competitor Inputs Actions
   const updateCompetitorInput = (platformName: string, index: number, field: 'restaurantName' | 'price', value: any) => {
     setCompetitorInputs(prev => {
@@ -2049,6 +2255,7 @@ const MenuComponent: React.FC = () => {
     setSelectedImageFile(null);
     setFormIngredients([]);
     setFormPackagings([]);
+    setFormLinkedRecipes([]);
     setCustomPlatformPrices({});
     setFormConditions([]);
     setCompetitorInputs({});
@@ -2067,6 +2274,16 @@ const MenuComponent: React.FC = () => {
     setFormCategoryIds(item.categoryIds && item.categoryIds.length > 0 ? item.categoryIds : [selectedCategoryId]);
     setFormImageUrl(item.imageUrl || '');
     setSelectedImageFile(null);
+
+    // Set linked recipes
+    setFormLinkedRecipes((item.linkedRecipes || []).map(r => ({
+      id: r.id,
+      recipeId: r.recipeId,
+      recipeName: r.recipeName,
+      recipeUnits: r.recipeUnits !== undefined && r.recipeUnits !== null ? r.recipeUnits : 1.0,
+      unit: r.unit || 'kg',
+      cost: r.cost || 0
+    })));
 
     const isVar = Boolean(item.variants && item.variants.length > 0);
     setHasVariants(isVar);
@@ -2158,6 +2375,14 @@ const MenuComponent: React.FC = () => {
             inventoryItemId: vi.inventoryItemId,
             volume: vi.volume,
             unit: normalizeUnit(vi.unit)
+          })),
+          recipes: (v.recipes || (v as any).linkedRecipes || []).map((r: any) => ({
+            id: r.id,
+            recipeId: r.recipeId,
+            recipeName: r.recipeName || '',
+            recipeUnits: r.recipeUnits !== undefined && r.recipeUnits !== null ? r.recipeUnits : 1.0,
+            unit: r.unit || 'kg',
+            cost: r.cost !== undefined && r.cost !== null ? r.cost : 0
           }))
         };
       });
@@ -2305,6 +2530,16 @@ const MenuComponent: React.FC = () => {
           pricePerPiece: pkg.pricePerPiece,
           cost: pkg.cost
         })) : [],
+        linkedRecipes: !hasVariants ? formLinkedRecipes.map(r => {
+          const rec = availableRecipes.find(item => item.id === r.recipeId);
+          return {
+            recipeId: r.recipeId,
+            recipeName: r.recipeName,
+            recipeUnits: typeof r.recipeUnits === 'number' ? r.recipeUnits : (parseFloat(r.recipeUnits as any) || 1.0),
+            unit: r.unit || rec?.unit || 'kg',
+            cost: r.cost || 0
+          };
+        }) : [],
         variants: hasVariants ? formVariants.map(v => {
           const vRawCost = getVariantRawCost(v);
           const vTargetPrice = Math.round(vRawCost * (1 + totalMarkupPercent / 100));
@@ -2346,7 +2581,17 @@ const MenuComponent: React.FC = () => {
               unitSize: typeof ing.volume === 'number' ? ing.volume : (parseFloat(ing.volume as any) || 0),
               unitType: normalizeUnit(ing.unit),
               amount: getIngredientCost(ing)
-            }))
+            })),
+            linkedRecipes: (v.recipes || []).map(r => {
+              const rec = availableRecipes.find(item => item.id === r.recipeId);
+              return {
+                recipeId: r.recipeId,
+                recipeName: r.recipeName,
+                recipeUnits: typeof r.recipeUnits === 'number' ? r.recipeUnits : (parseFloat(r.recipeUnits as any) || 1.0),
+                unit: r.unit || rec?.unit || 'kg',
+                cost: r.cost || 0
+              };
+            })
           };
         }) : [],
         conditions: formConditions.map(c => ({
@@ -2378,6 +2623,7 @@ const MenuComponent: React.FC = () => {
       setSelectedImageFile(null);
       setFormIngredients([]);
       setFormPackagings([]);
+      setFormLinkedRecipes([]);
       setCustomPlatformPrices({});
       setFormConditions([]);
       setCompetitorInputs({});
@@ -2675,18 +2921,6 @@ const MenuComponent: React.FC = () => {
                     >
                       <Plus className="w-4 h-4" />
                       Add New Item
-                    </button>
-
-                    <button
-                      onClick={() => {
-                        setDownloadCategoryScope(selectedCategoryId);
-                        setIsDownloadModalOpen(true);
-                      }}
-                      className="px-3.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-800 hover:border-zinc-700 transition flex items-center gap-2 text-xs font-semibold cursor-pointer shadow-sm ml-auto"
-                      title="Download or Print Menu Prices"
-                    >
-                      <Download className="w-4 h-4 text-yellow-400" />
-                      <span>Download Menu</span>
                     </button>
                   </div>
 
@@ -3024,7 +3258,8 @@ const MenuComponent: React.FC = () => {
                                   name: '',
                                   packagings: initPkgs,
                                   prices: initialPrices,
-                                  ingredients: newIngredients
+                                  ingredients: newIngredients,
+                                  recipes: []
                                 }
                               ]);
                             }
@@ -3065,7 +3300,8 @@ const MenuComponent: React.FC = () => {
                               name: '',
                               packagings: initPkgs,
                               prices: newPrices,
-                              ingredients: newIngredients
+                              ingredients: newIngredients,
+                              recipes: []
                             };
                             setFormVariants([...formVariants, newVar]);
                           }}
@@ -3105,6 +3341,11 @@ const MenuComponent: React.FC = () => {
                               </div>
 
                               <div className="flex items-center gap-3">
+                                {getVariantRecipesCost(v) > 0 && (
+                                  <span className="text-xs text-cyan-400 font-extrabold bg-cyan-400/10 border border-cyan-400/20 px-3 py-1.5 rounded-xl font-mono">
+                                    Recipe: ₹{getVariantRecipesCost(v).toFixed(2)}
+                                  </span>
+                                )}
                                 <span className="text-xs text-yellow-400 font-extrabold bg-yellow-400/10 border border-yellow-400/20 px-3 py-1.5 rounded-xl font-mono">
                                   Pkg Total: ₹{totalPkgCost.toFixed(2)}
                                 </span>
@@ -3192,6 +3433,141 @@ const MenuComponent: React.FC = () => {
                                           onClick={() => removeVariantPackaging(vIdx, pIdx)}
                                           className="p-1.5 text-zinc-500 hover:text-red-400 hover:bg-zinc-800 rounded-lg transition cursor-pointer"
                                           title="Remove packaging item"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Linked Recipes for this Variant */}
+                            <div className="p-3 bg-zinc-950/70 border border-zinc-900 rounded-xl space-y-2">
+                              <div className="flex items-center justify-between">
+                                <div className="flex items-center gap-2">
+                                  <ChefHat className="w-3.5 h-3.5 text-yellow-400" />
+                                  <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">
+                                    Linked Recipes for {v.name || `Variant ${vIdx + 1}`}
+                                  </span>
+                                  <span className="text-[9px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded-full bg-zinc-900 text-zinc-500 border border-zinc-800">
+                                    Optional
+                                  </span>
+                                  {getVariantRecipesCost(v) > 0 && (
+                                    <span className="text-[11px] bg-yellow-400/10 text-yellow-400 border border-yellow-400/20 px-2 py-0.5 rounded font-bold font-mono">
+                                      Recipe Total: ₹{getVariantRecipesCost(v).toFixed(2)}
+                                    </span>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => addVariantRecipeRow(vIdx)}
+                                  className="text-xs font-bold text-yellow-400 hover:text-yellow-300 transition flex items-center gap-1 cursor-pointer focus:outline-none"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                  <span>Add Recipe</span>
+                                </button>
+                              </div>
+
+                              {(!v.recipes || v.recipes.length === 0) ? (
+                                <div className="flex items-center justify-between py-2 text-xs text-zinc-500">
+                                  <span>No recipe linked to this variant. (Optional)</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => addVariantRecipeRow(vIdx)}
+                                    className="text-xs text-yellow-400 hover:underline font-semibold cursor-pointer"
+                                  >
+                                    + Link Recipe
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="space-y-2 pt-1">
+                                  {v.recipes.map((r, rIdx) => {
+                                    return (
+                                      <div key={rIdx} className="flex flex-wrap sm:flex-nowrap items-center gap-2 bg-zinc-900/60 border border-zinc-800/80 p-2 rounded-xl text-xs">
+                                        {/* Recipe dropdown */}
+                                        <select
+                                          value={r.recipeId}
+                                          onChange={(e) => updateVariantRecipeRow(vIdx, rIdx, 'recipeId', parseInt(e.target.value))}
+                                          className="flex-1 min-w-[160px] bg-zinc-950 border border-zinc-800 text-white rounded-lg px-2.5 py-1.5 text-xs focus:outline-none cursor-pointer"
+                                        >
+                                          {availableRecipes.map(rec => {
+                                            const rate = rec.costPerUnit || (rec.yieldVolume ? rec.totalCost / rec.yieldVolume : rec.totalCost) || 0;
+                                            const unitLabel = rec.unit || 'kg';
+                                            return (
+                                              <option key={rec.id} value={rec.id}>
+                                                {rec.name} (Rate: ₹{rate.toFixed(2)} / {unitLabel})
+                                              </option>
+                                            );
+                                          })}
+                                        </select>
+
+                                        {/* Quantity & Unit input */}
+                                        <div className="flex items-center gap-1.5 bg-zinc-950 px-2 py-1 rounded-lg border border-zinc-800">
+                                          <input
+                                            type="number"
+                                            step="any"
+                                            min="0.001"
+                                            placeholder="1"
+                                            value={r.recipeUnits !== undefined ? r.recipeUnits : 1.0}
+                                            onChange={(e) => updateVariantRecipeRow(vIdx, rIdx, 'recipeUnits', e.target.value)}
+                                            className="w-14 bg-transparent text-xs text-cyan-400 font-black focus:outline-none text-center font-mono"
+                                          />
+                                          {(() => {
+                                            const rec = availableRecipes.find((item) => item.id === r.recipeId);
+                                            const baseUnit = (rec?.unit || 'kg').toLowerCase().trim();
+                                            const currentUnit = (r.unit || rec?.unit || 'kg').toLowerCase().trim();
+
+                                            if (baseUnit === 'kg' || baseUnit === 'kilogram' || baseUnit === 'gm' || baseUnit === 'grams') {
+                                              return (
+                                                <select
+                                                  value={currentUnit === 'gm' || currentUnit === 'g' ? 'gm' : 'kg'}
+                                                  onChange={(e) => updateVariantRecipeRow(vIdx, rIdx, 'unit', e.target.value)}
+                                                  className="bg-zinc-900 border border-zinc-800 text-yellow-400 font-bold rounded px-1.5 py-0.5 text-[11px] focus:outline-none cursor-pointer uppercase"
+                                                >
+                                                  <option value="kg">KG</option>
+                                                  <option value="gm">gm</option>
+                                                </select>
+                                              );
+                                            } else if (baseUnit === 'litre' || baseUnit === 'liter' || baseUnit === 'l' || baseUnit === 'ml') {
+                                              return (
+                                                <select
+                                                  value={currentUnit === 'ml' ? 'ml' : 'litre'}
+                                                  onChange={(e) => updateVariantRecipeRow(vIdx, rIdx, 'unit', e.target.value)}
+                                                  className="bg-zinc-900 border border-zinc-800 text-yellow-400 font-bold rounded px-1.5 py-0.5 text-[11px] focus:outline-none cursor-pointer uppercase"
+                                                >
+                                                  <option value="litre">Litre</option>
+                                                  <option value="ml">ml</option>
+                                                </select>
+                                              );
+                                            } else if (baseUnit === 'piece' || baseUnit === 'pc' || baseUnit === 'pcs') {
+                                              return (
+                                                <span className="text-[11px] text-yellow-400 font-bold uppercase px-1">
+                                                  Piece
+                                                </span>
+                                              );
+                                            } else {
+                                              return (
+                                                <span className="text-[11px] text-yellow-400 font-bold uppercase px-1">
+                                                  {rec?.unit || r.unit || 'unit'}
+                                                </span>
+                                              );
+                                            }
+                                          })()}
+                                        </div>
+
+                                        {/* Subtotal cost badge */}
+                                        <span className="font-mono font-bold text-yellow-400 bg-yellow-400/10 px-2.5 py-1 rounded-lg border border-yellow-400/20 whitespace-nowrap min-w-[60px] text-right">
+                                          ₹{r.cost || 0}
+                                        </span>
+
+                                        {/* Delete recipe item */}
+                                        <button
+                                          type="button"
+                                          onClick={() => removeVariantRecipeRow(vIdx, rIdx)}
+                                          className="p-1.5 text-zinc-500 hover:text-red-400 hover:bg-zinc-800 rounded-lg transition cursor-pointer"
+                                          title="Remove recipe from variant"
                                         >
                                           <Trash2 className="w-3.5 h-3.5" />
                                         </button>
@@ -3479,6 +3855,137 @@ const MenuComponent: React.FC = () => {
                   </div>
                 </div>
 
+                {/* 6.2 Link Recipes Section (Optional - Directly after Ingredients, only when item has NO variants) */}
+                {!hasVariants && (
+                  <div>
+                    <div className="flex items-center justify-between pb-2 border-b border-zinc-900 mb-3">
+                      <div className="flex items-center gap-2">
+                        <ChefHat className="w-4 h-4 text-yellow-400" />
+                        <label className="block text-xs font-bold text-zinc-300 uppercase tracking-wider">
+                          Linked Recipes
+                        </label>
+                        <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-400 border border-zinc-800">
+                          Optional
+                        </span>
+                        {formLinkedRecipes.length > 0 && (
+                          <span className="text-xs bg-yellow-400/10 text-yellow-400 border border-yellow-400/20 px-2 py-0.5 rounded font-bold">
+                            Total Recipe Cost: ₹{getTotalLinkedRecipesCost()}
+                          </span>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={addLinkedRecipeRow}
+                        className="text-xs font-bold text-yellow-400 hover:text-yellow-300 transition flex items-center gap-1 focus:outline-none cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Add Recipe
+                      </button>
+                    </div>
+
+                    <div className="space-y-2">
+                      {formLinkedRecipes.length === 0 ? (
+                        <div className="text-center py-4 bg-zinc-900/10 border border-dashed border-zinc-900 rounded-xl text-xs text-zinc-500">
+                          No recipes linked. (Optional — You can link recipes to automatically record sold transactions & deduct recipe units when this item is ordered).
+                        </div>
+                      ) : (
+                        formLinkedRecipes.map((r, idx) => {
+                          return (
+                            <div
+                              key={idx}
+                              className="flex flex-wrap md:flex-nowrap items-center gap-2.5 p-2.5 bg-zinc-900/30 border border-zinc-900 rounded-xl"
+                            >
+                              <select
+                                value={r.recipeId}
+                                onChange={(e) => updateLinkedRecipeRow(idx, 'recipeId', parseInt(e.target.value))}
+                                className="flex-1 min-w-[200px] bg-zinc-900 border border-zinc-800 text-white rounded-lg px-2.5 py-2 text-xs focus:outline-none cursor-pointer font-medium"
+                              >
+                                {availableRecipes.map((rec) => {
+                                  const rate = rec.costPerUnit || (rec.yieldVolume ? rec.totalCost / rec.yieldVolume : rec.totalCost) || 0;
+                                  const unitLabel = rec.unit || 'kg';
+                                  return (
+                                    <option key={rec.id} value={rec.id}>
+                                      {rec.name} (Rate: ₹{rate.toFixed(2)} / {unitLabel})
+                                    </option>
+                                  );
+                                })}
+                              </select>
+
+                              <div className="flex items-center gap-2">
+                                <div className="flex items-center gap-1.5 bg-zinc-900 px-2 py-1 rounded-lg border border-zinc-800">
+                                  <input
+                                    type="number"
+                                    step="any"
+                                    min="0.001"
+                                    placeholder="1"
+                                    value={r.recipeUnits !== undefined ? r.recipeUnits : 1.0}
+                                    onChange={(e) => updateLinkedRecipeRow(idx, 'recipeUnits', e.target.value)}
+                                    className="w-14 bg-transparent text-xs text-cyan-400 font-black focus:outline-none text-center font-mono"
+                                  />
+                                  {(() => {
+                                    const rec = availableRecipes.find((item) => item.id === r.recipeId);
+                                    const baseUnit = (rec?.unit || 'kg').toLowerCase().trim();
+                                    const currentUnit = (r.unit || rec?.unit || 'kg').toLowerCase().trim();
+
+                                    if (baseUnit === 'kg' || baseUnit === 'kilogram' || baseUnit === 'gm' || baseUnit === 'grams') {
+                                      return (
+                                        <select
+                                          value={currentUnit === 'gm' || currentUnit === 'g' ? 'gm' : 'kg'}
+                                          onChange={(e) => updateLinkedRecipeRow(idx, 'unit', e.target.value)}
+                                          className="bg-zinc-950 border border-zinc-800 text-yellow-400 font-bold rounded px-1.5 py-0.5 text-[11px] focus:outline-none cursor-pointer uppercase"
+                                        >
+                                          <option value="kg">KG</option>
+                                          <option value="gm">gm</option>
+                                        </select>
+                                      );
+                                    } else if (baseUnit === 'litre' || baseUnit === 'liter' || baseUnit === 'l' || baseUnit === 'ml') {
+                                      return (
+                                        <select
+                                          value={currentUnit === 'ml' ? 'ml' : 'litre'}
+                                          onChange={(e) => updateLinkedRecipeRow(idx, 'unit', e.target.value)}
+                                          className="bg-zinc-950 border border-zinc-800 text-yellow-400 font-bold rounded px-1.5 py-0.5 text-[11px] focus:outline-none cursor-pointer uppercase"
+                                        >
+                                          <option value="litre">Litre</option>
+                                          <option value="ml">ml</option>
+                                        </select>
+                                      );
+                                    } else if (baseUnit === 'piece' || baseUnit === 'pc' || baseUnit === 'pcs') {
+                                      return (
+                                        <span className="text-[11px] text-yellow-400 font-bold uppercase px-1">
+                                          Piece
+                                        </span>
+                                      );
+                                    } else {
+                                      return (
+                                        <span className="text-[11px] text-yellow-400 font-bold uppercase px-1">
+                                          {rec?.unit || r.unit || 'unit'}
+                                        </span>
+                                      );
+                                    }
+                                  })()}
+                                </div>
+
+                                <span className="text-xs font-bold text-yellow-400 whitespace-nowrap min-w-[60px] text-right font-mono">
+                                  ₹{r.cost || 0}
+                                </span>
+
+                                <button
+                                  type="button"
+                                  onClick={() => removeLinkedRecipeRow(idx)}
+                                  className="p-1.5 hover:bg-zinc-800 text-zinc-500 hover:text-red-400 rounded-lg transition focus:outline-none cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {/* 6.5 Link Packaging Materials section (Only if item does NOT have variants) */}
                 {!hasVariants && (
                   <div>
@@ -3690,7 +4197,8 @@ const MenuComponent: React.FC = () => {
                         {formVariants.map((v, vIdx) => {
                           const vIngCost = getRawCostOfIngredients(v.ingredients || []);
                           const vPkgCost = getVariantPackagingCost(v);
-                          const vTotalCost = Math.round((vIngCost + vPkgCost) * 100) / 100;
+                          const vRecCost = getVariantRecipesCost(v);
+                          const vTotalCost = Math.round((vIngCost + vPkgCost + vRecCost) * 100) / 100;
                           const vCondAmount = Math.round(vTotalCost * (totalMarkupPercent / 100) * 100) / 100;
                           const vTargetPrice = Math.round(vTotalCost * (1 + totalMarkupPercent / 100));
 
@@ -3718,6 +4226,12 @@ const MenuComponent: React.FC = () => {
                                     <span>Ing: <span className="text-zinc-200 font-bold">₹{vIngCost}</span></span>
                                     <span>+</span>
                                     <span>Pkg: <span className="text-zinc-200 font-bold">₹{vPkgCost}</span></span>
+                                    {vRecCost > 0 && (
+                                      <>
+                                        <span>+</span>
+                                        <span>Rec: <span className="text-cyan-400 font-bold">₹{vRecCost}</span></span>
+                                      </>
+                                    )}
                                     <span>+</span>
                                     <span>Cond: <span className="text-yellow-400 font-bold">₹{vCondAmount}</span> <span className="text-zinc-400 text-[11px]">({totalMarkupPercent}%)</span></span>
                                     <span>=</span>

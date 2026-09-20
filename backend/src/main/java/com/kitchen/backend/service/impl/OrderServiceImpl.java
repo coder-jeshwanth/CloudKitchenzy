@@ -58,6 +58,15 @@ public class OrderServiceImpl implements OrderService {
     @Autowired
     private OutGoingInventoryRepository outGoingInventoryRepository;
 
+    @Autowired
+    private com.kitchen.backend.repository.LinkFoodItemRecipeRepository linkFoodItemRecipeRepository;
+
+    @Autowired
+    private com.kitchen.backend.repository.RecipeTransactionRepository recipeTransactionRepository;
+
+    @Autowired
+    private com.kitchen.backend.repository.RecipeRepository recipeRepository;
+
     @Override
     @Transactional
     public OrderResponse createOrder(OrderCreateRequest request) {
@@ -158,9 +167,9 @@ public class OrderServiceImpl implements OrderService {
         Long variantId = itemDto.getVariantId();
 
         boolean isVariant = (variantId != null) || (variantName != null && !variantName.trim().isEmpty());
+        FoodItemVariant variant = null;
 
         if (isVariant) {
-            FoodItemVariant variant = null;
             if (variantId != null) {
                 variant = foodItemVariantRepository.findById(variantId).orElse(null);
             }
@@ -262,6 +271,61 @@ public class OrderServiceImpl implements OrderService {
                     pkg.setTotalUsed(totalUsed + usedCount);
                     pkg.setUpdatedAt(LocalDateTime.now());
                     packagingItemRepository.save(pkg);
+                }
+            }
+        }
+
+        // 3. Linked Recipes -> Auto Deduct & Record Recipe Sold Transaction
+        if (foodItemId != null) {
+            List<com.kitchen.backend.entity.LinkFoodItemRecipe> linkedRecipes;
+            if (isVariant && variant != null) {
+                linkedRecipes = linkFoodItemRecipeRepository.findByVariantId(variant.getId());
+            } else if (!isVariant) {
+                linkedRecipes = linkFoodItemRecipeRepository.findByFoodItemIdAndVariantIsNull(foodItemId);
+                if (linkedRecipes.isEmpty()) {
+                    linkedRecipes = linkFoodItemRecipeRepository.findByFoodItemId(foodItemId).stream()
+                            .filter(r -> r.getVariant() == null)
+                            .collect(java.util.stream.Collectors.toList());
+                }
+            } else {
+                linkedRecipes = java.util.Collections.emptyList();
+            }
+            for (com.kitchen.backend.entity.LinkFoodItemRecipe linkRec : linkedRecipes) {
+                if (linkRec.getRecipe() != null) {
+                    com.kitchen.backend.entity.Recipe recipe = linkRec.getRecipe();
+                    double rawUnits = (linkRec.getRecipeUnits() != null && linkRec.getRecipeUnits() > 0 ? linkRec.getRecipeUnits() : 1.0) * quantity;
+                    String linkUnit = linkRec.getUnit() != null ? linkRec.getUnit().toLowerCase().trim() : "";
+                    String recUnit = recipe.getUnit() != null ? recipe.getUnit().toLowerCase().trim() : "";
+                    double deductUnits = rawUnits;
+                    if ((recUnit.equals("kg") || recUnit.equals("kilogram")) && (linkUnit.equals("gm") || linkUnit.equals("g"))) {
+                        deductUnits = rawUnits / 1000.0;
+                    } else if ((recUnit.equals("litre") || recUnit.equals("liter")) && (linkUnit.equals("ml") || linkUnit.equals("millilitre"))) {
+                        deductUnits = rawUnits / 1000.0;
+                    }
+                    double unitCost = recipe.getCostPerUnit() != null && recipe.getCostPerUnit() > 0
+                            ? recipe.getCostPerUnit()
+                            : (recipe.getTotalCost() != null ? recipe.getTotalCost() : 0.0);
+                    double deductAmount = deductUnits * unitCost;
+
+                    // Decrement current stock of recipe
+                    double currentStock = recipe.getCurrentStock() != null ? recipe.getCurrentStock() : 0.0;
+                    recipe.setCurrentStock(Math.max(0.0, Math.round((currentStock - deductUnits) * 100.0) / 100.0));
+                    recipeRepository.save(recipe);
+
+                    com.kitchen.backend.entity.RecipeTransaction rTx = com.kitchen.backend.entity.RecipeTransaction.builder()
+                            .kitchenId(order.getKitchenId())
+                            .recipeId(recipe.getId())
+                            .recipeName(recipe.getName())
+                            .transactionType("SOLD")
+                            .units(Math.round(deductUnits * 1000.0) / 1000.0)
+                            .unit(recipe.getUnit() != null ? recipe.getUnit() : "kg")
+                            .amount(Math.round(deductAmount * 100.0) / 100.0)
+                            .orderId(order.getId())
+                            .orderNumber(order.getOrderNumber())
+                            .notes("Auto-deducted from Order #" + order.getOrderNumber() + " (" + itemDto.getFoodItemName() + " x" + quantity + ")")
+                            .timestamp(LocalDateTime.now())
+                            .build();
+                    recipeTransactionRepository.save(rTx);
                 }
             }
         }

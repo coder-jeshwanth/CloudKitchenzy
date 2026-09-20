@@ -1,4 +1,6 @@
-const BASE_URL = 'http://localhost:8081';
+const BASE_URL = import.meta.env.VITE_API_BASE_URL !== undefined
+  ? import.meta.env.VITE_API_BASE_URL
+  : 'http://localhost:8081';
 
 // Helper to construct request headers with the stored auth token
 const getAuthHeaders = () => {
@@ -919,6 +921,255 @@ export const saveKitchenName = async (name: string): Promise<KitchenInfo> => {
   }
   return data;
 };
+
+/* =========================================================================
+   RECIPE ENGINE APIS
+   ========================================================================= */
+
+export interface RecipeIngredientDto {
+  id?: number;
+  inventoryItemId?: number;
+  ingredientName: string;
+  startingStock: number;
+  remainingStock: number;
+  consumedUnits: number;
+  unit: string;
+  costPerUnit: number;
+  subtotalCost: number;
+}
+
+export interface RecipeVariantDto {
+  id?: number;
+  variantName: string;
+  recipeUnits: number;
+  variantCost: number;
+  sellingPrice?: number;
+}
+
+export interface RecipeDto {
+  id: number;
+  kitchenId: number;
+  name: string;
+  description?: string;
+  imageUrl?: string;
+  totalCost: number;
+  yieldVolume?: number;
+  unit?: string;
+  currentStock?: number;
+  costPerUnit?: number;
+  isActive: boolean;
+  ingredients: RecipeIngredientDto[];
+  variants?: RecipeVariantDto[];
+  createdAt?: string;
+  updatedAt?: string;
+  preparationDate?: string;
+}
+
+export interface RecipeStatsDto {
+  totalRecipes: number;
+  activeRecipes: number;
+  inactiveRecipes: number;
+}
+
+/**
+ * Fetches all recipes for the current kitchen, with optional status filter (ALL, ACTIVE, INACTIVE).
+ */
+export const fetchRecipes = async (status?: string): Promise<RecipeDto[]> => {
+  const query = status && status !== 'ALL' ? `?status=${encodeURIComponent(status)}` : '';
+  const response = await fetch(`${BASE_URL}/api/admin/recipes/all${query}`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch recipes');
+  }
+  return data;
+};
+
+/**
+ * Fetches recipe statistics (total, active, inactive count).
+ */
+export const fetchRecipeStats = async (): Promise<RecipeStatsDto> => {
+  const response = await fetch(`${BASE_URL}/api/admin/recipes/stats`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch recipe statistics');
+  }
+  return data;
+};
+
+/**
+ * Fetches a single recipe by its ID.
+ */
+export const fetchRecipeById = async (id: number): Promise<RecipeDto> => {
+  const response = await fetch(`${BASE_URL}/api/admin/recipes/${id}`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch recipe details');
+  }
+  return data;
+};
+
+/**
+ * Creates a new recipe with optional multipart image upload.
+ */
+export const addRecipe = async (recipeData: Partial<RecipeDto>, imageFile?: File | null): Promise<RecipeDto> => {
+  let response: Response;
+  const token = localStorage.getItem('accessToken');
+  const authHeader: Record<string, string> = token ? { 'Authorization': `Bearer ${token}` } : {};
+
+  if (imageFile) {
+    const formData = new FormData();
+    formData.append('data', JSON.stringify(recipeData));
+    formData.append('image', imageFile);
+    response = await fetch(`${BASE_URL}/api/admin/recipes/add`, {
+      method: 'POST',
+      headers: authHeader,
+      body: formData
+    });
+  } else {
+    response = await fetch(`${BASE_URL}/api/admin/recipes/add`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(recipeData)
+    });
+  }
+
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to save recipe');
+  }
+  return data;
+};
+
+/**
+ * Updates an existing recipe with optional multipart image upload.
+ */
+export const updateRecipe = async (id: number, recipeData: Partial<RecipeDto>, imageFile?: File | null): Promise<RecipeDto> => {
+  let response: Response;
+  const token = localStorage.getItem('accessToken');
+  const authHeader: Record<string, string> = token ? { 'Authorization': `Bearer ${token}` } : {};
+
+  if (imageFile) {
+    const formData = new FormData();
+    formData.append('data', JSON.stringify(recipeData));
+    formData.append('image', imageFile);
+    response = await fetch(`${BASE_URL}/api/admin/recipes/${id}`, {
+      method: 'PUT',
+      headers: authHeader,
+      body: formData
+    });
+  } else {
+    response = await fetch(`${BASE_URL}/api/admin/recipes/${id}`, {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(recipeData)
+    });
+  }
+
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to update recipe');
+  }
+  return data;
+};
+
+/**
+ * Toggles a recipe's active/inactive status.
+ */
+export const toggleRecipeStatus = async (id: number): Promise<{ statusCode: number; message: string }> => {
+  const response = await fetch(`${BASE_URL}/api/admin/recipes/${id}/status`, {
+    method: 'PATCH',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to toggle recipe status');
+  }
+  return data;
+};
+
+/**
+ * Deletes a recipe by its ID.
+ */
+export const deleteRecipe = async (id: number): Promise<{ statusCode: number; message: string }> => {
+  const response = await fetch(`${BASE_URL}/api/admin/recipes/${id}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to delete recipe');
+  }
+  return data;
+};
+
+export interface RecipeTransactionDto {
+  id?: number;
+  kitchenId?: number;
+  recipeId: number;
+  recipeName?: string;
+  transactionType: 'INCOMING' | 'SOLD' | 'WASTAGE' | string;
+  units: number;
+  amount: number;
+  orderId?: number;
+  orderNumber?: string;
+  notes?: string;
+  timestamp?: string;
+  date?: string;
+  unit?: string;
+}
+
+export interface LinkedRecipeDto {
+  id?: number;
+  recipeId: number;
+  recipeName?: string;
+  recipeUnits: number;
+  unit?: string;
+  cost?: number;
+}
+
+/**
+ * Records a recipe transaction (INCOMING, SOLD, or WASTAGE).
+ */
+export const recordRecipeTransaction = async (
+  recipeId: number,
+  data: { transactionType: 'INCOMING' | 'SOLD' | 'WASTAGE'; units: number; amount?: number; notes?: string; date?: string; unit?: string }
+): Promise<RecipeTransactionDto> => {
+  const response = await fetch(`${BASE_URL}/api/admin/recipes/${recipeId}/transaction`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(data)
+  });
+  const resData = await response.json();
+  if (!response.ok) {
+    throw new Error(resData.message || 'Failed to record recipe transaction');
+  }
+  return resData;
+};
+
+/**
+ * Fetches transaction history for a recipe.
+ */
+export const fetchRecipeTransactions = async (recipeId: number): Promise<RecipeTransactionDto[]> => {
+  const response = await fetch(`${BASE_URL}/api/admin/recipes/${recipeId}/transactions`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch recipe transactions');
+  }
+  return data;
+};
+
 
 
 

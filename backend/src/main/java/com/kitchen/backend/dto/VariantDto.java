@@ -33,6 +33,9 @@ public class VariantDto {
 
     private List<LinkedIngredientDto> ingredients;
 
+    @JsonAlias({"linkedRecipes", "recipes", "linked_recipes"})
+    private List<LinkedRecipeDto> linkedRecipes;
+
     @JsonAlias({"channelPrices", "channel_prices", "prices", "platformPrices"})
     private List<ChannelPriceDto> channelPrices;
 }
