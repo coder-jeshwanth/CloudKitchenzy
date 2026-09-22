@@ -53,9 +53,15 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
-        // Map /uploads/** to serve files from local directory named 'uploads' in the project root
+        // Map /uploads/** to serve files from local directory named 'uploads' and frontend public/dist folders
         registry.addResourceHandler("/uploads/**")
-                .addResourceLocations("file:uploads/");
+                .addResourceLocations(
+                        "file:uploads/",
+                        "file:../frontend/public/uploads/",
+                        "file:frontend/public/uploads/",
+                        "file:../frontend/dist/uploads/",
+                        "file:frontend/dist/uploads/"
+                );
     }
 
     @Override

@@ -13,10 +13,6 @@ export default defineConfig({
         target: 'http://localhost:8081',
         changeOrigin: true,
       },
-      '/uploads': {
-        target: 'http://localhost:8081',
-        changeOrigin: true,
-      },
     },
   },
   preview: {
@@ -24,10 +20,6 @@ export default defineConfig({
     host: true,
     proxy: {
       '/api': {
-        target: 'http://localhost:8081',
-        changeOrigin: true,
-      },
-      '/uploads': {
         target: 'http://localhost:8081',
         changeOrigin: true,
       },
