@@ -8,9 +8,29 @@ export default defineConfig({
   server: {
     allowedHosts: ['hungry.jeshwanth.site', '.jeshwanth.site'],
     host: true,
+    proxy: {
+      '/api': {
+        target: 'http://localhost:8081',
+        changeOrigin: true,
+      },
+      '/uploads': {
+        target: 'http://localhost:8081',
+        changeOrigin: true,
+      },
+    },
   },
   preview: {
     allowedHosts: ['hungry.jeshwanth.site', '.jeshwanth.site'],
     host: true,
+    proxy: {
+      '/api': {
+        target: 'http://localhost:8081',
+        changeOrigin: true,
+      },
+      '/uploads': {
+        target: 'http://localhost:8081',
+        changeOrigin: true,
+      },
+    },
   },
 })

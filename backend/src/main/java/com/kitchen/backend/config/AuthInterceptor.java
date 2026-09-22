@@ -28,7 +28,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         String authHeader = request.getHeader("Authorization");
         
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            writeErrorResponse(response, HttpServletResponse.SC_UNAUTHORIZED, "Access Token is missing or invalid");
+            writeErrorResponse(request, response, HttpServletResponse.SC_UNAUTHORIZED, "Access Token is missing or invalid");
             return false;
         }
 
@@ -36,24 +36,24 @@ public class AuthInterceptor implements HandlerInterceptor {
         Optional<Tokens> tokenOptional = tokensRepository.findByAccessToken(tokenString);
 
         if (tokenOptional.isEmpty()) {
-            writeErrorResponse(response, HttpServletResponse.SC_UNAUTHORIZED, "Invalid Access Token");
+            writeErrorResponse(request, response, HttpServletResponse.SC_UNAUTHORIZED, "Invalid Access Token");
             return false;
         }
 
         Tokens token = tokenOptional.get();
 
         if (token.getLoggedOut() != null && token.getLoggedOut()) {
-            writeErrorResponse(response, HttpServletResponse.SC_UNAUTHORIZED, "Token has been logged out");
+            writeErrorResponse(request, response, HttpServletResponse.SC_UNAUTHORIZED, "Token has been logged out");
             return false;
         }
 
         if (token.getExpiresAt().isBefore(LocalDateTime.now())) {
-            writeErrorResponse(response, HttpServletResponse.SC_UNAUTHORIZED, "Access Token has expired");
+            writeErrorResponse(request, response, HttpServletResponse.SC_UNAUTHORIZED, "Access Token has expired");
             return false;
         }
 
         if (token.getUser().getIsBlocked() != null && token.getUser().getIsBlocked()) {
-            writeErrorResponse(response, HttpServletResponse.SC_FORBIDDEN, "User account is blocked");
+            writeErrorResponse(request, response, HttpServletResponse.SC_FORBIDDEN, "User account is blocked");
             return false;
         }
 
@@ -62,9 +62,14 @@ public class AuthInterceptor implements HandlerInterceptor {
         return true;
     }
 
-    private void writeErrorResponse(HttpServletResponse response, int status, String message) throws IOException {
+    private void writeErrorResponse(HttpServletRequest request, HttpServletResponse response, int status, String message) throws IOException {
         response.setStatus(status);
-        response.setHeader("Access-Control-Allow-Origin", "http://localhost:5173");
+        String origin = request.getHeader("Origin");
+        if (origin != null && !origin.trim().isEmpty()) {
+            response.setHeader("Access-Control-Allow-Origin", origin);
+        } else {
+            response.setHeader("Access-Control-Allow-Origin", "*");
+        }
         response.setHeader("Access-Control-Allow-Credentials", "true");
         response.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, PATCH, HEAD");
         response.setHeader("Access-Control-Allow-Headers", "*");
