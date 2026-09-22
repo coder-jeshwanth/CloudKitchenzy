@@ -633,8 +633,20 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
     try {
       setIsSubmittingOrder(true);
       const isOffline = selectedOrderMode.toLowerCase() === 'offline';
+
+      // Capture exact browser local date and time at the moment proceed is clicked
+      const now = new Date();
+      const yyyy = now.getFullYear();
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      const dd = String(now.getDate()).padStart(2, '0');
+      const hh = String(now.getHours()).padStart(2, '0');
+      const min = String(now.getMinutes()).padStart(2, '0');
+      const sec = String(now.getSeconds()).padStart(2, '0');
+      const browserDateTime = `${yyyy}-${mm}-${dd}T${hh}:${min}:${sec}`;
+
       const payload = {
         orderMode: selectedOrderMode,
+        createdAt: browserDateTime,
         customerName: customerName.trim() || undefined,
         customerPhone: customerPhone.trim() || undefined,
         customerAddress: isOffline && customerAddress.trim() ? customerAddress.trim() : undefined,

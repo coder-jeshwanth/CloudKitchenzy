@@ -7,6 +7,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Data
@@ -16,6 +17,8 @@ import java.util.List;
 public class OrderCreateRequest {
     @NotNull(message = "Order mode is required")
     private String orderMode; // "Offline", "Zomato", "Swiggy", "Ownly", etc.
+
+    private LocalDateTime createdAt;
 
     private String customerName;
     private String customerPhone;

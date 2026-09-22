@@ -74,8 +74,10 @@ public class OrderServiceImpl implements OrderService {
         if (kitchenId == null) {
             kitchenId = 1L;
         }
+        LocalDateTime orderDateTime = request.getCreatedAt() != null ? request.getCreatedAt() : LocalDateTime.now();
+
         // Generate unique order number: ddMMyyyy + zero-padded sequence (e.g., 1309202601)
-        LocalDate today = LocalDate.now();
+        LocalDate today = orderDateTime.toLocalDate();
         String datePart = today.format(DateTimeFormatter.ofPattern("ddMMyyyy"));
 
         List<String> existingNumbers = orderRepository.findOrderNumbersByPrefix(datePart + "%");
@@ -115,8 +117,8 @@ public class OrderServiceImpl implements OrderService {
                 .customerAddress(request.getCustomerAddress())
                 .deliveryCharge(request.getDeliveryCharge() != null ? request.getDeliveryCharge() : 0.0)
                 .restaurantDeliveryCharge(request.getRestaurantDeliveryCharge() != null ? request.getRestaurantDeliveryCharge() : 0.0)
-                .createdAt(LocalDateTime.now())
-                .updatedAt(LocalDateTime.now())
+                .createdAt(orderDateTime)
+                .updatedAt(orderDateTime)
                 .orderItems(new ArrayList<>())
                 .build();
 
@@ -162,6 +164,7 @@ public class OrderServiceImpl implements OrderService {
     }
 
     private void processDeductions(RestaurantOrder order, OrderItemDto itemDto, int quantity) {
+        LocalDateTime deductionTime = (order.getCreatedAt() != null) ? order.getCreatedAt() : LocalDateTime.now();
         Long foodItemId = itemDto.getFoodItemId();
         String variantName = itemDto.getVariantName();
         Long variantId = itemDto.getVariantId();
@@ -192,7 +195,7 @@ public class OrderServiceImpl implements OrderService {
                         OutGoingInventory outgoing = OutGoingInventory.builder()
                                 .kitchenId(order.getKitchenId())
                                 .order(order)
-                                .timestamp(LocalDateTime.now())
+                                .timestamp(deductionTime)
                                 .transactionType(TransactionType.Sold)
                                 .category(link.getInventoryItem().getCategory())
                                 .item(link.getInventoryItem())
@@ -217,7 +220,7 @@ public class OrderServiceImpl implements OrderService {
 
                             pkg.setCurrentStock(Math.max(0.0, currentStock - qty));
                             pkg.setTotalUsed(totalUsed + qty);
-                            pkg.setUpdatedAt(LocalDateTime.now());
+                            pkg.setUpdatedAt(deductionTime);
                             packagingItemRepository.save(pkg);
                         }
                     }
@@ -229,7 +232,7 @@ public class OrderServiceImpl implements OrderService {
 
                     pkg.setCurrentStock(Math.max(0.0, currentStock - usedCount));
                     pkg.setTotalUsed(totalUsed + usedCount);
-                    pkg.setUpdatedAt(LocalDateTime.now());
+                    pkg.setUpdatedAt(deductionTime);
                     packagingItemRepository.save(pkg);
                 }
             }
@@ -244,7 +247,7 @@ public class OrderServiceImpl implements OrderService {
                     OutGoingInventory outgoing = OutGoingInventory.builder()
                             .kitchenId(order.getKitchenId())
                             .order(order)
-                            .timestamp(LocalDateTime.now())
+                            .timestamp(deductionTime)
                             .transactionType(TransactionType.Sold)
                             .category(link.getInventoryItem().getCategory())
                             .item(link.getInventoryItem())
@@ -269,7 +272,7 @@ public class OrderServiceImpl implements OrderService {
 
                     pkg.setCurrentStock(Math.max(0.0, currentStock - usedCount));
                     pkg.setTotalUsed(totalUsed + usedCount);
-                    pkg.setUpdatedAt(LocalDateTime.now());
+                    pkg.setUpdatedAt(deductionTime);
                     packagingItemRepository.save(pkg);
                 }
             }
@@ -323,7 +326,7 @@ public class OrderServiceImpl implements OrderService {
                             .orderId(order.getId())
                             .orderNumber(order.getOrderNumber())
                             .notes("Auto-deducted from Order #" + order.getOrderNumber() + " (" + itemDto.getFoodItemName() + " x" + quantity + ")")
-                            .timestamp(LocalDateTime.now())
+                            .timestamp(deductionTime)
                             .build();
                     recipeTransactionRepository.save(rTx);
                 }
@@ -483,6 +486,14 @@ public class OrderServiceImpl implements OrderService {
                 outgoing.setTimestamp(newCreatedAt);
             }
             outGoingInventoryRepository.saveAll(outgoingList);
+        }
+
+        List<com.kitchen.backend.entity.RecipeTransaction> rTxList = recipeTransactionRepository.findByOrderId(order.getId());
+        if (rTxList != null && !rTxList.isEmpty()) {
+            for (com.kitchen.backend.entity.RecipeTransaction rTx : rTxList) {
+                rTx.setTimestamp(newCreatedAt);
+            }
+            recipeTransactionRepository.saveAll(rTxList);
         }
 
         return mapToOrderResponse(updated);

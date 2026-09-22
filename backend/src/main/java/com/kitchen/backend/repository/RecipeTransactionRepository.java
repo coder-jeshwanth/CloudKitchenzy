@@ -10,4 +10,5 @@ import java.util.List;
 public interface RecipeTransactionRepository extends JpaRepository<RecipeTransaction, Long> {
     List<RecipeTransaction> findByRecipeIdAndKitchenIdOrderByTimestampDesc(Long recipeId, Long kitchenId);
     List<RecipeTransaction> findByKitchenIdOrderByTimestampDesc(Long kitchenId);
+    List<RecipeTransaction> findByOrderId(Long orderId);
 }
