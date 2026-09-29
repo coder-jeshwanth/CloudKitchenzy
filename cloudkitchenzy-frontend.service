@@ -1,0 +1,17 @@
+[Unit]
+Description=CloudKitchenzy Vite React Frontend Service
+After=network.target cloudkitchenzy-backend.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/CloudKitchenzy/frontend
+Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+ExecStart=/usr/bin/npm run preview -- --port 5173 --host 0.0.0.0
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,20 @@
+[Unit]
+Description=CloudKitchenzy Spring Boot Backend Service
+After=network.target mysql.service
+Wants=mysql.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/CloudKitchenzy/backend
+Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+EnvironmentFile=-/root/CloudKitchenzy/.env
+ExecStart=/usr/bin/java -jar /root/CloudKitchenzy/backend/target/backend-0.0.1-SNAPSHOT.jar
+Restart=always
+RestartSec=10
+SuccessExitStatus=143
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
