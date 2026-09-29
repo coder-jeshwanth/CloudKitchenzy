@@ -94,6 +94,11 @@ public class RecipeController {
         return ResponseEntity.ok(recipeService.recordTransaction(id, request));
     }
 
+    @GetMapping("/transactions/all")
+    public ResponseEntity<List<RecipeTransactionResponse>> getAllRecipeTransactions() {
+        return ResponseEntity.ok(recipeService.getAllRecipeTransactions());
+    }
+
     @GetMapping("/{id}/transactions")
     public ResponseEntity<List<RecipeTransactionResponse>> getRecipeTransactions(@PathVariable("id") Long id) {
         return ResponseEntity.ok(recipeService.getRecipeTransactions(id));

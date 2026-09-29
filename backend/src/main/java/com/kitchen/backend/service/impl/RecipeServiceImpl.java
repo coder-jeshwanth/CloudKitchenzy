@@ -483,6 +483,14 @@ public class RecipeServiceImpl implements RecipeService {
         return list.stream().map(this::mapToTxResponse).collect(Collectors.toList());
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<RecipeTransactionResponse> getAllRecipeTransactions() {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        List<com.kitchen.backend.entity.RecipeTransaction> list = recipeTransactionRepository.findByKitchenIdOrderByTimestampDesc(kitchenId);
+        return list.stream().map(this::mapToTxResponse).collect(Collectors.toList());
+    }
+
     private RecipeTransactionResponse mapToTxResponse(com.kitchen.backend.entity.RecipeTransaction tx) {
         return RecipeTransactionResponse.builder()
                 .id(tx.getId())

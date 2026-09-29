@@ -15,4 +15,5 @@ public interface RecipeService {
     ApiResponse deleteRecipe(Long id);
     RecipeTransactionResponse recordTransaction(Long recipeId, RecipeTransactionRequest request);
     List<RecipeTransactionResponse> getRecipeTransactions(Long recipeId);
+    List<RecipeTransactionResponse> getAllRecipeTransactions();
 }

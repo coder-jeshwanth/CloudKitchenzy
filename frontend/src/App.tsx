@@ -28,7 +28,8 @@ import {
   Sparkles,
   Calendar,
   Store,
-  ChefHat
+  ChefHat,
+  Briefcase
 } from 'lucide-react';
 import Inventory from './component/Inventory';
 import MenuComponent from './component/Menu';
@@ -354,7 +355,7 @@ function App() {
     { name: 'Recipe Engine', icon: ChefHat },
     { name: 'Menu', icon: UtensilsCrossed },
     { name: 'Reporting', icon: BarChart3 },
-    { name: 'Invest More', icon: Sparkles },
+    { name: 'Invest More', icon: Briefcase },
     { name: 'Order history', icon: History },
     { name: 'Payouts', icon: CreditCard },
     { name: 'Food Pay Streak', icon: Flame },

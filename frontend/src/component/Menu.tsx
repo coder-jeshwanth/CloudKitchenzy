@@ -35,7 +35,10 @@ import {
   deleteFoodItem,
   fetchPackagingAll,
   fetchAllPackagingPurchases,
-  fetchRecipes
+  fetchRecipes,
+  fetchRecipeById,
+  fetchAllOutgoingInventory,
+  fetchAllRecipeTransactions
 } from '../apiConfig';
 import type { RecipeDto, LinkedRecipeDto } from '../apiConfig';
 
@@ -127,6 +130,19 @@ export const calculateVolumeCost = (volume: number | '', unit: string, rate: num
     effectiveVolume = effectiveVolume * 10;
   }
   return Math.round(effectiveVolume * rate * 100) / 100;
+};
+
+export const convertVolumeToStd = (vol: number, fromUnit: string, stdUnit: string): number => {
+  const s = (fromUnit || '').toLowerCase().trim();
+  const d = (stdUnit || 'kg').toLowerCase().trim();
+  if (s === d) return vol;
+  if (s === 'gm' && (d === 'kg' || d === 'kilogram' || d === 'kgs')) return vol / 1000;
+  if ((s === 'kg' || s === 'kilogram' || s === 'kgs') && s !== d && d === 'gm') return vol * 1000;
+  if (s === 'ml' && (d === 'litre' || d === 'liter' || d === 'l' || d === 'litres')) return vol / 1000;
+  if ((s === 'litre' || s === 'liter' || s === 'l' || s === 'litres') && s !== d && d === 'ml') return vol * 1000;
+  if (s === 'gm' && (d === 'piece' || d === 'peice' || d === 'pc' || d === 'pcs')) return vol / 100;
+  if ((s === 'kg' || s === 'kilogram' || s === 'kgs') && (d === 'piece' || d === 'peice' || d === 'pc' || d === 'pcs')) return vol * 10;
+  return vol;
 };
 
 export interface IncreasedCostItem {
@@ -355,6 +371,15 @@ const MenuComponent: React.FC = () => {
   const [applyProgress, setApplyProgress] = useState<{ current: number; total: number }>({ current: 0, total: 0 });
   const [ackVersion, setAckVersion] = useState<number>(0);
 
+  // Description Autofill States
+  const [isAutofillingDescription, setIsAutofillingDescription] = useState<boolean>(false);
+  const [isBatchAutofilling, setIsBatchAutofilling] = useState<boolean>(false);
+
+  // Wastage Tracking States & Toggle
+  const [outgoingTransactions, setOutgoingTransactions] = useState<any[]>([]);
+  const [recipeTransactions, setRecipeTransactions] = useState<any[]>([]);
+  const [includeWastage, setIncludeWastage] = useState<boolean>(false);
+
   // Download Menu Price List States
   const [isDownloadModalOpen, setIsDownloadModalOpen] = useState<boolean>(false);
   const [selectedDownloadPlatform, setSelectedDownloadPlatform] = useState<string>('Offline');
@@ -436,6 +461,12 @@ const MenuComponent: React.FC = () => {
         }
       });
       setInventoryOptions(flatOptions);
+
+      // Load wastage / expired outgoing data for wastage surcharge toggle
+      const outgoing = await fetchAllOutgoingInventory().catch(() => []);
+      setOutgoingTransactions(Array.isArray(outgoing) ? outgoing : []);
+      const recipeTxs = await fetchAllRecipeTransactions().catch(() => []);
+      setRecipeTransactions(Array.isArray(recipeTxs) ? recipeTxs : []);
     } catch (err) {
       console.error('Failed to load inventory items and costs', err);
     }
@@ -1261,21 +1292,116 @@ const MenuComponent: React.FC = () => {
     return Math.round(sum * 100) / 100;
   };
 
+  // ---- Wastage Surcharge Helpers ----
+  // Compute average wastage/expired cost per standardised unit for an inventory item.
+  const getWastageRatePerStdUnit = (inventoryItemId: number): number => {
+    const wastageTypes = ['wastage', 'expired'];
+    const txs = outgoingTransactions.filter(
+      (tx: any) => tx.itemId === inventoryItemId && wastageTypes.includes((tx.transactionType || '').toLowerCase().trim())
+    );
+    if (txs.length === 0) return 0;
+    let totalAmount = 0;
+    let totalVolume = 0;
+    const opt = inventoryOptions.find(o => o.id === inventoryItemId);
+    const targetUnit = opt?.unit || 'Kg';
+
+    txs.forEach((tx: any) => {
+      const vol = Number(tx.unitSize) || 0;
+      const amt = Number(tx.amount) || 0;
+      if (vol <= 0 || amt <= 0) return;
+      const convertedVol = convertVolumeToStd(vol, tx.unitType || targetUnit, targetUnit);
+      if (convertedVol > 0) {
+        totalVolume += convertedVol;
+        totalAmount += amt;
+      }
+    });
+    return totalVolume > 0 ? (totalAmount / totalVolume) : 0;
+  };
+
+  // Compute wastage surcharge for a list of ingredient links (same structure as formIngredients / variant.ingredients)
+  const getWastageSurchargeForIngredients = (
+    ingredientsList: { inventoryItemId: number; volume: number | ''; unit: string }[]
+  ): number => {
+    let surcharge = 0;
+    ingredientsList.forEach((ing) => {
+      const opt = inventoryOptions.find(o => o.id === ing.inventoryItemId);
+      if (!opt) return;
+      const wastageRatePerStdUnit = getWastageRatePerStdUnit(ing.inventoryItemId);
+      if (wastageRatePerStdUnit === 0) return;
+      surcharge += calculateVolumeCost(ing.volume, ing.unit, wastageRatePerStdUnit, opt.unit);
+    });
+    return Math.round(surcharge * 100) / 100;
+  };
+
+  // Compute wastage surcharge for a list of linked recipes
+  const getWastageSurchargeForRecipes = (
+    recipesList: { recipeId: number; recipeUnits: number | ''; cost?: number }[]
+  ): number => {
+    let surcharge = 0;
+    recipesList.forEach((r) => {
+      const txs = recipeTransactions.filter(
+        (tx: any) => tx.recipeId === r.recipeId && (tx.transactionType || '').toUpperCase() === 'WASTAGE'
+      );
+      if (txs.length === 0) return;
+      let totalUnits = 0;
+      let totalAmount = 0;
+      txs.forEach((tx: any) => {
+        const u = Number(tx.units) || 0;
+        const a = Number(tx.amount) || 0;
+        if (u > 0 && a > 0) {
+          totalUnits += u;
+          totalAmount += a;
+        }
+      });
+      if (totalUnits === 0) return;
+      const wastageRatePerUnit = totalAmount / totalUnits;
+      const usedUnits = typeof r.recipeUnits === 'number' ? r.recipeUnits : (parseFloat(r.recipeUnits as any) || 0);
+      surcharge += usedUnits * wastageRatePerUnit;
+    });
+    return Math.round(surcharge * 100) / 100;
+  };
+
+  // Total wastage surcharge for the current non-variant item form
+  const getWastageSurcharge = (): number => {
+    if (!includeWastage) return 0;
+    const ingSurcharge = getWastageSurchargeForIngredients(formIngredients);
+    const recSurcharge = !hasVariants ? getWastageSurchargeForRecipes(formLinkedRecipes) : 0;
+    return Math.round((ingSurcharge + recSurcharge) * 100) / 100;
+  };
+
+  // Wastage surcharge for a specific variant
+  const getVariantWastageSurcharge = (v: ItemVariant): number => {
+    if (!includeWastage) return 0;
+    const ingSurcharge = getWastageSurchargeForIngredients(v.ingredients || []);
+    const recSurcharge = getWastageSurchargeForRecipes(v.recipes || []);
+    return Math.round((ingSurcharge + recSurcharge) * 100) / 100;
+  };
+  // ---- End Wastage Surcharge Helpers ----
+
   const getVariantRawCost = (v: ItemVariant) => {
     const vIngCost = getRawCostOfIngredients(v.ingredients || []);
     const vPkgCost = getVariantPackagingCost(v);
     const recipeCost = getVariantRecipesCost(v);
-    return Math.round((vIngCost + vPkgCost + recipeCost) * 100) / 100;
+    const baseVariantCost = Math.round((vIngCost + vPkgCost + recipeCost) * 100) / 100;
+    if (includeWastage) {
+      return Math.round((baseVariantCost + getVariantWastageSurcharge(v)) * 100) / 100;
+    }
+    return baseVariantCost;
   };
 
   const getCalculatedBaseCost = () => {
     const rawIngs = getRawCostOfIngredients(formIngredients);
     const rawPkg = !hasVariants ? getPackagingCostTotal(formPackagings) : 0;
     const recipeCost = !hasVariants ? getTotalLinkedRecipesCost() : 0;
-    return Math.round((rawIngs + rawPkg + recipeCost) * 100) / 100;
+    const base = Math.round((rawIngs + rawPkg + recipeCost) * 100) / 100;
+    if (includeWastage) {
+      return Math.round((base + getWastageSurcharge()) * 100) / 100;
+    }
+    return base;
   };
 
   // Compute calculated target prices
+  const wastageSurcharge = getWastageSurcharge();
   const baseCost = getCalculatedBaseCost();
   const totalMarkupPercent = formConditions.reduce((acc, c) => acc + (typeof c.percentage === 'number' ? c.percentage : (parseFloat(c.percentage as any) || 0)), 0);
   const calculatedTargetPrice = Math.round(baseCost * (1 + totalMarkupPercent / 100));
@@ -1335,7 +1461,7 @@ const MenuComponent: React.FC = () => {
         return isDifferent ? updated : prevVariants;
       });
     }
-  }, [hasOverriddenPrice, hasVariants, formIngredients, formVariants.map(v => `${getVariantPackagingCost(v)}-${(v.ingredients || []).map(i => `${i.inventoryItemId}:${i.volume}`).join('|')}-${(v.recipes || []).map(r => `${r.recipeId}:${r.recipeUnits}:${r.cost}`).join('|')}`).join(';'), totalMarkupPercent, platforms]);
+  }, [hasOverriddenPrice, hasVariants, formIngredients, includeWastage, formVariants.map(v => `${getVariantPackagingCost(v)}-${(v.ingredients || []).map(i => `${i.inventoryItemId}:${i.volume}`).join('|')}-${(v.recipes || []).map(r => `${r.recipeId}:${r.recipeUnits}:${r.cost}`).join('|')}`).join(';'), totalMarkupPercent, platforms]);
 
   const triggerToast = (msg: string) => {
     setToastMessage(msg);
@@ -2262,6 +2388,7 @@ const MenuComponent: React.FC = () => {
     setHasOverriddenPrice(false);
     setHasVariants(false);
     setFormVariants([]);
+    setIncludeWastage(false);
     setIsAddingItem(true);
   };
 
@@ -2417,7 +2544,255 @@ const MenuComponent: React.FC = () => {
       });
     }
     setCompetitorInputs(compMap);
+    setIncludeWastage(false);
     setIsAddingItem(true);
+  };
+
+  // Helper to construct description text from ingredients, recipes, and variant specifications
+  const buildAutofillDescription = async (
+    targetIngredients: (LinkedIngredient | VariantIngredient)[],
+    targetRecipes: LinkedRecipeDto[],
+    isVariant: boolean,
+    variants: ItemVariant[]
+  ): Promise<string> => {
+    let activeIngs: (LinkedIngredient | VariantIngredient)[] = [];
+    let activeRecs: LinkedRecipeDto[] = [];
+    let variantLabel = '';
+
+    // If item has variants, prioritize the first variant's ingredients and recipes as requested
+    if (isVariant && variants && variants.length > 0) {
+      const firstVariant = variants[0];
+      if (firstVariant.name && firstVariant.name.trim()) {
+        variantLabel = ` (${firstVariant.name.trim()})`;
+      }
+      activeIngs = (firstVariant.ingredients && firstVariant.ingredients.length > 0)
+        ? firstVariant.ingredients
+        : targetIngredients;
+      activeRecs = (firstVariant.recipes && firstVariant.recipes.length > 0)
+        ? firstVariant.recipes
+        : targetRecipes;
+    } else {
+      activeIngs = targetIngredients || [];
+      activeRecs = targetRecipes || [];
+    }
+
+    const sections: string[] = [];
+
+    // Helper to format volume numbers nicely (e.g. 1.0 -> 1, 0.5 -> 0.5)
+    const formatVol = (v: any): string => {
+      if (v === '' || v === null || v === undefined) return '';
+      const num = typeof v === 'number' ? v : parseFloat(v);
+      if (isNaN(num)) return String(v);
+      return Number.isInteger(num) ? String(num) : String(Math.round(num * 100) / 100);
+    };
+
+    // 1. Process Standalone Ingredients: name + volume + volume type (unit)
+    const validIngParts: string[] = [];
+    activeIngs.forEach(ing => {
+      const inv = inventoryOptions.find(o => o.id === ing.inventoryItemId);
+      const name = inv?.name || (ing as any).name || (ing as any).ingredientName;
+      if (!name) return;
+
+      const volStr = formatVol(ing.volume);
+      const unitStr = ing.unit || inv?.unit || '';
+
+      if (volStr) {
+        validIngParts.push(`${name} (${volStr} ${unitStr})`.trim());
+      } else {
+        validIngParts.push(name);
+      }
+    });
+
+    if (validIngParts.length > 0) {
+      sections.push(`Ingredients${variantLabel}: ${validIngParts.join(', ')}`);
+    }
+
+    // 2. Process Linked Recipes: recipe name + (inside recipe: inventory name + volume + unit)
+    for (const r of activeRecs) {
+      let rec = availableRecipes.find(item => item.id === r.recipeId);
+      // If recipe details or its ingredients are not cached, fetch on demand
+      if (!rec || !rec.ingredients || rec.ingredients.length === 0) {
+        try {
+          const fetched = await fetchRecipeById(r.recipeId);
+          if (fetched) {
+            rec = fetched;
+            setAvailableRecipes(prev => {
+              const existingIdx = prev.findIndex(item => item.id === fetched.id);
+              if (existingIdx >= 0) {
+                const copy = [...prev];
+                copy[existingIdx] = fetched;
+                return copy;
+              }
+              return [...prev, fetched];
+            });
+          }
+        } catch (e) {
+          // Continue with whatever info is present
+        }
+      }
+
+      const recipeName = r.recipeName || rec?.name || 'Recipe';
+      const recUnitsStr = formatVol(r.recipeUnits);
+      const recUnit = r.unit || rec?.unit || '';
+      const recAmountStr = recUnitsStr ? `${recUnitsStr} ${recUnit}`.trim() : '';
+
+      const recIngs = rec?.ingredients || [];
+      const recIngParts: string[] = [];
+
+      recIngs.forEach(ing => {
+        const ingName = ing.ingredientName || inventoryOptions.find(o => o.id === ing.inventoryItemId)?.name;
+        if (!ingName) return;
+
+        const vol = (ing.consumedUnits !== undefined && ing.consumedUnits !== null && ing.consumedUnits > 0)
+          ? ing.consumedUnits
+          : (ing.startingStock || '');
+        const volStr = formatVol(vol);
+        const unit = ing.unit || '';
+
+        if (volStr) {
+          recIngParts.push(`${ingName} (${volStr} ${unit})`.trim());
+        } else {
+          recIngParts.push(ingName);
+        }
+      });
+
+      let recLine = `Recipe: ${recipeName}`;
+      if (recAmountStr) {
+        recLine += ` (${recAmountStr})`;
+      }
+      if (recIngParts.length > 0) {
+        recLine += ` - ${recIngParts.join(', ')}`;
+      }
+      sections.push(recLine);
+    }
+
+    return sections.join('\n');
+  };
+
+  // Handler for Autofill Description button inside Food Item Details form
+  const handleAutofillDescription = async () => {
+    try {
+      setIsAutofillingDescription(true);
+      const generated = await buildAutofillDescription(
+        formIngredients,
+        formLinkedRecipes,
+        hasVariants,
+        formVariants
+      );
+
+      if (!generated.trim()) {
+        triggerToast('No ingredients or recipes found. Please add ingredients or recipes first.');
+        return;
+      }
+
+      setFormDescription(generated);
+      triggerToast('Description autofilled from ingredients and recipe!');
+    } catch (err: any) {
+      console.error('Failed to autofill description:', err);
+      triggerToast('Failed to autofill description.');
+    } finally {
+      setIsAutofillingDescription(false);
+    }
+  };
+
+  // Handler for Batch Autofill Descriptions for all items in the current category
+  const handleBatchAutofillDescriptions = async () => {
+    if (!selectedCategory) return;
+    const itemsToUpdate = activeItems.filter(item => {
+      const hasIngs = (item.linkedIngredients && item.linkedIngredients.length > 0) ||
+        (item.variants && item.variants.some(v => v.ingredients && v.ingredients.length > 0));
+      const hasRecs = (item.linkedRecipes && item.linkedRecipes.length > 0) ||
+        (item.variants && item.variants.some(v => v.recipes && v.recipes.length > 0));
+      return hasIngs || hasRecs;
+    });
+
+    if (itemsToUpdate.length === 0) {
+      triggerToast('No items with ingredients or recipes found in this category.');
+      return;
+    }
+
+    const confirmMsg = `Autofill descriptions for ${itemsToUpdate.length} item(s) in "${selectedCategory.name}" based on their ingredients and recipes?`;
+    if (!window.confirm(confirmMsg)) return;
+
+    try {
+      setIsBatchAutofilling(true);
+      let updatedCount = 0;
+
+      for (const item of itemsToUpdate) {
+        const desc = await buildAutofillDescription(
+          item.linkedIngredients || [],
+          item.linkedRecipes || [],
+          Boolean(item.variants && item.variants.length > 0),
+          item.variants || []
+        );
+
+        if (desc.trim()) {
+          const payload = {
+            name: item.name,
+            description: desc.trim(),
+            foodType: normalizeFoodType(item.isVeg || item.foodType),
+            categoryIds: item.categoryIds || [selectedCategory.id],
+            imageUrl: item.imageUrl,
+            isVariant: Boolean(item.variants && item.variants.length > 0),
+            linkedIngredients: (item.linkedIngredients || []).map(ing => ({
+              inventoryItemId: ing.inventoryItemId,
+              unitSize: typeof ing.volume === 'number' ? ing.volume : (parseFloat(ing.volume as any) || 0),
+              unitType: normalizeUnit(ing.unit),
+              amount: getIngredientCost(ing)
+            })),
+            linkedPackagings: (item.linkedPackagings || []).map(pkg => ({
+              packagingItemId: pkg.packagingItemId,
+              packagingItemName: pkg.packagingItemName,
+              unitType: pkg.unitType,
+              quantity: typeof pkg.quantity === 'number' ? pkg.quantity : (parseFloat(pkg.quantity as any) || 1),
+              pricePerPiece: pkg.pricePerPiece,
+              cost: pkg.cost
+            })),
+            linkedRecipes: (item.linkedRecipes || []).map(r => ({
+              recipeId: r.recipeId,
+              recipeName: r.recipeName,
+              recipeUnits: typeof r.recipeUnits === 'number' ? r.recipeUnits : (parseFloat(r.recipeUnits as any) || 1.0),
+              unit: r.unit || 'kg',
+              cost: r.cost || 0
+            })),
+            variants: (item.variants || []).map(v => ({
+              variantName: v.name,
+              ingredients: (v.ingredients || []).map(vi => ({
+                inventoryItemId: vi.inventoryItemId,
+                unitSize: typeof vi.volume === 'number' ? vi.volume : (parseFloat(vi.volume as any) || 0),
+                unitType: normalizeUnit(vi.unit),
+                amount: getIngredientCost(vi)
+              })),
+              recipes: (v.recipes || []).map((r: any) => ({
+                recipeId: r.recipeId,
+                recipeName: r.recipeName,
+                recipeUnits: typeof r.recipeUnits === 'number' ? r.recipeUnits : (parseFloat(r.recipeUnits as any) || 1.0),
+                unit: r.unit || 'kg',
+                cost: r.cost || 0
+              })),
+              packagings: (v.packagings || []).map(pkg => ({
+                packagingItemId: pkg.packagingItemId,
+                packagingItemName: pkg.packagingItemName,
+                quantity: typeof pkg.quantity === 'number' ? pkg.quantity : 1,
+                unitType: pkg.unitType || 'Piece',
+                pricePerPiece: pkg.pricePerPiece || 0,
+                cost: pkg.cost || 0
+              }))
+            }))
+          };
+          await updateFoodItem(item.id, payload, null);
+          updatedCount++;
+        }
+      }
+
+      await loadMenuAndCategories();
+      triggerToast(`Successfully autofilled descriptions for ${updatedCount} item(s)!`);
+    } catch (err: any) {
+      console.error('Batch autofill error:', err);
+      triggerToast('Error during batch autofill.');
+    } finally {
+      setIsBatchAutofilling(false);
+    }
   };
 
   // Save Food Item Form Submit
@@ -2922,6 +3297,23 @@ const MenuComponent: React.FC = () => {
                       <Plus className="w-4 h-4" />
                       Add New Item
                     </button>
+
+                    {activeItems.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleBatchAutofillDescriptions}
+                        disabled={isBatchAutofilling}
+                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-yellow-400 bg-yellow-400/10 hover:bg-yellow-400/20 border border-yellow-400/30 rounded-xl transition cursor-pointer disabled:opacity-50 active:scale-95 shadow-sm"
+                        title="Autofill descriptions for all items in this category based on ingredients & recipes"
+                      >
+                        {isBatchAutofilling ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5" />
+                        )}
+                        <span>Autofill All Descriptions</span>
+                      </button>
+                    )}
                   </div>
 
                   {/* Food Items list rendering */}
@@ -3023,6 +3415,11 @@ const MenuComponent: React.FC = () => {
                                   <p className="text-sm font-bold text-zinc-300">
                                     {displayPrice}
                                   </p>
+                                  {item.description && (
+                                    <p className="text-xs text-zinc-400 line-clamp-1 italic max-w-md">
+                                      {item.description}
+                                    </p>
+                                  )}
                                   {item.variants && item.variants.length > 0 && (
                                     <p className="text-xs text-zinc-400 font-semibold truncate">
                                       Variants: {item.variants.map(v => v.name).join(', ')}
@@ -3111,16 +3508,35 @@ const MenuComponent: React.FC = () => {
 
                 {/* 2. Description */}
                 <div>
-                  <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider mb-2">
-                    Description
-                  </label>
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider">
+                      Description
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleAutofillDescription}
+                      disabled={isAutofillingDescription}
+                      className="flex items-center gap-1.5 px-3 py-1 text-xs font-bold text-yellow-400 bg-yellow-400/10 hover:bg-yellow-400/20 border border-yellow-400/30 rounded-xl transition cursor-pointer disabled:opacity-50 active:scale-95 shadow-sm"
+                      title="Autofill description from ingredients and recipe"
+                    >
+                      {isAutofillingDescription ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      <span>Autofill Description</span>
+                    </button>
+                  </div>
                   <textarea
                     placeholder="Enter detailed description of the food item..."
                     value={formDescription}
                     onChange={(e) => setFormDescription(e.target.value)}
-                    rows={3}
-                    className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-yellow-400/50 resize-none"
+                    rows={4}
+                    className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-yellow-400/50 resize-none font-normal leading-relaxed"
                   />
+                  <p className="text-[11px] text-zinc-500 mt-1">
+                    Click "Autofill Description" to auto-populate from ingredients, recipe inventories, and variant specs.
+                  </p>
                 </div>
 
                 {/* 3. Food Type Selection: Veg, Non-Veg, Egg */}
@@ -4161,6 +4577,12 @@ const MenuComponent: React.FC = () => {
                         <span className="font-bold text-white text-base">({totalMarkupPercent}%)</span>
                       </div>
                     </div>
+                    {includeWastage && !hasVariants && wastageSurcharge > 0 && (
+                      <div className="flex justify-between items-center py-0.5 border-b border-zinc-900/50 pb-2">
+                        <span className="font-semibold text-amber-400">Average Wastage Surcharge:</span>
+                        <span className="font-bold text-amber-400 text-sm font-mono">+₹{wastageSurcharge}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between items-center">
                       <span className="font-semibold text-zinc-400">Calculated base cost + markup:</span>
                       <span className="font-bold text-yellow-400 text-base">
@@ -4198,7 +4620,8 @@ const MenuComponent: React.FC = () => {
                           const vIngCost = getRawCostOfIngredients(v.ingredients || []);
                           const vPkgCost = getVariantPackagingCost(v);
                           const vRecCost = getVariantRecipesCost(v);
-                          const vTotalCost = Math.round((vIngCost + vPkgCost + vRecCost) * 100) / 100;
+                          const vWstgCost = includeWastage ? getVariantWastageSurcharge(v) : 0;
+                          const vTotalCost = Math.round((vIngCost + vPkgCost + vRecCost + vWstgCost) * 100) / 100;
                           const vCondAmount = Math.round(vTotalCost * (totalMarkupPercent / 100) * 100) / 100;
                           const vTargetPrice = Math.round(vTotalCost * (1 + totalMarkupPercent / 100));
 
@@ -4232,19 +4655,39 @@ const MenuComponent: React.FC = () => {
                                         <span>Rec: <span className="text-cyan-400 font-bold">₹{vRecCost}</span></span>
                                       </>
                                     )}
+                                    {includeWastage && vWstgCost > 0 && (
+                                      <>
+                                        <span>+</span>
+                                        <span>Wstg: <span className="text-amber-400 font-bold">₹{vWstgCost}</span></span>
+                                      </>
+                                    )}
                                     <span>+</span>
                                     <span>Cond: <span className="text-yellow-400 font-bold">₹{vCondAmount}</span> <span className="text-zinc-400 text-[11px]">({totalMarkupPercent}%)</span></span>
                                     <span>=</span>
                                     <span className="text-white font-bold">Total: ₹{vTargetPrice}</span>
                                   </div>
                                 </div>
-                                <button
-                                  type="button"
-                                  onClick={triggerVariantAutoPricing}
-                                  className="text-xs text-yellow-400 font-bold border border-yellow-400/20 bg-yellow-400/5 hover:bg-yellow-400/10 px-3 py-1.5 rounded-lg transition cursor-pointer flex-shrink-0 whitespace-nowrap"
-                                >
-                                  Auto Calculate
-                                </button>
+                                <div className="flex items-center gap-2 flex-shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={triggerVariantAutoPricing}
+                                    className="text-xs text-yellow-400 font-bold border border-yellow-400/20 bg-yellow-400/5 hover:bg-yellow-400/10 px-3 py-1.5 rounded-lg transition cursor-pointer flex-shrink-0 whitespace-nowrap"
+                                  >
+                                    Auto Calculate
+                                  </button>
+                                  <label className="flex items-center gap-1.5 text-xs text-zinc-400 cursor-pointer whitespace-nowrap bg-zinc-900/60 border border-zinc-800/80 px-2.5 py-1.5 rounded-lg hover:border-yellow-400/40 transition">
+                                    <input
+                                      type="checkbox"
+                                      checked={includeWastage}
+                                      onChange={(e) => setIncludeWastage(e.target.checked)}
+                                      className="w-3.5 h-3.5 rounded accent-yellow-400 bg-zinc-900 cursor-pointer"
+                                    />
+                                    <span className={includeWastage ? "text-yellow-400 font-semibold" : ""}>Add Wastage Amount</span>
+                                    {includeWastage && vWstgCost > 0 && (
+                                      <span className="text-[11px] text-amber-300 font-mono font-bold">(+₹{vWstgCost})</span>
+                                    )}
+                                  </label>
+                                </div>
                               </div>
 
                               {/* Pricing Grid columns for this variant (purely dynamic from platforms) */}
@@ -4314,6 +4757,18 @@ const MenuComponent: React.FC = () => {
                             <span>Ing: <span className="text-zinc-200 font-bold">₹{getRawCostOfIngredients(formIngredients)}</span></span>
                             <span>+</span>
                             <span>Pkg: <span className="text-zinc-200 font-bold">₹{getPackagingCostTotal(formPackagings)}</span></span>
+                            {getTotalLinkedRecipesCost() > 0 && (
+                              <>
+                                <span>+</span>
+                                <span>Rec: <span className="text-cyan-400 font-bold">₹{getTotalLinkedRecipesCost()}</span></span>
+                              </>
+                            )}
+                            {includeWastage && wastageSurcharge > 0 && (
+                              <>
+                                <span>+</span>
+                                <span>Wstg: <span className="text-amber-400 font-bold">₹{wastageSurcharge}</span></span>
+                              </>
+                            )}
                             <span>+</span>
                             <span>Cond: <span className="text-yellow-400 font-bold">₹{Math.round(baseCost * (totalMarkupPercent / 100) * 100) / 100}</span> <span className="text-zinc-400 text-[11px]">({totalMarkupPercent}%)</span></span>
                             <span>=</span>
@@ -4337,6 +4792,19 @@ const MenuComponent: React.FC = () => {
                           >
                             Auto Calculate
                           </button>
+
+                          <label className="flex items-center gap-1.5 text-xs text-zinc-400 cursor-pointer whitespace-nowrap bg-zinc-900/60 border border-zinc-800/80 px-2.5 py-1.5 rounded-lg hover:border-yellow-400/40 transition">
+                            <input
+                              type="checkbox"
+                              checked={includeWastage}
+                              onChange={(e) => setIncludeWastage(e.target.checked)}
+                              className="w-3.5 h-3.5 rounded accent-yellow-400 bg-zinc-900 cursor-pointer"
+                            />
+                            <span className={includeWastage ? "text-yellow-400 font-semibold" : ""}>Add Wastage Amount</span>
+                            {includeWastage && wastageSurcharge > 0 && (
+                              <span className="text-[11px] text-amber-300 font-mono font-bold">(+₹{wastageSurcharge})</span>
+                            )}
+                          </label>
 
                           <label className="flex items-center gap-1.5 text-xs text-zinc-400 cursor-pointer whitespace-nowrap">
                             <input

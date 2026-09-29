@@ -234,3 +234,16 @@ input[type="number"] {
   animation: waterBubbleFloat3 4.9s ease-in-out infinite 2.5s;
   will-change: transform, opacity;
 }
+
+/* Hide scrollbar utility for horizontal scroll bars */
+.no-scrollbar::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none !important;
+  scrollbar-width: none !important;
+}
+

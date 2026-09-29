@@ -7,7 +7,8 @@ import {
   Search,
   RefreshCw,
   Sparkles,
-  X
+  X,
+  PieChart
 } from 'lucide-react';
 import {
   fetchAllFoodItems,
@@ -109,6 +110,10 @@ export const FoodPayStreak: React.FC<FoodPayStreakProps> = ({ triggerToast }) =>
 
   // Detail Modal
   const [selectedRacer, setSelectedRacer] = useState<RacerItem | null>(null);
+
+  // View Mode: 'race' | 'pie'
+  const [activeView, setActiveView] = useState<'race' | 'pie'>('race');
+  const [hoveredPieIndex, setHoveredPieIndex] = useState<number | null>(null);
 
   // Load all items & orders
   const loadData = async () => {
@@ -412,6 +417,179 @@ export const FoodPayStreak: React.FC<FoodPayStreakProps> = ({ triggerToast }) =>
 
   // Top 3 Podium Racers
   const topRacers = racersList.slice(0, 3);
+
+  // Format metric value according to current metric selection
+  const formatMetricValue = (val: number, currentMetric: MetricType) => {
+    if (currentMetric === 'count') {
+      return `${Math.round(val)} sold`;
+    }
+    return formatINR(val);
+  };
+
+  const PIE_COLORS = [
+    '#FACC15', // Vibrant Yellow
+    '#10B981', // Emerald
+    '#38BDF8', // Sky Blue
+    '#F43F5E', // Rose
+    '#A855F7', // Purple
+    '#FB923C', // Orange
+    '#2DD4BF', // Teal
+    '#818CF8', // Indigo
+    '#EC4899', // Pink
+    '#64748B', // Slate for 'Others'
+  ];
+
+  // Helper for generating SVG Donut / Pie path
+  const getDonutSlicePath = (
+    cx: number,
+    cy: number,
+    rInner: number,
+    rOuter: number,
+    startAngleDeg: number,
+    endAngleDeg: number
+  ): string => {
+    const sweep = endAngleDeg - startAngleDeg;
+    if (sweep <= 0) return '';
+
+    if (sweep >= 359.99) {
+      const midAngle = startAngleDeg + 180;
+      const a1 = ((startAngleDeg - 90) * Math.PI) / 180;
+      const aMid = ((midAngle - 90) * Math.PI) / 180;
+
+      const x1Out = cx + rOuter * Math.cos(a1);
+      const y1Out = cy + rOuter * Math.sin(a1);
+      const xMidOut = cx + rOuter * Math.cos(aMid);
+      const yMidOut = cy + rOuter * Math.sin(aMid);
+
+      const x1In = cx + rInner * Math.cos(a1);
+      const y1In = cy + rInner * Math.sin(a1);
+      const xMidIn = cx + rInner * Math.cos(aMid);
+      const yMidIn = cy + rInner * Math.sin(aMid);
+
+      return `M ${x1Out} ${y1Out} A ${rOuter} ${rOuter} 0 0 1 ${xMidOut} ${yMidOut} A ${rOuter} ${rOuter} 0 0 1 ${x1Out} ${y1Out} M ${x1In} ${y1In} A ${rInner} ${rInner} 0 0 0 ${xMidIn} ${yMidIn} A ${rInner} ${rInner} 0 0 0 ${x1In} ${y1In} Z`;
+    }
+
+    const radStart = ((startAngleDeg - 90) * Math.PI) / 180;
+    const radEnd = ((endAngleDeg - 90) * Math.PI) / 180;
+
+    const x1 = cx + rOuter * Math.cos(radStart);
+    const y1 = cy + rOuter * Math.sin(radStart);
+    const x2 = cx + rOuter * Math.cos(radEnd);
+    const y2 = cy + rOuter * Math.sin(radEnd);
+
+    const x3 = cx + rInner * Math.cos(radEnd);
+    const y3 = cy + rInner * Math.sin(radEnd);
+    const x4 = cx + rInner * Math.cos(radStart);
+    const y4 = cy + rInner * Math.sin(radStart);
+
+    const largeArcFlag = sweep > 180 ? 1 : 0;
+
+    return `M ${x1} ${y1} A ${rOuter} ${rOuter} 0 ${largeArcFlag} 1 ${x2} ${y2} L ${x3} ${y3} A ${rInner} ${rInner} 0 ${largeArcFlag} 0 ${x4} ${y4} Z`;
+  };
+
+  // Filter racers with value > 0 for current metric
+  const positiveRacers = useMemo(() => {
+    return racersList.filter((r) => (r[metric] || 0) > 0);
+  }, [racersList, metric]);
+
+  const totalPieMetric = useMemo(() => {
+    return positiveRacers.reduce((acc, r) => acc + (r[metric] || 0), 0);
+  }, [positiveRacers, metric]);
+
+  // Veg vs Non-Veg metrics breakdown
+  const vegShare = useMemo(() => {
+    let vegTotal = 0;
+    let nonVegTotal = 0;
+    positiveRacers.forEach((r) => {
+      if (r.foodType === 'veg') {
+        vegTotal += r[metric] || 0;
+      } else {
+        nonVegTotal += r[metric] || 0;
+      }
+    });
+    const total = vegTotal + nonVegTotal;
+    return {
+      vegVal: vegTotal,
+      vegPct: total > 0 ? (vegTotal / total) * 100 : 0,
+      nonVegVal: nonVegTotal,
+      nonVegPct: total > 0 ? (nonVegTotal / total) * 100 : 0,
+    };
+  }, [positiveRacers, metric]);
+
+  // Compute pie chart slices with smart grouping for clean visualization
+  const pieSlices = useMemo(() => {
+    if (totalPieMetric <= 0 || positiveRacers.length === 0) return [];
+
+    type RawSlice = {
+      id: string | number;
+      name: string;
+      value: number;
+      racer?: RacerItem;
+      isOthers?: boolean;
+      othersCount?: number;
+      foodType?: string;
+      imageUrl?: string;
+    };
+
+    const rawSlices: RawSlice[] = [];
+    const MAX_VISIBLE_SLICES = 8;
+
+    if (positiveRacers.length > MAX_VISIBLE_SLICES + 1) {
+      const topItems = positiveRacers.slice(0, MAX_VISIBLE_SLICES);
+      const remainingItems = positiveRacers.slice(MAX_VISIBLE_SLICES);
+
+      topItems.forEach((r) => {
+        rawSlices.push({
+          id: r.id,
+          name: r.name,
+          value: r[metric] || 0,
+          racer: r,
+          isOthers: false,
+          foodType: r.foodType,
+          imageUrl: r.imageUrl
+        });
+      });
+
+      const remainingSum = remainingItems.reduce((acc, r) => acc + (r[metric] || 0), 0);
+      rawSlices.push({
+        id: 'others',
+        name: `Other Items (${remainingItems.length})`,
+        value: remainingSum,
+        isOthers: true,
+        othersCount: remainingItems.length
+      });
+    } else {
+      positiveRacers.forEach((r) => {
+        rawSlices.push({
+          id: r.id,
+          name: r.name,
+          value: r[metric] || 0,
+          racer: r,
+          isOthers: false,
+          foodType: r.foodType,
+          imageUrl: r.imageUrl
+        });
+      });
+    }
+
+    let accumulatedAngle = 0;
+    return rawSlices.map((item, idx) => {
+      const pct = (item.value / totalPieMetric) * 100;
+      const angle = (item.value / totalPieMetric) * 360;
+      const startAngle = accumulatedAngle;
+      accumulatedAngle += angle;
+      const endAngle = Math.min(accumulatedAngle, 360);
+      const color = item.isOthers ? '#64748B' : PIE_COLORS[idx % PIE_COLORS.length];
+
+      return {
+        ...item,
+        percentage: pct,
+        startAngle,
+        endAngle,
+        color
+      };
+    });
+  }, [positiveRacers, totalPieMetric, metric]);
 
   return (
     <div className="space-y-8 pb-16 animate-fade-in select-none">
@@ -752,9 +930,41 @@ export const FoodPayStreak: React.FC<FoodPayStreakProps> = ({ triggerToast }) =>
       </div>
 
       {/* =========================================================================
+          VIEW MODE TABS (RACE TRACK vs PIE CHART) - BELOW FILTERS, LEFT SIDE
+          ========================================================================= */}
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setActiveView('race')}
+          className={`flex items-center gap-2.5 px-5 py-2.5 rounded-2xl font-black text-xs md:text-sm tracking-wider uppercase transition-all duration-200 cursor-pointer ${
+            activeView === 'race'
+              ? 'bg-yellow-400 text-zinc-950 shadow-lg shadow-yellow-400/20'
+              : 'bg-zinc-950 text-zinc-400 hover:text-white hover:bg-zinc-900 border border-zinc-900'
+          }`}
+        >
+          <Flame className="w-4 h-4" />
+          Race Track
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveView('pie')}
+          className={`flex items-center gap-2.5 px-5 py-2.5 rounded-2xl font-black text-xs md:text-sm tracking-wider uppercase transition-all duration-200 cursor-pointer ${
+            activeView === 'pie'
+              ? 'bg-yellow-400 text-zinc-950 shadow-lg shadow-yellow-400/20'
+              : 'bg-zinc-950 text-zinc-400 hover:text-white hover:bg-zinc-900 border border-zinc-900'
+          }`}
+        >
+          <PieChart className="w-4 h-4" />
+          Pie Chart
+        </button>
+      </div>
+
+      {/* =========================================================================
           THE RACE TRACK LANES (N NUMBER OF RACE TRACKS)
           ========================================================================= */}
-      <div className="bg-zinc-950 border border-zinc-900 rounded-3xl p-5 md:p-7 shadow-2xl space-y-6">
+      {activeView === 'race' && (
+        <div className="bg-zinc-950 border border-zinc-900 rounded-3xl p-5 md:p-7 shadow-2xl space-y-6">
         
         {/* Track Legend Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-zinc-900 gap-2">
@@ -955,7 +1165,259 @@ export const FoodPayStreak: React.FC<FoodPayStreakProps> = ({ triggerToast }) =>
           </div>
         )}
 
-      </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          THE PIE / DONUT CHART VIEW
+          ========================================================================= */}
+      {activeView === 'pie' && (
+        <div className="bg-zinc-950 border border-zinc-900 rounded-3xl p-5 md:p-7 shadow-2xl space-y-6 animate-fade-in">
+          {/* Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-zinc-900 gap-3">
+            <div className="flex items-center gap-3">
+              <span className="text-xs font-black text-yellow-400 tracking-wider uppercase px-2.5 py-1 rounded bg-yellow-400/10 border border-yellow-400/20 flex items-center gap-1.5">
+                <PieChart className="w-3.5 h-3.5" />
+                PIE DISTRIBUTION
+              </span>
+              <span className="text-xs text-zinc-400">
+                Visualizing <span className="text-white font-bold">{positiveRacers.length}</span> contributing items by{' '}
+                <span className="text-yellow-400 font-bold uppercase">{metric}</span>
+              </span>
+            </div>
+
+            {/* Veg vs Non-Veg share pills */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+                <span className="text-zinc-400">Veg:</span>
+                <span className="font-bold text-white">{vegShare.vegPct.toFixed(1)}%</span>
+                <span className="text-zinc-500 font-mono text-[11px]">({formatMetricValue(vegShare.vegVal, metric)})</span>
+              </div>
+              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs">
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0" />
+                <span className="text-zinc-400">Non-Veg:</span>
+                <span className="font-bold text-white">{vegShare.nonVegPct.toFixed(1)}%</span>
+                <span className="text-zinc-500 font-mono text-[11px]">({formatMetricValue(vegShare.nonVegVal, metric)})</span>
+              </div>
+            </div>
+          </div>
+
+          {/* If no positive data */}
+          {pieSlices.length === 0 ? (
+            <div className="py-20 text-center space-y-4">
+              <div className="w-16 h-16 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center mx-auto text-zinc-600">
+                <PieChart className="w-8 h-8" />
+              </div>
+              <p className="text-sm font-semibold text-zinc-400">
+                No performance data found for the current filter criteria.
+              </p>
+              <p className="text-xs text-zinc-600">
+                Try selecting a broader date range or clearing the category/platform filters.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center pt-2">
+              {/* Donut Chart Visualization (Left Side) */}
+              <div className="lg:col-span-5 flex flex-col items-center justify-center space-y-4">
+                <div className="relative w-[300px] h-[300px] sm:w-[320px] sm:h-[320px] flex items-center justify-center">
+                  <svg
+                    viewBox="0 0 340 340"
+                    className="w-full h-full transform transition-transform duration-300"
+                  >
+                    {pieSlices.map((slice, idx) => {
+                      const isHovered = hoveredPieIndex === idx;
+                      const rOuter = isHovered ? 146 : 138;
+                      const rInner = isHovered ? 82 : 86;
+                      const pathData = getDonutSlicePath(170, 170, rInner, rOuter, slice.startAngle, slice.endAngle);
+
+                      return (
+                        <path
+                          key={slice.id}
+                          d={pathData}
+                          fill={slice.color}
+                          stroke="#09090b"
+                          strokeWidth={isHovered ? 2.5 : 1.5}
+                          className="transition-all duration-200 cursor-pointer"
+                          style={{
+                            opacity: hoveredPieIndex !== null && !isHovered ? 0.45 : 1,
+                            filter: isHovered ? `drop-shadow(0 0 8px ${slice.color}99)` : undefined,
+                            transformOrigin: '170px 170px'
+                          }}
+                          onMouseEnter={() => setHoveredPieIndex(idx)}
+                          onMouseLeave={() => setHoveredPieIndex(null)}
+                          onClick={() => {
+                            if (slice.racer) {
+                              setSelectedRacer(slice.racer);
+                            }
+                          }}
+                        >
+                          <title>{`${slice.name}: ${formatMetricValue(slice.value, metric)} (${slice.percentage.toFixed(1)}%)`}</title>
+                        </path>
+                      );
+                    })}
+                  </svg>
+
+                  {/* Donut Center Display */}
+                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none p-6 text-center">
+                    {hoveredPieIndex !== null && pieSlices[hoveredPieIndex] ? (
+                      <div className="space-y-1 animate-fade-in max-w-[150px]">
+                        <span
+                          className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full inline-block border"
+                          style={{
+                            backgroundColor: `${pieSlices[hoveredPieIndex].color}20`,
+                            color: pieSlices[hoveredPieIndex].color,
+                            borderColor: `${pieSlices[hoveredPieIndex].color}40`
+                          }}
+                        >
+                          {pieSlices[hoveredPieIndex].percentage.toFixed(1)}% SHARE
+                        </span>
+                        <h4 className="text-xs sm:text-sm font-black text-white truncate" title={pieSlices[hoveredPieIndex].name}>
+                          {pieSlices[hoveredPieIndex].name}
+                        </h4>
+                        <p className="text-sm sm:text-base font-black text-yellow-400">
+                          {formatMetricValue(pieSlices[hoveredPieIndex].value, metric)}
+                        </p>
+                        {pieSlices[hoveredPieIndex].racer && (
+                          <span className="text-[10px] text-zinc-500 font-semibold block">
+                            Rank #{pieSlices[hoveredPieIndex].racer?.rank}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-1">
+                        <span className="text-[10px] font-black uppercase tracking-widest text-zinc-500 block">
+                          TOTAL {metric.toUpperCase()}
+                        </span>
+                        <h3 className="text-lg sm:text-xl font-black text-white">
+                          {formatMetricValue(totalPieMetric, metric)}
+                        </h3>
+                        <span className="text-[10px] font-bold text-yellow-400/90 block">
+                          {positiveRacers.length} Items Contributing
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="text-[11px] text-zinc-500 text-center font-medium">
+                  Hover slices to inspect • Click to view item stats
+                </div>
+              </div>
+
+              {/* Legend & Breakdown Cards (Right Side) */}
+              <div className="lg:col-span-7 space-y-2.5">
+                <div className="flex items-center justify-between pb-1 border-b border-zinc-900 text-xs font-bold text-zinc-400">
+                  <span>Menu Item Performance</span>
+                  <span>Contribution ({metric.toUpperCase()})</span>
+                </div>
+
+                <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
+                  {pieSlices.map((slice, idx) => {
+                    const isHovered = hoveredPieIndex === idx;
+
+                    return (
+                      <div
+                        key={slice.id}
+                        onMouseEnter={() => setHoveredPieIndex(idx)}
+                        onMouseLeave={() => setHoveredPieIndex(null)}
+                        onClick={() => {
+                          if (slice.racer) {
+                            setSelectedRacer(slice.racer);
+                          }
+                        }}
+                        className={`p-3 rounded-2xl border transition-all duration-200 ${
+                          isHovered
+                            ? 'bg-zinc-900 border-yellow-400/40 shadow-lg shadow-black/40 scale-[1.01]'
+                            : 'bg-zinc-900/40 border-zinc-800/80 hover:bg-zinc-900/80 hover:border-zinc-700'
+                        } ${slice.racer ? 'cursor-pointer' : ''}`}
+                      >
+                        <div className="flex items-center justify-between gap-3 mb-1.5">
+                          {/* Item identity */}
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {/* Color Dot */}
+                            <span
+                              className="w-3 h-3 rounded-full shrink-0 shadow-sm"
+                              style={{ backgroundColor: slice.color }}
+                            />
+
+                            {/* Thumbnail or Fallback */}
+                            {slice.imageUrl ? (
+                              <div className="w-7 h-7 rounded-lg overflow-hidden shrink-0 border border-zinc-800">
+                                <img
+                                  src={slice.imageUrl}
+                                  alt={slice.name}
+                                  className="w-full h-full object-cover"
+                                  onError={(e) => {
+                                    (e.target as HTMLImageElement).src =
+                                      'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500';
+                                  }}
+                                />
+                              </div>
+                            ) : (
+                              <div className="w-7 h-7 rounded-lg bg-zinc-800 flex items-center justify-center shrink-0 text-zinc-500">
+                                <PieChart className="w-3.5 h-3.5" />
+                              </div>
+                            )}
+
+                            {/* Name & Badge */}
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-xs md:text-sm font-bold text-white truncate block">
+                                  {slice.name}
+                                </span>
+                                {slice.foodType && (
+                                  <span
+                                    className={`w-2 h-2 rounded-full shrink-0 ${
+                                      slice.foodType === 'veg' ? 'bg-emerald-500' : 'bg-rose-500'
+                                    }`}
+                                    title={slice.foodType === 'veg' ? 'Veg' : 'Non-Veg'}
+                                  />
+                                )}
+                              </div>
+                              {slice.racer && (
+                                <span className="text-[10px] text-zinc-500 font-medium">
+                                  Rank #{slice.racer.rank} • {slice.racer.orderCount} orders
+                                </span>
+                              )}
+                              {slice.isOthers && (
+                                <span className="text-[10px] text-zinc-500 font-medium">
+                                  Combined stats of {slice.othersCount} smaller items
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Value & Percentage */}
+                          <div className="text-right shrink-0">
+                            <span className="text-xs md:text-sm font-black text-yellow-400 block font-mono">
+                              {formatMetricValue(slice.value, metric)}
+                            </span>
+                            <span className="text-[11px] font-bold text-zinc-400">
+                              {slice.percentage.toFixed(1)}%
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Progress Bar */}
+                        <div className="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-300"
+                            style={{
+                              width: `${Math.min(slice.percentage, 100)}%`,
+                              backgroundColor: slice.color
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* =========================================================================
           RACER DETAIL MODAL

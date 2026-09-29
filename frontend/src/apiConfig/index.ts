@@ -1172,6 +1172,21 @@ export const fetchRecipeTransactions = async (recipeId: number): Promise<RecipeT
   return data;
 };
 
+/**
+ * Fetches all recipe transactions across the kitchen.
+ */
+export const fetchAllRecipeTransactions = async (): Promise<RecipeTransactionDto[]> => {
+  const response = await fetch(`${BASE_URL}/api/admin/recipes/transactions/all`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json().catch(() => []);
+  if (!response.ok) {
+    return [];
+  }
+  return Array.isArray(data) ? data : [];
+};
+
 
 
 
