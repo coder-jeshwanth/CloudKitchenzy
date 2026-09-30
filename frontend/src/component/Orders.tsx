@@ -20,7 +20,8 @@ import {
   Loader2,
   Pencil,
   ChevronRight,
-  Filter
+  Filter,
+  SlidersHorizontal
 } from 'lucide-react';
 import {
   fetchOrdersAll,
@@ -190,6 +191,9 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
   const [mobileCardMetric, setMobileCardMetric] = useState<Record<string, 'profit' | 'sales'>>({});
   const [isMobileCartOpen, setIsMobileCartOpen] = useState<boolean>(false);
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState<boolean>(false);
+  const [mobileOrderView, setMobileOrderView] = useState<'create' | 'history'>('create');
+  const [foodTypeFilter, setFoodTypeFilter] = useState<'ALL' | 'veg' | 'non-veg' | 'egg'>('ALL');
+  const [priceSortOrder, setPriceSortOrder] = useState<'none' | 'low-high' | 'high-low'>('none');
 
   // State: Modals & Collapsible Sections
   const [detailModalItem, setDetailModalItem] = useState<FoodItem | null>(null);
@@ -846,7 +850,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
   };
 
   const filteredFoodItems = useMemo(() => {
-    return foodItems.filter(item => {
+    let list = foodItems.filter(item => {
       const matchesCategory =
         selectedCategory === 'ALL' ||
         (item.categoryIds && item.categoryIds.includes(selectedCategory)) ||
@@ -857,9 +861,29 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
         item.name.toLowerCase().includes(menuSearchQuery.toLowerCase()) ||
         (item.description && item.description.toLowerCase().includes(menuSearchQuery.toLowerCase()));
 
-      return matchesCategory && matchesSearch;
+      const matchesType =
+        foodTypeFilter === 'ALL' ||
+        (item.foodType && item.foodType.toLowerCase() === foodTypeFilter.toLowerCase());
+
+      return matchesCategory && matchesSearch && matchesType;
     });
-  }, [foodItems, selectedCategory, menuSearchQuery]);
+
+    if (priceSortOrder === 'low-high') {
+      list = [...list].sort((a, b) => {
+        const pA = getItemPriceForMode(a, selectedOrderMode);
+        const pB = getItemPriceForMode(b, selectedOrderMode);
+        return pA - pB;
+      });
+    } else if (priceSortOrder === 'high-low') {
+      list = [...list].sort((a, b) => {
+        const pA = getItemPriceForMode(a, selectedOrderMode);
+        const pB = getItemPriceForMode(b, selectedOrderMode);
+        return pB - pA;
+      });
+    }
+
+    return list;
+  }, [foodItems, selectedCategory, menuSearchQuery, foodTypeFilter, priceSortOrder, selectedOrderMode]);
 
   // Filtered Orders List: Channel / Platform Filter & Latest Orders First
   const filteredOrders = useMemo(() => {
@@ -957,12 +981,71 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
     return it.imageUrl || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500';
   };
 
-  /* ========================================================================= */
-  /* VIEW 1: POS / ORDER CREATION (Add Order Mode)                              */
-  /* ========================================================================= */
-  if (isCreatingOrder) {
-    return (
-      <div className="flex flex-col h-[calc(100vh-100px)] space-y-4 animate-fade-in">
+  // Mobile platform channel definitions - dynamically loaded from backend
+  const mobilePlatforms = useMemo(() => {
+    if (deliveryApps && deliveryApps.length > 0) {
+      return deliveryApps.map(app => {
+        const key = app.name.toLowerCase().replace(/\s+/g, '');
+        return {
+          id: app.id,
+          key,
+          name: app.name,
+          mode: app.name,
+          imageUrl: app.imageUrl || (app as any).logoUrl || ''
+        };
+      });
+    }
+
+    // Default fallback only if apps haven't loaded yet
+    return [
+      { key: 'zomato', name: 'Zomato', mode: 'Zomato', imageUrl: '' },
+      { key: 'swiggy', name: 'Swiggy', mode: 'Swiggy', imageUrl: '' },
+      { key: 'hungryyard', name: 'HungryYard', mode: 'HungryYard', imageUrl: '' }
+    ];
+  }, [deliveryApps]);
+
+  const renderPlatformLogo = (key: string, imageUrl?: string) => {
+    if (imageUrl) {
+      return (
+        <img
+          src={imageUrl}
+          alt={key}
+          className="w-7 h-7 rounded-lg object-contain bg-white/5 p-0.5"
+          onError={(e) => {
+            (e.target as HTMLElement).style.display = 'none';
+          }}
+        />
+      );
+    }
+    switch (key.toLowerCase()) {
+      case 'zomato':
+        return (
+          <div className="w-7 h-7 rounded-lg bg-[#cb202d] flex items-center justify-center text-white font-black text-[8.5px] tracking-tighter shadow-sm select-none">
+            zomato
+          </div>
+        );
+      case 'swiggy':
+        return (
+          <div className="w-7 h-7 rounded-lg bg-[#fc8019] flex items-center justify-center text-white shadow-sm select-none">
+            <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4">
+              <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
+            </svg>
+          </div>
+        );
+      case 'hungryyard':
+      default:
+        return (
+          <div className="w-7 h-7 rounded-lg bg-black border border-yellow-400/60 flex flex-col items-center justify-center p-0.5 shadow-sm select-none">
+            <span className="text-[6.5px] font-black text-yellow-400 leading-none">HUNGRY</span>
+            <span className="text-[6px] font-black text-white leading-none">YARD</span>
+          </div>
+        );
+    }
+  };
+
+
+  const renderDesktopPOS = () => (
+    <div className="flex flex-col h-[calc(100vh-100px)] space-y-4 animate-fade-in">
         {/* Top Action Bar */}
         <div className="flex items-center gap-2.5 bg-zinc-950 p-2.5 sm:p-4 rounded-2xl border border-zinc-900 shadow-sm">
           <button
@@ -1448,684 +1531,11 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
           </div>
 
         </div>
-
-        {/* ========================================================================= */}
-        {/* Mobile / Tablet POS Layout (< lg)                                         */}
-        {/* ========================================================================= */}
-        <div className="flex lg:hidden flex-col flex-1 min-h-0 overflow-hidden relative rounded-2xl bg-zinc-950/60 border border-zinc-900">
-          
-          {/* Top Channel Mode Selector (Only Platform Images/Icons, No Names) */}
-          <div className="flex items-center gap-2 overflow-x-auto p-2 border-b border-zinc-900 bg-zinc-950/90 no-scrollbar select-none shrink-0">
-            {deliveryApps.map((app) => (
-              <button
-                key={app.id || app.name}
-                type="button"
-                onClick={() => setSelectedOrderMode(app.name)}
-                title={app.name}
-                className={`w-9 h-9 rounded-xl transition flex items-center justify-center shrink-0 cursor-pointer p-1.5 ${
-                  selectedOrderMode.toLowerCase() === app.name.toLowerCase()
-                    ? 'bg-zinc-800 border-2 border-yellow-400 shadow-md shadow-yellow-400/20 scale-105'
-                    : 'bg-zinc-900 border border-zinc-800 hover:border-zinc-700'
-                }`}
-              >
-                {app.imageUrl ? (
-                  <img src={app.imageUrl} alt={app.name} className="w-full h-full rounded-md object-contain" />
-                ) : (
-                  <Bike className="w-4 h-4 text-zinc-300" />
-                )}
-              </button>
-            ))}
-          </div>
-
-          {/* Horizontal Category Bar (In one line, horizontal scroll, no-scrollbar, full names) */}
-          <div className="flex items-center gap-2 overflow-x-auto p-2 border-b border-zinc-900 bg-zinc-950/70 no-scrollbar select-none shrink-0">
-            <button
-              type="button"
-              onClick={() => setSelectedCategory('ALL')}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 shrink-0 ${
-                selectedCategory === 'ALL'
-                  ? 'bg-yellow-400 text-black shadow-md shadow-yellow-400/20'
-                  : 'bg-zinc-900 text-zinc-400 hover:text-white border border-zinc-800'
-              }`}
-            >
-              <span>All Items</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
-                selectedCategory === 'ALL' ? 'bg-black/20 text-black' : 'bg-zinc-800 text-zinc-400'
-              }`}>
-                {foodItems.length}
-              </span>
-            </button>
-
-            {categories.map((cat) => {
-              const count = foodItems.filter(
-                item =>
-                  (item.categoryIds && item.categoryIds.includes(cat.id)) ||
-                  (item.categories && item.categories.some(c => c.id === cat.id))
-              ).length;
-              const isSelected = selectedCategory === cat.id;
-
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => setSelectedCategory(cat.id)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 shrink-0 ${
-                    isSelected
-                      ? 'bg-yellow-400 text-black shadow-md shadow-yellow-400/20'
-                      : 'bg-zinc-900 text-zinc-400 hover:text-white border border-zinc-800'
-                  }`}
-                >
-                  <span>{cat.name}</span>
-                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
-                    isSelected ? 'bg-black/20 text-black' : 'bg-zinc-800 text-zinc-400'
-                  }`}>
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Food Items Vertical Scroll (Full Width on Mobile) */}
-          <div className="flex-1 flex flex-col min-w-0 overflow-y-auto p-2 sm:p-3 space-y-2.5">
-            {isLoadingMenu ? (
-              <div className="flex items-center justify-center py-20 text-zinc-500 text-sm">
-                Loading menu items...
-              </div>
-            ) : filteredFoodItems.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-20 text-zinc-500 text-center px-4">
-                <Utensils className="w-10 h-10 mb-2 stroke-1 opacity-50" />
-                <p className="text-xs font-semibold">No food items found.</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {filteredFoodItems.map((item) => {
-                  const hasVar = Boolean(item.isVariant && item.variants && item.variants.length > 0);
-                  const price = getItemPriceForMode(item, selectedOrderMode);
-                  const profit = getItemProfitForMode(item, selectedOrderMode);
-                  const cartQuantityTotal = cartItems
-                    .filter(c => c.foodItemId === item.id)
-                    .reduce((sum, c) => sum + c.quantity, 0);
-
-                  return (
-                    <div
-                      key={item.id}
-                      onClick={() => handleAddToCart(item)}
-                      className={`flex items-center gap-2.5 p-2 rounded-xl border transition cursor-pointer select-none ${
-                        cartQuantityTotal > 0
-                          ? 'bg-zinc-900/90 border-yellow-400 shadow-sm shadow-yellow-400/10'
-                          : 'bg-zinc-900/40 hover:bg-zinc-900/70 border-zinc-800/80'
-                      }`}
-                    >
-                      {/* Food Image */}
-                      <div className="relative w-16 h-16 rounded-lg overflow-hidden bg-zinc-950 border border-zinc-800 flex-shrink-0">
-                        <img
-                          src={item.imageUrl || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500'}
-                          alt={item.name}
-                          className="w-full h-full object-cover"
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500';
-                          }}
-                        />
-                        {/* Veg/Non-veg dot */}
-                        <div className="absolute top-1 left-1 bg-zinc-950/90 rounded p-0.5">
-                          {(item.foodType === 'veg' || !item.foodType) && (
-                            <div className="w-2.5 h-2.5 border border-emerald-600 flex items-center justify-center rounded-sm bg-emerald-950/20">
-                              <div className="w-1 h-1 rounded-full bg-emerald-500" />
-                            </div>
-                          )}
-                          {(item.foodType === 'non-veg' || item.foodType === 'nonVeg' as any || item.foodType === 'nonveg' as any) && (
-                            <div className="w-2.5 h-2.5 border border-rose-600 flex items-center justify-center rounded-sm bg-rose-950/20">
-                              <div className="w-1 h-1 rounded-full bg-rose-500" />
-                            </div>
-                          )}
-                          {(item.foodType === 'egg' || item.foodType === 'EGG' as any) && (
-                            <div className="w-2.5 h-2.5 border border-amber-500 flex items-center justify-center rounded-sm bg-amber-950/20">
-                              <div className="w-1 h-1 rounded-full bg-amber-400" />
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Info */}
-                      <div className="flex-1 min-w-0">
-                        <h4 className="text-xs font-bold text-white truncate">
-                          {item.name}
-                        </h4>
-                        {hasVar ? (
-                          <span className="inline-block text-[9px] text-yellow-400 font-semibold bg-yellow-400/10 px-1 py-0.2 rounded border border-yellow-400/20 mt-0.5">
-                            {item.variants?.length} Options
-                          </span>
-                        ) : (
-                          <p className="text-[10px] text-zinc-400 truncate mt-0.5">
-                            {item.description || 'Specialty item'}
-                          </p>
-                        )}
-                        <div className="flex items-center gap-1.5 mt-1">
-                          <span className="text-xs font-extrabold text-yellow-400">
-                            {hasVar ? 'from ₹' + price : '₹' + price}
-                          </span>
-                          {profit > 0 && (
-                            <span className="text-[9px] font-semibold text-emerald-400">
-                              (₹{profit} profit)
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Add / Count Button */}
-                      <div className="flex-shrink-0">
-                        {cartQuantityTotal > 0 ? (
-                          <div className="flex flex-col items-center">
-                            <span className="bg-yellow-400 text-black font-extrabold text-[10px] px-2 py-0.5 rounded-full shadow">
-                              {cartQuantityTotal} in bill
-                            </span>
-                          </div>
-                        ) : (
-                          <div className="w-7 h-7 rounded-lg bg-yellow-400 text-black flex items-center justify-center font-black shadow-sm">
-                            <Plus className="w-4 h-4 stroke-[3]" />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Bottom Sticky Next Bar */}
-          {cartItems.length > 0 && !isMobileCartOpen && (
-            <div className="p-3 bg-zinc-950/95 border-t border-zinc-900 shrink-0 flex items-center justify-between gap-3 shadow-2xl backdrop-blur-md">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-yellow-400/10 border border-yellow-400/20 flex items-center justify-center text-yellow-400 shrink-0">
-                  <ShoppingBag className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-black text-white font-mono">
-                      ₹{grandTotal}
-                    </span>
-                    {totalCartProfit > 0 && (
-                      <span className="text-[10px] font-bold text-emerald-400">
-                        (+₹{totalCartProfit})
-                      </span>
-                    )}
-                  </div>
-                  <span className="text-[10px] text-zinc-400 truncate block">
-                    {totalCartQuantity} {totalCartQuantity === 1 ? 'item' : 'items'} in bill
-                  </span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsMobileCartOpen(true)}
-                className="px-6 py-2.5 bg-yellow-400 hover:bg-yellow-500 text-black font-extrabold rounded-xl text-xs transition flex items-center gap-1.5 shadow-md shadow-yellow-400/20 active:scale-95 cursor-pointer shrink-0"
-              >
-                <span>Next</span>
-                <ChevronRight className="w-4 h-4 stroke-[3]" />
-              </button>
-            </div>
-          )}
-
-          {/* Mobile Cart / Bill Drawer Modal */}
-          {isMobileCartOpen && (
-            <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/80 backdrop-blur-sm animate-fade-in">
-              <div 
-                className="w-full max-h-[88vh] bg-zinc-950 border-t border-zinc-800 rounded-t-3xl flex flex-col overflow-hidden shadow-2xl animate-slide-up"
-              >
-                {/* Drawer Header */}
-                <div className="flex items-center justify-between p-4 border-b border-zinc-900 bg-zinc-950">
-                  <div className="flex items-center gap-2">
-                    <ShoppingBag className="w-5 h-5 text-yellow-400" />
-                    <div>
-                      <h3 className="text-sm font-bold text-white">Bill Overview</h3>
-                      <p className="text-[11px] text-zinc-400">
-                        {cartItems.length} {cartItems.length === 1 ? 'item' : 'items'} • Mode: <span className="text-yellow-400 font-semibold">{selectedOrderMode}</span>
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsMobileCartOpen(false)}
-                    className="p-1.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-xl text-zinc-400 hover:text-white transition cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Drawer Scrollable Content */}
-                <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                  {/* Platform / Order Mode Selector */}
-                  <div className="space-y-1.5">
-                    <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block">
-                      Platform Channel:
-                    </label>
-                    <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-                      {deliveryApps.map((app) => (
-                        <button
-                          key={app.id || app.name}
-                          type="button"
-                          onClick={() => setSelectedOrderMode(app.name)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap ${
-                            selectedOrderMode.toLowerCase() === app.name.toLowerCase()
-                              ? 'bg-yellow-400 text-black shadow-md'
-                              : 'bg-zinc-900 text-zinc-400 border border-zinc-800'
-                          }`}
-                        >
-                          {app.imageUrl ? (
-                            <img src={app.imageUrl} alt={app.name} className="w-3.5 h-3.5 rounded object-contain" />
-                          ) : (
-                            <Bike className="w-3.5 h-3.5" />
-                          )}
-                          <span>{app.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Customer Details: ONLY IF OFFLINE */}
-                  {selectedOrderMode.toLowerCase() === 'offline' && (
-                    <div className="space-y-2.5 p-3 rounded-2xl bg-zinc-900/50 border border-zinc-800/80">
-                      <span className="text-[11px] font-bold text-zinc-300 uppercase tracking-wider block">
-                        Customer & Delivery Details
-                      </span>
-                      <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="text"
-                          placeholder="Customer Name"
-                          value={customerName}
-                          onChange={(e) => setCustomerName(e.target.value)}
-                          className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs focus:outline-none focus:border-yellow-400"
-                        />
-                        <input
-                          type="text"
-                          placeholder="Phone / Table"
-                          value={customerPhone}
-                          onChange={(e) => setCustomerPhone(e.target.value)}
-                          className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs focus:outline-none focus:border-yellow-400"
-                        />
-                      </div>
-                      <input
-                        type="text"
-                        placeholder="Customer Address"
-                        value={customerAddress}
-                        onChange={(e) => setCustomerAddress(e.target.value)}
-                        className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs focus:outline-none focus:border-yellow-400"
-                      />
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="text-[10px] font-bold text-zinc-400 block mb-1">
-                            Delivery (+ Bill)
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            placeholder="0.00"
-                            value={deliveryCharge}
-                            onChange={(e) => setDeliveryCharge(e.target.value)}
-                            className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs focus:outline-none focus:border-yellow-400 font-mono"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[10px] font-bold text-zinc-400 block mb-1">
-                            Rest. Share (- Profit)
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            placeholder="0.00"
-                            value={restaurantDeliveryCharge}
-                            onChange={(e) => setRestaurantDeliveryCharge(e.target.value)}
-                            className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs focus:outline-none focus:border-yellow-400 font-mono"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Cart Items List */}
-                  <div className="space-y-2">
-                    <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block">
-                      Billed Items ({cartItems.length})
-                    </span>
-                    {cartItems.map((c) => (
-                      <div
-                        key={c.cartId}
-                        className="flex items-center justify-between p-2.5 bg-zinc-900/60 border border-zinc-900 rounded-xl gap-2.5"
-                      >
-                        <img
-                          src={c.imageUrl || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500'}
-                          alt={c.foodItemName}
-                          className="w-10 h-10 rounded-lg object-cover bg-zinc-950 border border-zinc-800 flex-shrink-0"
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500';
-                          }}
-                        />
-
-                        <div className="flex-1 min-w-0">
-                          <h5 className="text-xs font-bold text-white truncate">
-                            {c.foodItemName}
-                          </h5>
-                          {c.variantName && (
-                            <span className="inline-block text-[9px] text-yellow-400 font-semibold bg-yellow-400/10 px-1.5 py-0.2 rounded border border-yellow-400/20">
-                              {c.variantName}
-                            </span>
-                          )}
-                          <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-zinc-400">
-                            <span>₹{c.unitPrice} each</span>
-                            {c.unitProfit > 0 && (
-                              <span className="text-emerald-400 font-semibold">(₹{c.unitProfit} profit)</span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateCartQuantity(c.cartId, -1)}
-                            className="p-1 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded transition cursor-pointer"
-                          >
-                            <Minus className="w-3 h-3" />
-                          </button>
-                          <span className="text-xs font-bold text-white px-1 min-w-[14px] text-center">
-                            {c.quantity}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateCartQuantity(c.cartId, 1)}
-                            className="p-1 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded transition cursor-pointer"
-                          >
-                            <Plus className="w-3 h-3" />
-                          </button>
-                        </div>
-
-                        <div className="text-right min-w-[50px]">
-                          <span className="text-xs font-extrabold text-white block">
-                            ₹{c.totalPrice}
-                          </span>
-                          {c.totalProfit > 0 && (
-                            <span className="text-[10px] font-bold text-zinc-400 block">
-                              +₹{c.totalProfit}
-                            </span>
-                          )}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveFromCart(c.cartId)}
-                          className="p-1 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Order Notes */}
-                  <div>
-                    <input
-                      type="text"
-                      placeholder="Special instructions / notes (optional)"
-                      value={orderNotes}
-                      onChange={(e) => setOrderNotes(e.target.value)}
-                      className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-yellow-400"
-                    />
-                  </div>
-                </div>
-
-                {/* Drawer Footer & Checkout */}
-                <div className="p-4 border-t border-zinc-900 bg-zinc-950 space-y-3">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="font-bold text-zinc-400">Total Profit:</span>
-                    <span className="text-sm font-black text-emerald-400 font-mono">
-                      ₹{totalCartProfit}
-                    </span>
-                  </div>
-
-                  {numericDeliveryCharge > 0 && (
-                    <div className="flex justify-between items-center text-xs text-zinc-400">
-                      <span>Delivery Charge:</span>
-                      <span className="font-mono text-yellow-400 font-bold">+₹{numericDeliveryCharge}</span>
-                    </div>
-                  )}
-
-                  <div className="flex justify-between items-center text-sm font-black text-white">
-                    <span>Grand Total:</span>
-                    <span className="text-xl text-yellow-400 font-mono">₹{grandTotal}</span>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={cartItems.length === 0 || isSubmittingOrder}
-                    onClick={handleProceedOrder}
-                    className="w-full py-3.5 bg-yellow-400 hover:bg-yellow-500 disabled:bg-zinc-800 disabled:text-zinc-500 text-black font-extrabold rounded-2xl text-sm transition shadow-lg shadow-yellow-400/20 flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed active:scale-[0.98]"
-                  >
-                    {isSubmittingOrder ? (
-                      <span>Placing Order...</span>
-                    ) : (
-                      <>
-                        <span>Confirm & Place Order</span>
-                        <span className="bg-black/20 px-2 py-0.5 rounded-lg text-xs font-black">
-                          ₹{grandTotal}
-                        </span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-        </div>
-
-        {/* MODAL: Variant Selection Picker */}
-        {variantModalItem && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-            <div className="relative w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-2xl p-5 shadow-2xl space-y-4">
-              <div className="flex justify-between items-center pb-2 border-b border-zinc-900">
-                <div>
-                  <h3 className="text-base font-bold text-white">Select Variant</h3>
-                  <p className="text-xs text-zinc-400">{variantModalItem.name}</p>
-                </div>
-                <button
-                  onClick={() => setVariantModalItem(null)}
-                  className="p-1 hover:bg-zinc-900 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <div className="space-y-2 max-h-64 overflow-y-auto">
-                {variantModalItem.variants?.map((v, idx) => {
-                  const vPrice = getItemPriceForMode(variantModalItem, selectedOrderMode, v);
-                  const vProfit = getItemProfitForMode(variantModalItem, selectedOrderMode, v);
-                  const vName = v.variantName || v.name || `Option ${idx + 1}`;
-                  const isSelected = selectedVariant ? (
-                    (selectedVariant.id && v.id && selectedVariant.id === v.id) ||
-                    (selectedVariant.name && selectedVariant.name === vName) ||
-                    (selectedVariant.variantName && selectedVariant.variantName === vName)
-                  ) : idx === 0;
-
-                  return (
-                    <div
-                      key={v.id || idx}
-                      onClick={() => setSelectedVariant(v)}
-                      className={'flex items-center justify-between p-3.5 rounded-xl border transition cursor-pointer ' + (
-                        isSelected
-                          ? 'bg-yellow-400/10 border-yellow-400 text-white shadow-sm'
-                          : 'bg-zinc-900/40 border-zinc-800 hover:border-zinc-700 text-zinc-300'
-                      )}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className={'w-4 h-4 rounded-full border flex items-center justify-center ' + (
-                          isSelected ? 'border-yellow-400 bg-yellow-400' : 'border-zinc-600'
-                        )}>
-                          {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-black" />}
-                        </div>
-                        <div>
-                          <span className="text-sm font-bold block text-white">{vName}</span>
-                          {vProfit > 0 && (
-                            <span className="text-[10px] font-semibold text-emerald-400">
-                              +₹{vProfit} profit
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <span className="text-sm font-extrabold text-yellow-400 font-mono">
-                        ₹{vPrice}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="flex items-center justify-between pt-2 border-t border-zinc-900">
-                <span className="text-xs font-bold text-zinc-400">Quantity</span>
-                <div className="flex items-center gap-2 bg-zinc-900 border border-zinc-800 rounded-xl p-1">
-                  <button
-                    type="button"
-                    onClick={() => setVariantQuantity(Math.max(1, variantQuantity - 1))}
-                    className="p-1 text-zinc-400 hover:text-white cursor-pointer"
-                  >
-                    <Minus className="w-3.5 h-3.5" />
-                  </button>
-                  <span className="text-xs font-bold text-white px-2">
-                    {variantQuantity}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setVariantQuantity(variantQuantity + 1)}
-                    className="p-1 text-zinc-400 hover:text-white cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setVariantModalItem(null)}
-                  className="flex-1 py-2 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-white text-xs font-bold rounded-xl cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleAddVariantToCart}
-                  className="flex-1 py-2 bg-yellow-400 hover:bg-yellow-500 text-black text-xs font-extrabold rounded-xl shadow-md cursor-pointer"
-                >
-                  Add to Cart
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {detailModalItem && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-            <div className="relative w-full max-w-lg bg-zinc-950 border border-zinc-800 rounded-2xl p-6 shadow-2xl space-y-4">
-              <div className="flex justify-between items-start">
-                <div className="flex items-center gap-3">
-                  <img
-                    src={detailModalItem.imageUrl || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500'}
-                    alt={detailModalItem.name}
-                    className="w-16 h-16 rounded-xl object-cover bg-zinc-900 border border-zinc-800"
-                  />
-                  <div>
-                    <h3 className="text-base font-bold text-white">{detailModalItem.name}</h3>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span className="text-xs font-semibold px-2 py-0.5 rounded bg-zinc-900 text-zinc-300 border border-zinc-800 uppercase">
-                        {detailModalItem.foodType}
-                      </span>
-                      <span className="text-xs font-bold text-yellow-400">
-                        {detailModalItem.isVariant ? 'Has Variants' : 'Base Price: ₹' + getItemPriceForMode(detailModalItem, 'Offline')}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-                <button
-                  onClick={() => setDetailModalItem(null)}
-                  className="p-1 hover:bg-zinc-900 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider mb-1">
-                  Description
-                </label>
-                <p className="text-xs text-zinc-300 leading-relaxed bg-zinc-900/40 p-3 rounded-xl border border-zinc-900">
-                  {detailModalItem.description || 'No detailed description available.'}
-                </p>
-              </div>
-
-              {detailModalItem.isVariant && detailModalItem.variants && detailModalItem.variants.length > 0 && (
-                <div>
-                  <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider mb-2">
-                    Variants & Prices Across Channels
-                  </label>
-                  <div className="border border-zinc-900 rounded-xl overflow-hidden text-xs">
-                    <table className="w-full text-left">
-                      <thead className="bg-zinc-900 text-zinc-400 font-semibold border-b border-zinc-800">
-                        <tr>
-                          <th className="p-2.5">Variant</th>
-                          <th className="p-2.5">Offline</th>
-                          {deliveryApps.map(a => (
-                            <th key={a.id} className="p-2.5">{a.name}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-zinc-900 text-zinc-300">
-                        {detailModalItem.variants.map((v, i) => (
-                          <tr key={i} className="hover:bg-zinc-900/30">
-                            <td className="p-2.5 font-bold text-white">{v.name}</td>
-                            <td className="p-2.5 font-semibold text-yellow-400">
-                              ₹{getItemPriceForMode(detailModalItem, 'Offline', v)}
-                            </td>
-                            {deliveryApps.map(a => (
-                              <td key={a.id} className="p-2.5">
-                                ₹{getItemPriceForMode(detailModalItem, a.name, v)}
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              <div className="flex justify-end pt-2">
-                <button
-                  type="button"
-                  onClick={() => setDetailModalItem(null)}
-                  className="px-5 py-2 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-white text-xs font-bold rounded-xl cursor-pointer"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
-    );
-  }
+  );
 
-  /* ========================================================================= */
-  /* VIEW 2: ORDERS MANAGEMENT                                                 */
-  /* Top Filters: Dropdown (All, Zomato, Swiggy, Ownly) + 2 Bubbles (Preparing, Completed) */
-  /* Search Bar + Add Order Button                                              */
-  /* ========================================================================= */
-  return (
-    <div className="space-y-4 animate-fade-in">
-      
-      {/* When NO orders exist in the entire system: Center Empty State */}
+  const renderDesktopDashboard = () => (
+    <>
       {!isLoadingOrders && orders.length === 0 ? (
         <div className="relative border border-dashed border-zinc-800/80 rounded-2xl p-16 flex flex-col items-center justify-center text-center bg-zinc-950/20 min-h-[450px]">
           <div className="w-20 h-20 rounded-3xl bg-zinc-900/80 border border-zinc-800 flex items-center justify-center text-yellow-400 mb-5 shadow-2xl">
@@ -2541,8 +1951,1043 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
           )}
         </div>
       )}
+    </>
+  );
 
 
+  const renderMobilePOS = () => (
+    <div className="flex flex-col w-full min-h-screen px-3 pt-2 pb-24 space-y-3 bg-black">
+      {/* 1. Platform Cards in a row (Strictly only platform names and images, no 'others') */}
+      <div className={`grid gap-2 ${
+        mobilePlatforms.length === 1
+          ? 'grid-cols-1'
+          : mobilePlatforms.length === 2
+          ? 'grid-cols-2'
+          : mobilePlatforms.length === 3
+          ? 'grid-cols-3'
+          : 'grid-cols-4'
+      }`}>
+        {mobilePlatforms.map((p) => {
+          const isSelected =
+            selectedOrderMode.toLowerCase() === p.mode.toLowerCase() ||
+            selectedOrderMode.toLowerCase() === p.name.toLowerCase();
+
+          return (
+            <button
+              key={p.key || p.name}
+              type="button"
+              onClick={() => setSelectedOrderMode(p.mode)}
+              className={`py-2 px-1.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-all select-none cursor-pointer active:scale-95 ${
+                isSelected
+                  ? 'bg-yellow-400 text-black border-2 border-yellow-400 shadow-md shadow-yellow-400/20'
+                  : 'bg-[#121214] text-white border border-zinc-800/80 hover:border-zinc-700'
+              }`}
+            >
+              {renderPlatformLogo(p.key, p.imageUrl)}
+              <span className={`text-[11px] tracking-tight truncate max-w-full ${
+                isSelected ? 'font-black text-black' : 'font-semibold text-zinc-300'
+              }`}>
+                {p.name}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 2. Search & Filter Bar */}
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            placeholder="Search food items..."
+            value={menuSearchQuery}
+            onChange={(e) => setMenuSearchQuery(e.target.value)}
+            className="w-full bg-[#121214] border border-zinc-800/90 text-white rounded-full pl-8 pr-7 py-2 text-xs placeholder:text-zinc-500 focus:outline-none focus:border-yellow-400/60"
+          />
+          {menuSearchQuery && (
+            <button
+              type="button"
+              onClick={() => setMenuSearchQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setIsMobileFilterOpen(true)}
+          className={`w-9 h-9 rounded-xl bg-[#121214] border flex items-center justify-center shrink-0 cursor-pointer transition-colors active:scale-95 ${
+            foodTypeFilter !== 'ALL' || priceSortOrder !== 'none'
+              ? 'border-yellow-400 text-yellow-400 shadow-sm shadow-yellow-400/20'
+              : 'border-zinc-800 text-zinc-300 hover:text-white hover:border-zinc-700'
+          }`}
+          title="Filter & Options"
+        >
+          <SlidersHorizontal className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* 3. Horizontal Category Scrolling Pills */}
+      <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 no-scrollbar select-none">
+        <div className="flex flex-col items-center shrink-0">
+          <button
+            type="button"
+            onClick={() => setSelectedCategory('ALL')}
+            className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1 ${
+              selectedCategory === 'ALL'
+                ? 'bg-yellow-400 text-black shadow-sm shadow-yellow-400/20'
+                : 'bg-[#141416] text-zinc-400 hover:text-white border border-zinc-800/80'
+            }`}
+          >
+            <span>All</span>
+          </button>
+          {selectedCategory === 'ALL' && (
+            <div className="w-5 h-0.5 bg-yellow-400 rounded-full mt-1" />
+          )}
+        </div>
+
+        {categories.map((cat) => {
+          const count = foodItems.filter(
+            item =>
+              (item.categoryIds && item.categoryIds.includes(cat.id)) ||
+              (item.categories && item.categories.some(c => c.id === cat.id))
+          ).length;
+          const isSelected = selectedCategory === cat.id;
+
+          return (
+            <div key={cat.id} className="flex flex-col items-center shrink-0">
+              <button
+                type="button"
+                onClick={() => setSelectedCategory(cat.id)}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+                  isSelected
+                    ? 'bg-yellow-400 text-black shadow-sm shadow-yellow-400/20'
+                    : 'bg-[#141416] text-zinc-400 hover:text-white border border-zinc-800/80'
+                }`}
+              >
+                <span>{cat.name}</span>
+                <span className={`text-[9.5px] px-1.5 py-0.2 rounded-full font-bold ${
+                  isSelected ? 'bg-black/20 text-black' : 'bg-[#222226] text-zinc-400'
+                }`}>
+                  {count}
+                </span>
+              </button>
+              {isSelected && (
+                <div className="w-5 h-0.5 bg-yellow-400 rounded-full mt-1" />
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* 4. Food Item Cards (Vertical List with professional font sizes & compact + icon) */}
+      <div className="space-y-2.5 pb-24">
+        {isLoadingMenu ? (
+          <div className="flex flex-col items-center justify-center py-16 text-zinc-500 gap-2">
+            <Loader2 className="w-6 h-6 animate-spin text-yellow-400" />
+            <span className="text-xs font-medium">Loading menu items...</span>
+          </div>
+        ) : filteredFoodItems.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-16 text-zinc-500 text-center px-4">
+            <Utensils className="w-8 h-8 mb-2 stroke-1 opacity-50" />
+            <p className="text-xs font-medium">No food items found.</p>
+          </div>
+        ) : (
+          filteredFoodItems.map((item) => {
+            const price = getItemPriceForMode(item, selectedOrderMode);
+            const profit = getItemProfitForMode(item, selectedOrderMode);
+            const cartQuantityTotal = cartItems
+              .filter(c => c.foodItemId === item.id)
+              .reduce((sum, c) => sum + c.quantity, 0);
+
+            return (
+              <div
+                key={item.id}
+                className={`flex items-center justify-between p-2.5 rounded-xl bg-[#121214] transition-all select-none gap-2.5 ${
+                  cartQuantityTotal > 0
+                    ? 'border border-yellow-400 shadow-sm shadow-yellow-400/10'
+                    : 'border border-zinc-800/80 hover:border-zinc-700'
+                }`}
+              >
+                {/* Food Image */}
+                <div className="relative w-16 h-16 rounded-xl overflow-hidden bg-zinc-950 border border-zinc-800/60 shrink-0">
+                  <img
+                    src={item.imageUrl || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500'}
+                    alt={item.name}
+                    className="w-full h-full object-cover"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500';
+                    }}
+                  />
+                </div>
+
+                {/* Info: Title, Price, Profit */}
+                <div className="flex-1 min-w-0 pr-1">
+                  <h4 className="text-white font-medium text-xs sm:text-sm leading-snug truncate">
+                    {item.name}
+                  </h4>
+                  <div className="flex items-baseline gap-1.5 mt-1">
+                    <span className="text-yellow-400 font-bold text-sm sm:text-base font-mono">
+                      ₹{price}
+                    </span>
+                    {profit > 0 && (
+                      <span className="text-emerald-400 font-medium text-[11px]">
+                        (₹{profit} profit)
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Right Action: Reduced size Plus button or Quantity Controller */}
+                <div className="shrink-0">
+                  {cartQuantityTotal > 0 ? (
+                    <div className="bg-yellow-400 text-black font-bold rounded-xl px-2 py-1 flex items-center gap-2 shadow-sm">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const target = cartItems.find(c => c.foodItemId === item.id);
+                          if (target) handleUpdateCartQuantity(target.cartId, -1);
+                        }}
+                        className="p-0.5 hover:bg-black/10 active:scale-90 rounded transition cursor-pointer"
+                        title="Decrease"
+                      >
+                        <Minus className="w-3.5 h-3.5 stroke-[2.5]" />
+                      </button>
+                      <span className="font-extrabold text-xs min-w-[14px] text-center select-none font-mono">
+                        {cartQuantityTotal}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const target = cartItems.find(c => c.foodItemId === item.id);
+                          if (target) {
+                            handleUpdateCartQuantity(target.cartId, 1);
+                          } else {
+                            handleAddToCart(item);
+                          }
+                        }}
+                        className="p-0.5 hover:bg-black/10 active:scale-90 rounded transition cursor-pointer"
+                        title="Increase"
+                      >
+                        <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleAddToCart(item)}
+                      className="w-8 h-8 rounded-xl bg-yellow-400 hover:bg-yellow-300 active:scale-90 text-black flex items-center justify-center font-bold shadow transition-transform cursor-pointer"
+                      title="Add to Bill"
+                    >
+                      <Plus className="w-4 h-4 stroke-[2.5]" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* 5. Bottom Sticky Cart Summary Bar */}
+      {cartItems.length > 0 && !isMobileCartOpen && (
+        <div className="fixed bottom-0 left-0 right-0 z-40 bg-[#121214]/95 backdrop-blur-md border-t border-zinc-800/90 px-3.5 py-2.5 flex items-center justify-between shadow-2xl">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-[#1c1c20] border border-zinc-800 flex items-center justify-center text-yellow-400 shrink-0">
+              <ShoppingBag className="w-4 h-4 stroke-[2]" />
+            </div>
+            <div className="flex flex-col min-w-0">
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-base font-bold text-white font-mono">
+                  ₹{grandTotal}
+                </span>
+                {totalCartProfit > 0 && (
+                  <span className="text-[11px] font-semibold text-emerald-400">
+                    (₹{totalCartProfit} profit)
+                  </span>
+                )}
+              </div>
+              <span className="text-[11px] text-zinc-400 font-medium">
+                {totalCartQuantity} {totalCartQuantity === 1 ? 'item' : 'items'} in bill
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsMobileCartOpen(true)}
+            className="px-5 py-2 bg-yellow-400 hover:bg-yellow-300 text-black font-bold rounded-xl text-xs sm:text-sm flex items-center gap-1.5 shadow-md shadow-yellow-400/20 active:scale-95 transition-transform cursor-pointer shrink-0"
+          >
+            <span>Next</span>
+            <ChevronRight className="w-4 h-4 stroke-[2.5]" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+
+
+  const renderMobileHistory = () => (
+    <div className="space-y-4 px-3.5 pt-3 pb-24 bg-black min-h-screen">
+      {/* Back to New Order header */}
+      <div className="flex items-center justify-between p-3 bg-zinc-950 border border-zinc-900 rounded-2xl">
+        <button
+          type="button"
+          onClick={() => setMobileOrderView('create')}
+          className="flex items-center gap-2 px-3.5 py-2 bg-yellow-400 text-black font-extrabold text-xs rounded-xl shadow cursor-pointer active:scale-95"
+        >
+          <ArrowLeft className="w-4 h-4 stroke-[3]" />
+          <span>Back to New Order</span>
+        </button>
+        <span className="text-xs font-bold text-zinc-400">Past Orders ({filteredOrders.length})</span>
+      </div>
+
+      {/* Mobile Platform Summary Cards */}
+      {deliveryApps.length > 0 && (
+        <div className="flex overflow-x-auto gap-3 pb-2 no-scrollbar select-none">
+          {deliveryApps.map((app) => {
+            const platformOrders = orders.filter(
+              (o) => o.orderMode.toLowerCase() === app.name.toLowerCase()
+            );
+            const orderCount = platformOrders.length;
+            const totalSales = platformOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
+            const totalProfit = platformOrders.reduce((sum, o) => {
+              const b = getOrderCostBreakdown(o);
+              return sum + b.netProfit;
+            }, 0);
+            const isSelected = selectedChannelFilter.toLowerCase() === app.name.toLowerCase();
+            const currentMetric = mobileCardMetric[app.name] || 'profit';
+
+            return (
+              <div
+                key={app.id}
+                onClick={() => {
+                  setMobileCardMetric(prev => ({
+                    ...prev,
+                    [app.name]: prev[app.name] === 'sales' ? 'profit' : 'sales'
+                  }));
+                }}
+                className={`min-w-[175px] max-w-[210px] flex-shrink-0 p-3 rounded-2xl border transition-all duration-200 cursor-pointer shadow-sm flex flex-col justify-between space-y-2.5 active:scale-95 ${
+                  isSelected
+                    ? 'bg-zinc-900 border-yellow-400 shadow-md shadow-yellow-400/10'
+                    : 'bg-zinc-950 border-zinc-900 hover:border-zinc-800'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {app.imageUrl ? (
+                      <img
+                        src={app.imageUrl}
+                        alt={app.name}
+                        className="w-7 h-7 rounded-lg object-contain bg-zinc-900 border border-zinc-800 p-0.5 flex-shrink-0"
+                      />
+                    ) : (
+                      <div className="w-7 h-7 rounded-lg bg-yellow-400/10 border border-yellow-400/20 flex items-center justify-center flex-shrink-0">
+                        <Bike className="w-4 h-4 text-yellow-400" />
+                      </div>
+                    )}
+                    <span className="text-xs font-bold text-white truncate">{app.name}</span>
+                  </div>
+                  <span className="text-[10px] font-bold text-zinc-400 bg-zinc-900/90 px-1.5 py-0.5 rounded-lg border border-zinc-800 flex-shrink-0">
+                    {orderCount}
+                  </span>
+                </div>
+
+                <div className="pt-2 border-t border-zinc-900/80">
+                  <span className="text-[10px] uppercase font-bold tracking-wider text-zinc-400 block">
+                    {currentMetric === 'profit' ? 'Total Profit' : 'Total Sales'}
+                  </span>
+                  <div className="mt-0.5">
+                    {currentMetric === 'profit' ? (
+                      <span className="text-base font-black text-emerald-400 font-mono tracking-tight block">
+                        ₹{Math.round(totalProfit * 100) / 100}
+                      </span>
+                    ) : (
+                      <span className="text-base font-black text-yellow-400 font-mono tracking-tight block">
+                        ₹{Math.round(totalSales * 100) / 100}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Date Filter & Search for Mobile History */}
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <select
+            value={selectedChannelFilter}
+            onChange={(e) => setSelectedChannelFilter(e.target.value)}
+            className="w-full bg-zinc-900 border border-zinc-800 text-white font-bold text-xs rounded-xl pl-3 pr-8 py-2.5 appearance-none"
+          >
+            <option value="ALL">All Platforms ({filteredOrders.length})</option>
+            {deliveryApps.map(app => (
+              <option key={app.id} value={app.name}>{app.name}</option>
+            ))}
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 w-3.5 h-3.5" />
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setIsMobileFilterOpen(true)}
+          className="p-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-zinc-300 hover:text-white"
+        >
+          <Filter className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Orders list cards */}
+      {isLoadingOrders ? (
+        <div className="py-20 text-center text-zinc-500 text-sm">
+          Loading orders...
+        </div>
+      ) : filteredOrders.length === 0 ? (
+        <div className="py-16 text-center text-zinc-500 text-sm bg-zinc-950/40 border border-dashed border-zinc-900 rounded-2xl">
+          No orders found for the selected date range.
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filteredOrders.map(order => {
+            const breakdown = getOrderCostBreakdown(order);
+            return (
+              <div
+                key={order.id}
+                onClick={() => {
+                  setExpandedOrderItems(new Set());
+                  setReceiptOrder(order);
+                }}
+                className="bg-zinc-950 border border-zinc-900 rounded-2xl p-4 space-y-3 shadow-md cursor-pointer active:scale-[0.99]"
+              >
+                <div className="flex items-center justify-between pb-2 border-b border-zinc-900">
+                  <div>{getModeBadge(order.orderMode)}</div>
+                  <div className="flex items-center gap-1.5 text-xs text-zinc-300 bg-zinc-900 px-2.5 py-1 rounded-xl">
+                    <Clock className="w-3.5 h-3.5 text-yellow-400" />
+                    <span>{formatOrderTime(order.createdAt)}</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="text-xs text-zinc-400">Order #{order.orderNumber}</span>
+                    <p className="text-xs text-zinc-300 font-medium">
+                      {order.items?.length || 0} items
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-base font-black text-yellow-400 font-mono block">
+                      ₹{order.totalAmount}
+                    </span>
+                    <span className="text-xs font-bold text-emerald-400 block">
+                      +₹{breakdown.netProfit} profit
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+
+  return (
+    <div className="space-y-4 animate-fade-in">
+      {/* 1. DESKTOP VIEW (hidden lg:block) */}
+      <div className="hidden lg:block">
+        {isCreatingOrder ? renderDesktopPOS() : renderDesktopDashboard()}
+      </div>
+
+      {/* 2. MOBILE VIEW (block lg:hidden) - EXACT DESIGN FROM SCREENSHOT */}
+      <div className="block lg:hidden">
+        {mobileOrderView === 'create' ? renderMobilePOS() : renderMobileHistory()}
+      </div>
+
+      {/* 3. SHARED MODALS */}
+      {isMobileCartOpen && (
+            <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/80 backdrop-blur-sm animate-fade-in">
+              <div 
+                className="w-full max-h-[88vh] bg-zinc-950 border-t border-zinc-800 rounded-t-3xl flex flex-col overflow-hidden shadow-2xl animate-slide-up"
+              >
+                {/* Drawer Header */}
+                <div className="flex items-center justify-between p-4 border-b border-zinc-900 bg-zinc-950">
+                  <div className="flex items-center gap-2">
+                    <ShoppingBag className="w-5 h-5 text-yellow-400" />
+                    <div>
+                      <h3 className="text-sm font-bold text-white">Bill Overview</h3>
+                      <p className="text-[11px] text-zinc-400">
+                        {cartItems.length} {cartItems.length === 1 ? 'item' : 'items'} • Mode: <span className="text-yellow-400 font-semibold">{selectedOrderMode}</span>
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsMobileCartOpen(false)}
+                    className="p-1.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-xl text-zinc-400 hover:text-white transition cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Drawer Scrollable Content */}
+                <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                  {/* Platform / Order Mode Selector */}
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block">
+                      Platform Channel:
+                    </label>
+                    <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                      {deliveryApps.map((app) => (
+                        <button
+                          key={app.id || app.name}
+                          type="button"
+                          onClick={() => setSelectedOrderMode(app.name)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap ${
+                            selectedOrderMode.toLowerCase() === app.name.toLowerCase()
+                              ? 'bg-yellow-400 text-black shadow-md'
+                              : 'bg-zinc-900 text-zinc-400 border border-zinc-800'
+                          }`}
+                        >
+                          {app.imageUrl ? (
+                            <img src={app.imageUrl} alt={app.name} className="w-3.5 h-3.5 rounded object-contain" />
+                          ) : (
+                            <Bike className="w-3.5 h-3.5" />
+                          )}
+                          <span>{app.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Customer Details: ONLY IF OFFLINE */}
+                  {selectedOrderMode.toLowerCase() === 'offline' && (
+                    <div className="space-y-2.5 p-3 rounded-2xl bg-zinc-900/50 border border-zinc-800/80">
+                      <span className="text-[11px] font-bold text-zinc-300 uppercase tracking-wider block">
+                        Customer & Delivery Details
+                      </span>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          placeholder="Customer Name"
+                          value={customerName}
+                          onChange={(e) => setCustomerName(e.target.value)}
+                          className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs focus:outline-none focus:border-yellow-400"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Phone / Table"
+                          value={customerPhone}
+                          onChange={(e) => setCustomerPhone(e.target.value)}
+                          className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs focus:outline-none focus:border-yellow-400"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Customer Address"
+                        value={customerAddress}
+                        onChange={(e) => setCustomerAddress(e.target.value)}
+                        className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs focus:outline-none focus:border-yellow-400"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[10px] font-bold text-zinc-400 block mb-1">
+                            Delivery (+ Bill)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            placeholder="0.00"
+                            value={deliveryCharge}
+                            onChange={(e) => setDeliveryCharge(e.target.value)}
+                            className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs focus:outline-none focus:border-yellow-400 font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] font-bold text-zinc-400 block mb-1">
+                            Rest. Share (- Profit)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            placeholder="0.00"
+                            value={restaurantDeliveryCharge}
+                            onChange={(e) => setRestaurantDeliveryCharge(e.target.value)}
+                            className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs focus:outline-none focus:border-yellow-400 font-mono"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Cart Items List */}
+                  <div className="space-y-2">
+                    <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block">
+                      Billed Items ({cartItems.length})
+                    </span>
+                    {cartItems.map((c) => (
+                      <div
+                        key={c.cartId}
+                        className="flex items-center justify-between p-2.5 bg-zinc-900/60 border border-zinc-900 rounded-xl gap-2.5"
+                      >
+                        <img
+                          src={c.imageUrl || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500'}
+                          alt={c.foodItemName}
+                          className="w-10 h-10 rounded-lg object-cover bg-zinc-950 border border-zinc-800 flex-shrink-0"
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500';
+                          }}
+                        />
+
+                        <div className="flex-1 min-w-0">
+                          <h5 className="text-xs font-bold text-white truncate">
+                            {c.foodItemName}
+                          </h5>
+                          {c.variantName && (
+                            <span className="inline-block text-[9px] text-yellow-400 font-semibold bg-yellow-400/10 px-1.5 py-0.2 rounded border border-yellow-400/20">
+                              {c.variantName}
+                            </span>
+                          )}
+                          <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-zinc-400">
+                            <span>₹{c.unitPrice} each</span>
+                            {c.unitProfit > 0 && (
+                              <span className="text-emerald-400 font-semibold">(₹{c.unitProfit} profit)</span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateCartQuantity(c.cartId, -1)}
+                            className="p-1 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded transition cursor-pointer"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="text-xs font-bold text-white px-1 min-w-[14px] text-center">
+                            {c.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateCartQuantity(c.cartId, 1)}
+                            className="p-1 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded transition cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+
+                        <div className="text-right min-w-[50px]">
+                          <span className="text-xs font-extrabold text-white block">
+                            ₹{c.totalPrice}
+                          </span>
+                          {c.totalProfit > 0 && (
+                            <span className="text-[10px] font-bold text-zinc-400 block">
+                              +₹{c.totalProfit}
+                            </span>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveFromCart(c.cartId)}
+                          className="p-1 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Order Notes */}
+                  <div>
+                    <input
+                      type="text"
+                      placeholder="Special instructions / notes (optional)"
+                      value={orderNotes}
+                      onChange={(e) => setOrderNotes(e.target.value)}
+                      className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-yellow-400"
+                    />
+                  </div>
+                </div>
+
+                {/* Drawer Footer & Checkout */}
+                <div className="p-4 border-t border-zinc-900 bg-zinc-950 space-y-3">
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="font-bold text-zinc-400">Total Profit:</span>
+                    <span className="text-sm font-black text-emerald-400 font-mono">
+                      ₹{totalCartProfit}
+                    </span>
+                  </div>
+
+                  {numericDeliveryCharge > 0 && (
+                    <div className="flex justify-between items-center text-xs text-zinc-400">
+                      <span>Delivery Charge:</span>
+                      <span className="font-mono text-yellow-400 font-bold">+₹{numericDeliveryCharge}</span>
+                    </div>
+                  )}
+
+                  <div className="flex justify-between items-center text-sm font-black text-white">
+                    <span>Grand Total:</span>
+                    <span className="text-xl text-yellow-400 font-mono">₹{grandTotal}</span>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={cartItems.length === 0 || isSubmittingOrder}
+                    onClick={handleProceedOrder}
+                    className="w-full py-3.5 bg-yellow-400 hover:bg-yellow-500 disabled:bg-zinc-800 disabled:text-zinc-500 text-black font-extrabold rounded-2xl text-sm transition shadow-lg shadow-yellow-400/20 flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed active:scale-[0.98]"
+                  >
+                    {isSubmittingOrder ? (
+                      <span>Placing Order...</span>
+                    ) : (
+                      <>
+                        <span>Confirm & Place Order</span>
+                        <span className="bg-black/20 px-2 py-0.5 rounded-lg text-xs font-black">
+                          ₹{grandTotal}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+      {/* Mobile Filter & Options Drawer */}
+      {isMobileFilterOpen && (
+        <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/80 backdrop-blur-sm animate-fade-in">
+          <div className="w-full bg-[#121214] border-t border-zinc-800 rounded-t-3xl p-5 space-y-5 shadow-2xl animate-slide-up max-h-[85vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-800">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-5 h-5 text-yellow-400" />
+                <h3 className="text-base font-bold text-white">Filter & Options</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsMobileFilterOpen(false)}
+                className="p-1.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-xl text-zinc-400 hover:text-white transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Switch to Past Orders Button */}
+            <div className="p-3 bg-zinc-900/70 border border-zinc-800 rounded-2xl flex items-center justify-between">
+              <div>
+                <span className="text-sm font-bold text-white block">Orders History</span>
+                <span className="text-xs text-zinc-400">View previously placed orders & receipts</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOrderView(prev => prev === 'create' ? 'history' : 'create');
+                  setIsMobileFilterOpen(false);
+                }}
+                className="px-3.5 py-2 bg-yellow-400 hover:bg-yellow-500 text-black font-extrabold text-xs rounded-xl flex items-center gap-1.5 shadow cursor-pointer active:scale-95"
+              >
+                <span>{mobileOrderView === 'create' ? 'View History' : 'Back to Order'}</span>
+                <ChevronRight className="w-3.5 h-3.5 stroke-[3]" />
+              </button>
+            </div>
+
+            {/* Food Type Filter (Veg / Non-veg) */}
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-zinc-400 uppercase tracking-wider block">Food Preference</label>
+              <div className="grid grid-cols-4 gap-2">
+                {[
+                  { id: 'ALL', label: 'All' },
+                  { id: 'veg', label: 'Veg' },
+                  { id: 'non-veg', label: 'Non-Veg' },
+                  { id: 'egg', label: 'Egg' },
+                ].map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setFoodTypeFilter(opt.id as any)}
+                    className={`py-2 rounded-xl text-xs font-bold transition cursor-pointer border ${
+                      foodTypeFilter === opt.id
+                        ? 'bg-yellow-400 text-black border-yellow-400'
+                        : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Sort by Price */}
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-zinc-400 uppercase tracking-wider block">Sort by Price</label>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { id: 'none', label: 'Default' },
+                  { id: 'low-high', label: 'Low → High' },
+                  { id: 'high-low', label: 'High → Low' },
+                ].map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setPriceSortOrder(opt.id as any)}
+                    className={`py-2 rounded-xl text-xs font-bold transition cursor-pointer border ${
+                      priceSortOrder === opt.id
+                        ? 'bg-yellow-400 text-black border-yellow-400'
+                        : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Date Range Picker */}
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-zinc-400 uppercase tracking-wider block">History Date Range</label>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="date"
+                  value={fromDate}
+                  onChange={(e) => setFromDate(e.target.value)}
+                  className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl p-2.5 text-xs"
+                />
+                <input
+                  type="date"
+                  value={toDate}
+                  onChange={(e) => setToDate(e.target.value)}
+                  className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl p-2.5 text-xs"
+                />
+              </div>
+            </div>
+
+            {/* Reset & Apply */}
+            <div className="pt-2 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setFoodTypeFilter('ALL');
+                  setPriceSortOrder('none');
+                  setMenuSearchQuery('');
+                  handleResetToToday();
+                  setIsMobileFilterOpen(false);
+                }}
+                className="flex-1 py-3 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 font-bold rounded-xl text-xs transition cursor-pointer"
+              >
+                Reset Filters
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleApplyDateFilter();
+                  setIsMobileFilterOpen(false);
+                }}
+                className="flex-1 py-3 bg-yellow-400 hover:bg-yellow-500 text-black font-extrabold rounded-xl text-xs transition shadow-md shadow-yellow-400/20 cursor-pointer"
+              >
+                Apply Filters
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {variantModalItem && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
+            <div className="relative w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-2xl p-5 shadow-2xl space-y-4">
+              <div className="flex justify-between items-center pb-2 border-b border-zinc-900">
+                <div>
+                  <h3 className="text-base font-bold text-white">Select Variant</h3>
+                  <p className="text-xs text-zinc-400">{variantModalItem.name}</p>
+                </div>
+                <button
+                  onClick={() => setVariantModalItem(null)}
+                  className="p-1 hover:bg-zinc-900 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="space-y-2 max-h-64 overflow-y-auto">
+                {variantModalItem.variants?.map((v, idx) => {
+                  const vPrice = getItemPriceForMode(variantModalItem, selectedOrderMode, v);
+                  const vProfit = getItemProfitForMode(variantModalItem, selectedOrderMode, v);
+                  const vName = v.variantName || v.name || `Option ${idx + 1}`;
+                  const isSelected = selectedVariant ? (
+                    (selectedVariant.id && v.id && selectedVariant.id === v.id) ||
+                    (selectedVariant.name && selectedVariant.name === vName) ||
+                    (selectedVariant.variantName && selectedVariant.variantName === vName)
+                  ) : idx === 0;
+
+                  return (
+                    <div
+                      key={v.id || idx}
+                      onClick={() => setSelectedVariant(v)}
+                      className={'flex items-center justify-between p-3.5 rounded-xl border transition cursor-pointer ' + (
+                        isSelected
+                          ? 'bg-yellow-400/10 border-yellow-400 text-white shadow-sm'
+                          : 'bg-zinc-900/40 border-zinc-800 hover:border-zinc-700 text-zinc-300'
+                      )}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className={'w-4 h-4 rounded-full border flex items-center justify-center ' + (
+                          isSelected ? 'border-yellow-400 bg-yellow-400' : 'border-zinc-600'
+                        )}>
+                          {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-black" />}
+                        </div>
+                        <div>
+                          <span className="text-sm font-bold block text-white">{vName}</span>
+                          {vProfit > 0 && (
+                            <span className="text-[10px] font-semibold text-emerald-400">
+                              +₹{vProfit} profit
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <span className="text-sm font-extrabold text-yellow-400 font-mono">
+                        ₹{vPrice}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-zinc-900">
+                <span className="text-xs font-bold text-zinc-400">Quantity</span>
+                <div className="flex items-center gap-2 bg-zinc-900 border border-zinc-800 rounded-xl p-1">
+                  <button
+                    type="button"
+                    onClick={() => setVariantQuantity(Math.max(1, variantQuantity - 1))}
+                    className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="text-xs font-bold text-white px-2">
+                    {variantQuantity}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setVariantQuantity(variantQuantity + 1)}
+                    className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setVariantModalItem(null)}
+                  className="flex-1 py-2 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-white text-xs font-bold rounded-xl cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddVariantToCart}
+                  className="flex-1 py-2 bg-yellow-400 hover:bg-yellow-500 text-black text-xs font-extrabold rounded-xl shadow-md cursor-pointer"
+                >
+                  Add to Cart
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      {detailModalItem && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
+            <div className="relative w-full max-w-lg bg-zinc-950 border border-zinc-800 rounded-2xl p-6 shadow-2xl space-y-4">
+              <div className="flex justify-between items-start">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={detailModalItem.imageUrl || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500'}
+                    alt={detailModalItem.name}
+                    className="w-16 h-16 rounded-xl object-cover bg-zinc-900 border border-zinc-800"
+                  />
+                  <div>
+                    <h3 className="text-base font-bold text-white">{detailModalItem.name}</h3>
+                    <div className="flex items-center gap-2 mt-1">
+                      <span className="text-xs font-semibold px-2 py-0.5 rounded bg-zinc-900 text-zinc-300 border border-zinc-800 uppercase">
+                        {detailModalItem.foodType}
+                      </span>
+                      <span className="text-xs font-bold text-yellow-400">
+                        {detailModalItem.isVariant ? 'Has Variants' : 'Base Price: ₹' + getItemPriceForMode(detailModalItem, 'Offline')}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setDetailModalItem(null)}
+                  className="p-1 hover:bg-zinc-900 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider mb-1">
+                  Description
+                </label>
+                <p className="text-xs text-zinc-300 leading-relaxed bg-zinc-900/40 p-3 rounded-xl border border-zinc-900">
+                  {detailModalItem.description || 'No detailed description available.'}
+                </p>
+              </div>
+
+              {detailModalItem.isVariant && detailModalItem.variants && detailModalItem.variants.length > 0 && (
+                <div>
+                  <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider mb-2">
+                    Variants & Prices Across Channels
+                  </label>
+                  <div className="border border-zinc-900 rounded-xl overflow-hidden text-xs">
+                    <table className="w-full text-left">
+                      <thead className="bg-zinc-900 text-zinc-400 font-semibold border-b border-zinc-800">
+                        <tr>
+                          <th className="p-2.5">Variant</th>
+                          <th className="p-2.5">Offline</th>
+                          {deliveryApps.map(a => (
+                            <th key={a.id} className="p-2.5">{a.name}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-900 text-zinc-300">
+                        {detailModalItem.variants.map((v, i) => (
+                          <tr key={i} className="hover:bg-zinc-900/30">
+                            <td className="p-2.5 font-bold text-white">{v.name}</td>
+                            <td className="p-2.5 font-semibold text-yellow-400">
+                              ₹{getItemPriceForMode(detailModalItem, 'Offline', v)}
+                            </td>
+                            {deliveryApps.map(a => (
+                              <td key={a.id} className="p-2.5">
+                                ₹{getItemPriceForMode(detailModalItem, a.name, v)}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDetailModalItem(null)}
+                  className="px-5 py-2 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-white text-xs font-bold rounded-xl cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       {/* MODAL: Professional Order Details & Full Breakdown */}
       {receiptOrder && (() => {
         const modalBreakdown = getOrderCostBreakdown(receiptOrder);
@@ -3139,137 +3584,6 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
           }
         }
       `}</style>
-
-      {/* Floating Action Buttons for Mobile / Tablet */}
-      <div className="fixed bottom-6 right-6 z-40 lg:hidden flex flex-col items-center gap-3">
-        {/* Filter Button (on top of the + icon) */}
-        <button
-          type="button"
-          onClick={() => setIsMobileFilterOpen(prev => !prev)}
-          className={`w-12 h-12 rounded-full shadow-xl flex items-center justify-center transition-transform active:scale-90 cursor-pointer border relative ${
-            isMobileFilterOpen || selectedChannelFilter !== 'ALL' || appliedFromDate !== todayStr || appliedToDate !== todayStr
-              ? 'bg-yellow-400 text-black border-yellow-300 shadow-yellow-400/40'
-              : 'bg-zinc-900 text-zinc-200 border-zinc-700/80 hover:text-white'
-          }`}
-          title="Filter Orders"
-          aria-label="Filter Orders"
-        >
-          <Filter className="w-5 h-5 stroke-[2.5]" />
-          {(selectedChannelFilter !== 'ALL' || appliedFromDate !== todayStr || appliedToDate !== todayStr) && (
-            <span className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-rose-500 rounded-full border-2 border-zinc-950" />
-          )}
-        </button>
-
-        {/* Circular + Icon for Add Order */}
-        <button
-          type="button"
-          onClick={() => setIsCreatingOrder(true)}
-          className="w-14 h-14 rounded-full bg-yellow-400 text-black shadow-2xl shadow-yellow-400/50 flex items-center justify-center hover:bg-yellow-300 active:scale-90 transition-transform cursor-pointer border-2 border-yellow-200/50"
-          title="Add Order"
-          aria-label="Add Order"
-        >
-          <Plus className="w-7 h-7 stroke-[3]" />
-        </button>
-      </div>
-
-      {/* Mobile Filter Modal / Drawer */}
-      {isMobileFilterOpen && (
-        <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/80 backdrop-blur-sm lg:hidden animate-fade-in">
-          <div className="w-full bg-zinc-950 border-t border-zinc-800 rounded-t-3xl p-5 space-y-4 shadow-2xl animate-slide-up">
-            <div className="flex items-center justify-between pb-3 border-b border-zinc-900">
-              <div className="flex items-center gap-2">
-                <Filter className="w-5 h-5 text-yellow-400" />
-                <h3 className="text-sm font-bold text-white">Filter Orders</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsMobileFilterOpen(false)}
-                className="p-1.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-xl text-zinc-400 hover:text-white transition cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Platform Filter */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-zinc-400">Platform Channel</label>
-              <div className="relative">
-                <select
-                  value={selectedChannelFilter}
-                  onChange={(e) => setSelectedChannelFilter(e.target.value)}
-                  className="w-full bg-zinc-900 border border-zinc-800 text-white font-bold text-xs rounded-xl pl-3.5 pr-8 py-3 focus:outline-none focus:border-yellow-400 cursor-pointer appearance-none"
-                >
-                  <option value="ALL">All Platforms ({filteredOrders.length} Orders)</option>
-                  {deliveryApps.map((app) => (
-                    <option key={app.id} value={app.name}>{app.name}</option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 w-4 h-4" />
-              </div>
-            </div>
-
-            {/* Date Range Picker */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-zinc-400">Date Range</label>
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5">
-                  <span className="text-[10px] uppercase font-bold text-zinc-500 block mb-1">From Date</span>
-                  <input
-                    type="date"
-                    value={fromDate}
-                    onChange={(e) => setFromDate(e.target.value)}
-                    className="w-full bg-transparent text-white font-semibold text-xs focus:outline-none cursor-pointer"
-                  />
-                </div>
-                <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5">
-                  <span className="text-[10px] uppercase font-bold text-zinc-500 block mb-1">To Date</span>
-                  <input
-                    type="date"
-                    value={toDate}
-                    onChange={(e) => setToDate(e.target.value)}
-                    className="w-full bg-transparent text-white font-semibold text-xs focus:outline-none cursor-pointer"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Quick Action: Today & Clear */}
-            <div className="flex items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  handleResetToToday();
-                  setIsMobileFilterOpen(false);
-                }}
-                className="flex-1 py-2.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 font-semibold rounded-xl text-xs transition cursor-pointer text-center"
-              >
-                Reset to Today
-              </button>
-              {selectedChannelFilter !== 'ALL' && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedChannelFilter('ALL')}
-                  className="flex-1 py-2.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 font-semibold rounded-xl text-xs transition cursor-pointer text-center"
-                >
-                  All Platforms
-                </button>
-              )}
-            </div>
-
-            {/* Apply Button */}
-            <button
-              type="button"
-              onClick={() => {
-                handleApplyDateFilter();
-                setIsMobileFilterOpen(false);
-              }}
-              className="w-full py-3.5 bg-yellow-400 hover:bg-yellow-500 text-black font-extrabold rounded-2xl text-xs transition shadow-lg shadow-yellow-400/20 active:scale-95 cursor-pointer text-center"
-            >
-              Apply Filters
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

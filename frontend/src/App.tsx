@@ -711,19 +711,20 @@ function App() {
           <aside className={`fixed inset-y-0 left-0 w-64 bg-zinc-950 border-r border-zinc-900 flex flex-col z-50 transform transition-transform duration-300 md:hidden ${
             isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
           }`}>
-            {/* Sidebar Top: Logo with Close Button */}
-            <div className="py-5 px-4 border-b border-zinc-900 flex items-center justify-between">
-              <img 
-                src="/logo.png" 
-                alt="Logo" 
-                className="h-12 w-auto object-contain"
-              />
+            {/* Sidebar Top: Logo centered and big */}
+            <div className="py-6 px-4 border-b border-zinc-900 flex flex-col items-center justify-center relative">
               <button
                 onClick={() => setIsMobileSidebarOpen(false)}
-                className="text-zinc-400 hover:text-white p-1 hover:bg-zinc-900 rounded-lg transition focus:outline-none cursor-pointer"
+                className="absolute top-3.5 right-3.5 text-zinc-400 hover:text-white p-1.5 hover:bg-zinc-900 rounded-lg transition focus:outline-none cursor-pointer"
+                title="Close"
               >
                 <X className="w-5 h-5" />
               </button>
+              <img 
+                src="/logo.png" 
+                alt="Logo" 
+                className="h-24 max-w-[85%] w-auto object-contain"
+              />
             </div>
 
             {/* Sidebar Middle: Menu Items */}
@@ -786,7 +787,7 @@ function App() {
                 src="/logo.png" 
                 alt="Logo" 
                 className={`object-contain transition-all duration-300 ${
-                  isSidebarCollapsed ? 'h-10 w-10' : 'h-24 w-auto'
+                  isSidebarCollapsed ? 'h-12 w-12' : 'h-28 max-w-[85%] w-auto'
                 }`}
               />
             </div>
@@ -906,8 +907,8 @@ function App() {
             </header>
 
             {/* 3. SCROLLABLE CONTENT BODY (Stretched horizontally) */}
-            <main className="flex-1 p-6 overflow-y-auto bg-black relative z-20">
-              <div className="w-full space-y-6">
+            <main className={`flex-1 overflow-y-auto bg-black relative z-20 ${activePage === 'Orders' ? 'p-0 md:p-6' : 'p-4 md:p-6'}`}>
+              <div className={`w-full ${activePage === 'Orders' ? '' : 'space-y-6'}`}>
                 
                 {activePage === 'Orders' ? (
                   <OrdersComponent triggerToast={triggerToast} />
