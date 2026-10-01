@@ -697,6 +697,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
       setOrderNotes('');
       setIsMobileCartOpen(false);
       setIsCreatingOrder(false);
+      setMobileOrderView('history');
 
       await loadOrders();
     } catch (err: any) {
@@ -2352,8 +2353,16 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
           Loading orders...
         </div>
       ) : filteredOrders.length === 0 ? (
-        <div className="py-16 text-center text-zinc-500 text-sm bg-zinc-950/40 border border-dashed border-zinc-900 rounded-2xl">
-          No orders found for the selected date range.
+        <div className="py-16 text-center text-zinc-500 text-sm bg-zinc-950/40 border border-dashed border-zinc-800 rounded-2xl flex flex-col items-center justify-center p-6 space-y-3">
+          <ShoppingBag className="w-10 h-10 text-zinc-600 stroke-1" />
+          <p className="text-xs font-semibold text-zinc-400">No orders found for the selected date range.</p>
+          <button
+            type="button"
+            onClick={() => setMobileOrderView('create')}
+            className="px-4 py-2 bg-yellow-400 text-black font-extrabold text-xs rounded-xl shadow cursor-pointer active:scale-95"
+          >
+            Create New Order
+          </button>
         </div>
       ) : (
         <div className="space-y-3">
@@ -2366,31 +2375,110 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                   setExpandedOrderItems(new Set());
                   setReceiptOrder(order);
                 }}
-                className="bg-zinc-950 border border-zinc-900 rounded-2xl p-4 space-y-3 shadow-md cursor-pointer active:scale-[0.99]"
+                className="bg-[#121214] border border-zinc-800/80 hover:border-zinc-700 rounded-2xl p-3.5 space-y-3 shadow-md cursor-pointer active:scale-[0.99] transition"
               >
-                <div className="flex items-center justify-between pb-2 border-b border-zinc-900">
+                {/* Top Bar: Channel Badge + Time */}
+                <div className="flex items-center justify-between pb-2 border-b border-zinc-800/80">
                   <div>{getModeBadge(order.orderMode)}</div>
-                  <div className="flex items-center gap-1.5 text-xs text-zinc-300 bg-zinc-900 px-2.5 py-1 rounded-xl">
+                  <div className="flex items-center gap-1.5 text-xs text-zinc-300 bg-zinc-900 px-2.5 py-1 rounded-xl border border-zinc-800">
                     <Clock className="w-3.5 h-3.5 text-yellow-400" />
                     <span>{formatOrderTime(order.createdAt)}</span>
                   </div>
                 </div>
 
+                {/* Order Number & Customer */}
                 <div className="flex items-center justify-between">
                   <div>
-                    <span className="text-xs text-zinc-400">Order #{order.orderNumber}</span>
-                    <p className="text-xs text-zinc-300 font-medium">
-                      {order.items?.length || 0} items
-                    </p>
+                    <span className="text-xs font-mono font-bold text-yellow-400 block">
+                      Order #{order.orderNumber}
+                    </span>
+                    {order.customerName ? (
+                      <span className="text-xs text-zinc-300 font-medium truncate block max-w-[200px]">
+                        {order.customerName}{order.customerPhone ? ` • ${order.customerPhone}` : ''}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-zinc-400">
+                        {order.items?.length || 0} {order.items?.length === 1 ? 'item' : 'items'}
+                      </span>
+                    )}
                   </div>
                   <div className="text-right">
-                    <span className="text-base font-black text-yellow-400 font-mono block">
+                    <span className="text-base font-extrabold text-white font-mono block">
                       ₹{order.totalAmount}
                     </span>
                     <span className="text-xs font-bold text-emerald-400 block">
                       +₹{breakdown.netProfit} profit
                     </span>
                   </div>
+                </div>
+
+                {/* Items Preview */}
+                {order.items && order.items.length > 0 && (
+                  <div className="space-y-1.5 pt-1 border-t border-zinc-900">
+                    {order.items.slice(0, 2).map((it, idx) => {
+                      const itemImg = getOrderItemImage(it);
+                      return (
+                        <div key={idx} className="flex items-center gap-2 text-xs text-zinc-300 bg-zinc-900/40 p-1.5 rounded-lg border border-zinc-800/40">
+                          <img
+                            src={itemImg}
+                            alt={it.foodItemName}
+                            className="w-7 h-7 rounded-md object-cover bg-zinc-950"
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500';
+                            }}
+                          />
+                          <span className="font-bold text-yellow-400 font-mono">{it.quantity}x</span>
+                          <span className="truncate flex-1 font-medium">{it.foodItemName}</span>
+                          <span className="font-mono text-zinc-400 font-bold">₹{it.totalPrice}</span>
+                        </div>
+                      );
+                    })}
+                    {order.items.length > 2 && (
+                      <span className="text-[10px] text-zinc-500 font-medium block text-center">
+                        +{order.items.length - 2} more item{order.items.length - 2 > 1 ? 's' : ''}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Actions Row */}
+                <div className="flex items-center gap-2 pt-2 border-t border-zinc-800/70">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setExpandedOrderItems(new Set());
+                      setReceiptOrder(order);
+                    }}
+                    className="flex-1 py-2 px-3 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-95"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-yellow-400" />
+                    <span>View Receipt</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setOrderToEditDateTime(order);
+                    }}
+                    className="w-8 h-8 flex items-center justify-center bg-zinc-900 hover:bg-yellow-400/10 border border-zinc-800 text-zinc-400 hover:text-yellow-400 rounded-xl transition cursor-pointer active:scale-95 shrink-0"
+                    title="Edit Date & Time"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setOrderToDelete(order);
+                    }}
+                    className="w-8 h-8 flex items-center justify-center bg-zinc-900 hover:bg-rose-950/40 border border-zinc-800 text-zinc-400 hover:text-rose-400 rounded-xl transition cursor-pointer active:scale-95 shrink-0"
+                    title="Delete Order"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
             );
@@ -2408,8 +2496,39 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
         {isCreatingOrder ? renderDesktopPOS() : renderDesktopDashboard()}
       </div>
 
-      {/* 2. MOBILE VIEW (block lg:hidden) - EXACT DESIGN FROM SCREENSHOT */}
+      {/* 2. MOBILE VIEW (block lg:hidden) - EASILY SWITCH BETWEEN NEW ORDER & ALL ORDERS */}
       <div className="block lg:hidden">
+        {/* Top View Switcher: New Order vs All Orders */}
+        <div className="px-3 pt-2 pb-1 bg-black">
+          <div className="flex items-center p-1 bg-[#141416] border border-zinc-800/80 rounded-2xl shadow-sm">
+            <button
+              type="button"
+              onClick={() => setMobileOrderView('create')}
+              className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer select-none active:scale-95 ${
+                mobileOrderView === 'create'
+                  ? 'bg-yellow-400 text-black shadow-md shadow-yellow-400/25'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+              <span>New Order</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileOrderView('history')}
+              className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer select-none active:scale-95 ${
+                mobileOrderView === 'history'
+                  ? 'bg-yellow-400 text-black shadow-md shadow-yellow-400/25'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+              <span>All Orders ({orders.length})</span>
+            </button>
+          </div>
+        </div>
+
         {mobileOrderView === 'create' ? renderMobilePOS() : renderMobileHistory()}
       </div>
 
