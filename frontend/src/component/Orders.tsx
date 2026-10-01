@@ -227,6 +227,132 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
     }
   };
 
+  // Mobile History Navigation & Modal Stack Helpers (prevents Android back gesture / button from closing the application)
+  const openMobileCreateOrder = () => {
+    window.history.pushState({ hungryYardView: 'mobile-create' }, '');
+    setMobileOrderView('create');
+  };
+
+  const closeMobileCreateOrder = () => {
+    if (window.history.state?.hungryYardView === 'mobile-create') {
+      window.history.back();
+    } else {
+      setMobileOrderView('history');
+    }
+  };
+
+  const openReceiptOrder = (order: Order) => {
+    window.history.pushState({ hungryYardModal: 'receipt' }, '');
+    setExpandedOrderItems(new Set());
+    setReceiptOrder(order);
+  };
+
+  const closeReceiptOrder = () => {
+    if (window.history.state?.hungryYardModal === 'receipt') {
+      window.history.back();
+    } else {
+      setReceiptOrder(null);
+    }
+  };
+
+  const openMobileCart = () => {
+    window.history.pushState({ hungryYardModal: 'cart' }, '');
+    setIsMobileCartOpen(true);
+  };
+
+  const closeMobileCart = () => {
+    if (window.history.state?.hungryYardModal === 'cart') {
+      window.history.back();
+    } else {
+      setIsMobileCartOpen(false);
+    }
+  };
+
+  const openMobileFilter = () => {
+    window.history.pushState({ hungryYardModal: 'filter' }, '');
+    setIsMobileFilterOpen(true);
+  };
+
+  const closeMobileFilter = () => {
+    if (window.history.state?.hungryYardModal === 'filter') {
+      window.history.back();
+    } else {
+      setIsMobileFilterOpen(false);
+    }
+  };
+
+  const openEditDateTime = (order: Order) => {
+    window.history.pushState({ hungryYardModal: 'edit-datetime' }, '');
+    setOrderToEditDateTime(order);
+  };
+
+  const closeEditDateTime = () => {
+    if (window.history.state?.hungryYardModal === 'edit-datetime') {
+      window.history.back();
+    } else {
+      setOrderToEditDateTime(null);
+    }
+  };
+
+  const openDeleteOrder = (order: Order) => {
+    window.history.pushState({ hungryYardModal: 'delete' }, '');
+    setOrderToDelete(order);
+  };
+
+  const closeDeleteOrder = () => {
+    if (window.history.state?.hungryYardModal === 'delete') {
+      window.history.back();
+    } else {
+      setOrderToDelete(null);
+    }
+  };
+
+  // Popstate Listener: Intercepts Android hardware / browser back button so it navigates internally
+  useEffect(() => {
+    const handlePopState = () => {
+      if (receiptOrder) {
+        setReceiptOrder(null);
+        return;
+      }
+      if (orderToEditDateTime) {
+        setOrderToEditDateTime(null);
+        return;
+      }
+      if (orderToDelete) {
+        setOrderToDelete(null);
+        return;
+      }
+      if (isMobileCartOpen) {
+        setIsMobileCartOpen(false);
+        return;
+      }
+      if (isMobileFilterOpen) {
+        setIsMobileFilterOpen(false);
+        return;
+      }
+      if (menuSearchQuery) {
+        setMenuSearchQuery('');
+        return;
+      }
+      if (mobileOrderView === 'create') {
+        setMobileOrderView('history');
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, [
+    receiptOrder,
+    orderToEditDateTime,
+    orderToDelete,
+    isMobileCartOpen,
+    isMobileFilterOpen,
+    menuSearchQuery,
+    mobileOrderView
+  ]);
+
   useEffect(() => {
     loadOrders(appliedFromDate, appliedToDate);
     loadDeliveryApps();
@@ -697,6 +823,9 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
       setIsMobileCartOpen(false);
       setIsCreatingOrder(false);
       setMobileOrderView('history');
+      if (window.history.state?.hungryYardView || window.history.state?.hungryYardModal) {
+        window.history.replaceState(null, '');
+      }
 
       await loadOrders();
     } catch (err: any) {
@@ -884,6 +1013,22 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
 
     return list;
   }, [foodItems, selectedCategory, menuSearchQuery, foodTypeFilter, priceSortOrder, selectedOrderMode]);
+
+  // Live Matching Food Items for Mobile Search (searches across entire menu for live suggestions)
+  const searchMatchingItems = useMemo(() => {
+    const q = menuSearchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return foodItems.filter(item => {
+      const matchesSearch =
+        item.name.toLowerCase().includes(q) ||
+        (item.description && item.description.toLowerCase().includes(q)) ||
+        (item.categories && item.categories.some(c => c.name.toLowerCase().includes(q)));
+      const matchesType =
+        foodTypeFilter === 'ALL' ||
+        (item.foodType && item.foodType.toLowerCase() === foodTypeFilter.toLowerCase());
+      return matchesSearch && matchesType;
+    });
+  }, [foodItems, menuSearchQuery, foodTypeFilter]);
 
   // Filtered Orders List: Channel / Platform Filter & Latest Orders First
   const filteredOrders = useMemo(() => {
@@ -1816,8 +1961,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                   <div
                     key={order.id}
                     onClick={() => {
-                      setExpandedOrderItems(new Set());
-                      setReceiptOrder(order);
+                      openReceiptOrder(order);
                     }}
                     className="bg-zinc-950/95 hover:bg-zinc-950 border border-zinc-900 hover:border-yellow-400/50 rounded-2xl p-4 sm:p-5 space-y-3.5 sm:space-y-4 shadow-md transition-all duration-200 hover:shadow-xl flex flex-col justify-between cursor-pointer group active:scale-[0.99]"
                     title="Click card to view complete order details"
@@ -1951,8 +2095,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setExpandedOrderItems(new Set());
-                            setReceiptOrder(order);
+                            openReceiptOrder(order);
                           }}
                           className="flex-1 py-2.5 px-4 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-yellow-400/40 text-zinc-200 hover:text-white font-bold rounded-xl text-xs transition flex items-center justify-center gap-1.5 cursor-pointer shadow-sm active:scale-95"
                         >
@@ -1964,7 +2107,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setOrderToEditDateTime(order);
+                            openEditDateTime(order);
                           }}
                           className="w-10 h-10 flex items-center justify-center bg-zinc-900 hover:bg-yellow-400/10 hover:border-yellow-400/40 text-zinc-400 hover:text-yellow-400 rounded-xl transition cursor-pointer border border-zinc-800 hover:border-zinc-700 shrink-0"
                           title="Edit Date & Time"
@@ -1976,7 +2119,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setOrderToDelete(order);
+                            openDeleteOrder(order);
                           }}
                           className="w-10 h-10 flex items-center justify-center bg-zinc-900 hover:bg-rose-950/40 hover:border-rose-500/40 text-zinc-400 hover:text-rose-400 rounded-xl transition cursor-pointer border border-zinc-800 hover:border-zinc-700 shrink-0"
                           title="Delete Order"
@@ -2162,6 +2305,114 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
 
       {/* 3. Bottom Sticky Bar: Search & Filter (and Cart Summary if active) */}
       <div className="fixed bottom-0 left-0 right-0 z-40 bg-black/95 backdrop-blur-md border-t border-zinc-900/80 px-3.5 pt-2 pb-3 space-y-2 shadow-2xl">
+        {/* Live Search Suggestions (on top of search section while typing) */}
+        {menuSearchQuery.trim() && (
+          <div className="max-h-60 overflow-y-auto no-scrollbar bg-[#141417] border border-zinc-800 rounded-2xl p-2.5 shadow-2xl space-y-1.5 animate-in fade-in slide-in-from-bottom-2">
+            <div className="flex items-center justify-between px-1.5 py-1 border-b border-zinc-800/80">
+              <span className="text-[11px] font-bold text-zinc-400">
+                Matching items ({searchMatchingItems.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => setMenuSearchQuery('')}
+                className="text-[11px] font-bold text-yellow-400 hover:text-yellow-300 flex items-center gap-1 cursor-pointer"
+              >
+                Clear
+              </button>
+            </div>
+            {searchMatchingItems.length === 0 ? (
+              <div className="py-4 text-center text-xs text-zinc-500">
+                No items match "{menuSearchQuery}"
+              </div>
+            ) : (
+              searchMatchingItems.map((item) => {
+                const price = getItemPriceForMode(item, selectedOrderMode);
+                const profit = getItemProfitForMode(item, selectedOrderMode);
+                const cartQuantityTotal = cartItems
+                  .filter(c => c.foodItemId === item.id)
+                  .reduce((sum, c) => sum + c.quantity, 0);
+
+                return (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between p-2 rounded-xl bg-zinc-950/80 border border-zinc-800/70 hover:border-zinc-700 transition"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1 pr-2">
+                      <div className="w-10 h-10 rounded-lg overflow-hidden bg-zinc-900 border border-zinc-800 shrink-0 flex items-center justify-center">
+                        {item.imageUrl ? (
+                          <img
+                            src={item.imageUrl}
+                            alt={item.name}
+                            className="w-full h-full object-cover"
+                            onError={(e) => {
+                              (e.target as HTMLElement).style.display = 'none';
+                            }}
+                          />
+                        ) : (
+                          <Utensils className="w-4 h-4 text-zinc-600" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-white truncate">{item.name}</div>
+                        <div className="flex items-baseline gap-1.5 mt-0.5">
+                          <span className="text-yellow-400 font-bold text-xs font-mono">₹{price}</span>
+                          {profit > 0 && (
+                            <span className="text-emerald-400 text-[10px] font-mono">(₹{profit} profit)</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0">
+                      {cartQuantityTotal > 0 ? (
+                        <div className="bg-yellow-400 text-black font-bold rounded-lg px-2 py-0.5 flex items-center gap-1.5 shadow-sm text-xs">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const target = cartItems.find(c => c.foodItemId === item.id);
+                              if (target) handleUpdateCartQuantity(target.cartId, -1);
+                            }}
+                            className="p-0.5 hover:bg-black/10 active:scale-90 rounded transition cursor-pointer"
+                          >
+                            <Minus className="w-3 h-3 stroke-[2.5]" />
+                          </button>
+                          <span className="font-extrabold text-xs min-w-[12px] text-center font-mono">
+                            {cartQuantityTotal}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const target = cartItems.find(c => c.foodItemId === item.id);
+                              if (target) {
+                                handleUpdateCartQuantity(target.cartId, 1);
+                              } else {
+                                handleAddToCart(item);
+                              }
+                            }}
+                            className="p-0.5 hover:bg-black/10 active:scale-90 rounded transition cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3 stroke-[2.5]" />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleAddToCart(item)}
+                          className="w-8 h-8 rounded-lg bg-yellow-400 hover:bg-yellow-300 active:scale-90 text-black flex items-center justify-center font-bold shadow transition cursor-pointer"
+                        >
+                          <Plus className="w-4 h-4 stroke-[2.5]" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
         {/* Search & Filter Bar */}
         <div className="flex items-center gap-2">
           <form
@@ -2170,7 +2421,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
             autoComplete="off"
             className="relative flex-1"
           >
-            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               name="food-search-query-mobile"
@@ -2187,23 +2438,24 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
               data-form-type="other"
               data-lpignore="true"
               data-1p-ignore="true"
-              className="w-full bg-[#121214] border border-zinc-800/90 text-white rounded-full pl-8 pr-7 py-2 text-xs placeholder:text-zinc-500 focus:outline-none focus:border-yellow-400/60"
+              className="w-full h-11 bg-[#121214] border border-zinc-800/90 text-white rounded-2xl pl-10 pr-9 text-xs sm:text-sm placeholder:text-zinc-500 focus:outline-none focus:border-yellow-400/60 transition-all"
             />
             {menuSearchQuery && (
               <button
                 type="button"
                 onClick={() => setMenuSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white cursor-pointer"
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white cursor-pointer p-0.5"
+                title="Clear search"
               >
-                <X className="w-3 h-3" />
+                <X className="w-3.5 h-3.5" />
               </button>
             )}
           </form>
 
           <button
             type="button"
-            onClick={() => setIsMobileFilterOpen(true)}
-            className={`w-9 h-9 rounded-xl bg-[#121214] border flex items-center justify-center shrink-0 cursor-pointer transition-colors active:scale-95 ${
+            onClick={openMobileFilter}
+            className={`w-11 h-11 rounded-2xl bg-[#121214] border flex items-center justify-center shrink-0 cursor-pointer transition-colors active:scale-95 ${
               foodTypeFilter !== 'ALL' || priceSortOrder !== 'none'
                 ? 'border-yellow-400 text-yellow-400 shadow-sm shadow-yellow-400/20'
                 : 'border-zinc-800 text-zinc-300 hover:text-white hover:border-zinc-700'
@@ -2240,7 +2492,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
 
             <button
               type="button"
-              onClick={() => setIsMobileCartOpen(true)}
+              onClick={openMobileCart}
               className="px-4 py-2 bg-yellow-400 hover:bg-yellow-300 text-black font-extrabold rounded-xl text-xs flex items-center gap-1 shadow-md shadow-yellow-400/20 active:scale-95 transition-transform cursor-pointer shrink-0"
             >
               <span>Next</span>
@@ -2346,7 +2598,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
           <p className="text-xs font-semibold text-zinc-400">No orders found.</p>
           <button
             type="button"
-            onClick={() => setMobileOrderView('create')}
+            onClick={openMobileCreateOrder}
             className="px-4 py-2 bg-yellow-400 text-black font-extrabold text-xs rounded-xl shadow cursor-pointer active:scale-95"
           >
             Create New Order
@@ -2437,10 +2689,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                 <div className="flex items-center gap-2 pt-2 border-t border-zinc-800/70">
                   <button
                     type="button"
-                    onClick={() => {
-                      setExpandedOrderItems(new Set());
-                      setReceiptOrder(order);
-                    }}
+                    onClick={() => openReceiptOrder(order)}
                     className="flex-1 py-2.5 px-3 bg-[#18181b] hover:bg-zinc-800 border border-zinc-800/80 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all cursor-pointer"
                   >
                     <Eye className="w-4 h-4 text-yellow-400" />
@@ -2449,7 +2698,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
 
                   <button
                     type="button"
-                    onClick={() => setOrderToEditDateTime(order)}
+                    onClick={() => openEditDateTime(order)}
                     className="w-10 h-10 flex items-center justify-center bg-[#18181b] hover:bg-zinc-800 border border-zinc-800/80 text-zinc-400 hover:text-yellow-400 rounded-xl transition cursor-pointer active:scale-95 shrink-0"
                     title="Edit Date & Time"
                   >
@@ -2458,7 +2707,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
 
                   <button
                     type="button"
-                    onClick={() => setOrderToDelete(order)}
+                    onClick={() => openDeleteOrder(order)}
                     className="w-10 h-10 flex items-center justify-center bg-[#18181b] hover:bg-zinc-800 border border-zinc-800/80 text-zinc-400 hover:text-rose-400 rounded-xl transition cursor-pointer active:scale-95 shrink-0"
                     title="Delete Order"
                   >
@@ -2474,7 +2723,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
       {/* 4. Floating Action Button (FAB) at Bottom-Right */}
       <button
         type="button"
-        onClick={() => setMobileOrderView('create')}
+        onClick={openMobileCreateOrder}
         className="fixed bottom-6 right-6 w-14 h-14 bg-yellow-400 hover:bg-yellow-300 text-black rounded-full flex items-center justify-center shadow-2xl shadow-yellow-400/40 z-40 active:scale-90 transition-transform cursor-pointer"
         title="Create New Order"
       >
@@ -2498,8 +2747,12 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
 
       {/* 3. SHARED MODALS */}
       {isMobileCartOpen && (
-        <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/80 backdrop-blur-sm animate-fade-in">
+        <div 
+          className="fixed inset-0 z-50 flex flex-col justify-end bg-black/80 backdrop-blur-sm animate-fade-in"
+          onClick={closeMobileCart}
+        >
           <div 
+            onClick={(e) => e.stopPropagation()}
             className="w-full max-h-[72vh] md:max-h-[68vh] bg-zinc-950 border-t border-zinc-800 rounded-t-3xl flex flex-col overflow-hidden shadow-2xl animate-slide-up"
           >
             {/* Drawer Header */}
@@ -2517,7 +2770,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
               </div>
               <button
                 type="button"
-                onClick={() => setIsMobileCartOpen(false)}
+                onClick={closeMobileCart}
                 className="w-7 h-7 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center transition cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
@@ -2747,8 +3000,14 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
       )}
       {/* Mobile Filter & Options Drawer */}
       {isMobileFilterOpen && (
-        <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/80 backdrop-blur-sm animate-fade-in">
-          <div className="w-full bg-[#121214] border-t border-zinc-800 rounded-t-3xl p-5 space-y-5 shadow-2xl animate-slide-up max-h-[85vh] overflow-y-auto">
+        <div 
+          className="fixed inset-0 z-50 flex flex-col justify-end bg-black/80 backdrop-blur-sm animate-fade-in"
+          onClick={closeMobileFilter}
+        >
+          <div 
+            onClick={(e) => e.stopPropagation()}
+            className="w-full bg-[#121214] border-t border-zinc-800 rounded-t-3xl p-5 space-y-5 shadow-2xl animate-slide-up max-h-[85vh] overflow-y-auto"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-zinc-800">
               <div className="flex items-center gap-2">
                 <SlidersHorizontal className="w-5 h-5 text-yellow-400" />
@@ -2756,7 +3015,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
               </div>
               <button
                 type="button"
-                onClick={() => setIsMobileFilterOpen(false)}
+                onClick={closeMobileFilter}
                 className="p-1.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-xl text-zinc-400 hover:text-white transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -2772,8 +3031,12 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
               <button
                 type="button"
                 onClick={() => {
-                  setMobileOrderView(prev => prev === 'create' ? 'history' : 'create');
-                  setIsMobileFilterOpen(false);
+                  if (mobileOrderView === 'create') {
+                    closeMobileCreateOrder();
+                  } else {
+                    openMobileCreateOrder();
+                  }
+                  closeMobileFilter();
                 }}
                 className="px-3.5 py-2 bg-yellow-400 hover:bg-yellow-500 text-black font-extrabold text-xs rounded-xl flex items-center gap-1.5 shadow cursor-pointer active:scale-95"
               >
@@ -2861,7 +3124,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                   setPriceSortOrder('none');
                   setMenuSearchQuery('');
                   handleResetToToday();
-                  setIsMobileFilterOpen(false);
+                  closeMobileFilter();
                 }}
                 className="flex-1 py-3 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 font-bold rounded-xl text-xs transition cursor-pointer"
               >
@@ -2871,7 +3134,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                 type="button"
                 onClick={() => {
                   handleApplyDateFilter();
-                  setIsMobileFilterOpen(false);
+                  closeMobileFilter();
                 }}
                 className="flex-1 py-3 bg-yellow-400 hover:bg-yellow-500 text-black font-extrabold rounded-xl text-xs transition shadow-md shadow-yellow-400/20 cursor-pointer"
               >
@@ -3075,16 +3338,22 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
         const modalBreakdown = getOrderCostBreakdown(receiptOrder);
 
         return (
-          <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fade-in">
-            <div className="relative w-full max-w-2xl bg-zinc-950 border border-zinc-800/90 rounded-3xl p-6 md:p-7 shadow-2xl space-y-4.5 max-h-[92vh] overflow-y-auto">
+          <div 
+            className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fade-in"
+            onClick={closeReceiptOrder}
+          >
+            <div 
+              onClick={(e) => e.stopPropagation()}
+              className="relative w-full max-w-2xl bg-zinc-950 border border-zinc-800/90 rounded-2xl sm:rounded-3xl p-4 sm:p-5 md:p-6 shadow-2xl space-y-3.5 max-h-[92vh] overflow-y-auto no-scrollbar"
+            >
               
               {/* Modal Top Header with Close Button at Top */}
-              <div className="flex justify-between items-start pb-4 border-b border-zinc-900">
-                <div className="space-y-1">
-                  <h3 className="text-lg font-extrabold text-white">
+              <div className="flex justify-between items-start pb-3 border-b border-zinc-900">
+                <div className="space-y-0.5">
+                  <h3 className="text-sm sm:text-base font-extrabold text-white">
                     Order Details & Cost Breakdown
                   </h3>
-                  <div className="flex items-center gap-2 text-xs text-zinc-400">
+                  <div className="flex items-center gap-1.5 text-[11px] text-zinc-400">
                     <span className="font-mono text-zinc-300">{receiptOrder.orderNumber}</span>
                     <span>•</span>
                     <span className="text-zinc-400">{new Date(receiptOrder.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} • {format12HourTime(new Date(receiptOrder.createdAt))}</span>
@@ -3093,23 +3362,23 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                 
                 {/* Close Button at top */}
                 <button
-                  onClick={() => setReceiptOrder(null)}
-                  className="p-2 bg-zinc-900 hover:bg-zinc-800 rounded-xl text-zinc-400 hover:text-white cursor-pointer transition border border-zinc-800"
+                  onClick={closeReceiptOrder}
+                  className="p-1.5 bg-zinc-900 hover:bg-zinc-800 rounded-xl text-zinc-400 hover:text-white cursor-pointer transition border border-zinc-800"
                   title="Close"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
 
               {/* Order Mode & Customer Information Card */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="bg-zinc-900/50 p-3 rounded-2xl border border-zinc-900 flex items-center justify-between">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                <div className="bg-zinc-900/50 p-2.5 rounded-xl border border-zinc-900 flex items-center justify-between">
                   <span className="text-zinc-400 font-medium">Platform / Channel:</span>
                   <div>{getModeBadge(receiptOrder.orderMode)}</div>
                 </div>
 
                 {receiptOrder.orderMode.toLowerCase() === 'offline' && (
-                  <div className="bg-zinc-900/50 p-3 rounded-2xl border border-zinc-900 flex items-center justify-between">
+                  <div className="bg-zinc-900/50 p-2.5 rounded-xl border border-zinc-900 flex items-center justify-between">
                     <span className="text-zinc-400 font-medium">Customer:</span>
                     <span className="text-zinc-200 font-semibold truncate max-w-[180px]">
                       {receiptOrder.customerName || 'Walk-in'}
@@ -3119,7 +3388,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                 )}
 
                 {receiptOrder.orderMode.toLowerCase() === 'offline' && receiptOrder.customerAddress && (
-                  <div className="bg-zinc-900/50 p-3 rounded-2xl border border-zinc-900 sm:col-span-2 flex items-start justify-between gap-2">
+                  <div className="bg-zinc-900/50 p-2.5 rounded-xl border border-zinc-900 sm:col-span-2 flex items-start justify-between gap-2">
                     <span className="text-zinc-400 font-medium whitespace-nowrap">Address:</span>
                     <span className="text-zinc-200 font-medium text-right flex-1">{receiptOrder.customerAddress}</span>
                   </div>
@@ -3129,15 +3398,15 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
               {/* SECTION 1: Ordered Items with Per-Item Dropdown Breakdown (Ingredients & Packaging) */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-zinc-400 uppercase tracking-wider block">
+                  <span className="text-[11px] font-extrabold text-zinc-400 uppercase tracking-wider block">
                     Ordered Items ({receiptOrder.items?.length || 0})
                   </span>
-                  <span className="text-[11px] text-zinc-500 font-medium">
+                  <span className="text-[10px] text-zinc-500 font-medium">
                     Click any food item to view its ingredients & packaging
                   </span>
                 </div>
 
-                <div className="space-y-2.5">
+                <div className="space-y-2">
                   {modalBreakdown.itemsDetail.map((detail, idx) => {
                     const it = detail.itemDto;
                     const itemImg = getOrderItemImage(it);
@@ -3146,9 +3415,9 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                     return (
                       <div
                         key={idx}
-                        className={`rounded-2xl border transition-all duration-200 overflow-hidden ${
+                        className={`rounded-xl border transition-all duration-200 overflow-hidden ${
                           isExpanded
-                            ? 'bg-zinc-900/70 border-zinc-700/80 shadow-lg'
+                            ? 'bg-zinc-900/70 border-zinc-700/80 shadow-md'
                             : 'bg-zinc-950/40 border-zinc-900/80 hover:border-zinc-800 hover:bg-zinc-900/40'
                         }`}
                       >
@@ -3156,14 +3425,14 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                         <button
                           type="button"
                           onClick={() => toggleExpandOrderItem(idx)}
-                          className="w-full flex items-center gap-3 p-3.5 text-left transition cursor-pointer select-none"
+                          className="w-full flex items-center gap-2.5 p-2.5 text-left transition cursor-pointer select-none"
                         >
                           {/* Food Item Image Thumbnail */}
-                          <div className="w-11 h-11 rounded-xl overflow-hidden border border-zinc-800 bg-zinc-900 shrink-0 relative flex items-center justify-center">
+                          <div className="w-9 h-9 rounded-lg overflow-hidden border border-zinc-800 bg-zinc-900 shrink-0 relative flex items-center justify-center">
                             <img
                               src={itemImg}
                               alt={it.foodItemName}
-                              className="w-full h-full object-cover rounded-xl"
+                              className="w-full h-full object-cover rounded-lg"
                               onError={(e) => {
                                 (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500';
                               }}
@@ -3178,10 +3447,10 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                                 {it.foodItemName}
                               </span>
                               {it.variantName && (
-                                <span className="text-zinc-400 text-[11px] font-normal">({it.variantName})</span>
+                                <span className="text-zinc-400 text-[10px] font-normal">({it.variantName})</span>
                               )}
                             </div>
-                            <div className="flex items-center gap-2 mt-1 text-[11px] text-zinc-400">
+                            <div className="flex items-center gap-2 mt-0.5 text-[10.5px] text-zinc-400">
                               <span className="flex items-center gap-1">
                                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400/80 inline-block" />
                                 {detail.ingredients.length} {detail.ingredients.length === 1 ? 'ingredient' : 'ingredients'} (₹{detail.itemIngCost})
@@ -3195,68 +3464,68 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                           </div>
 
                           {/* Price & Expand Chevron */}
-                          <div className="flex items-center gap-3 shrink-0">
+                          <div className="flex items-center gap-2.5 shrink-0">
                             <div className="text-right">
-                              <span className="text-white font-mono font-bold text-sm block">₹{it.totalPrice}</span>
-                              <span className="text-[10px] text-zinc-500 font-medium block">
+                              <span className="text-white font-mono font-bold text-xs sm:text-sm block">₹{it.totalPrice}</span>
+                              <span className="text-[9.5px] text-zinc-500 font-medium block">
                                 {isExpanded ? 'Collapse' : 'Details'}
                               </span>
                             </div>
                             <div
-                              className={`w-7 h-7 rounded-xl flex items-center justify-center border transition-all duration-200 ${
+                              className={`w-6 h-6 rounded-lg flex items-center justify-center border transition-all duration-200 ${
                                 isExpanded
                                   ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400 rotate-180'
                                   : 'bg-zinc-900 border-zinc-800 text-zinc-400'
                               }`}
                             >
-                              <ChevronDown className="w-4 h-4" />
+                              <ChevronDown className="w-3.5 h-3.5" />
                             </div>
                           </div>
                         </button>
 
                         {/* Expanded Dropdown Content: Ingredients & Packaging for this Food Item Only */}
                         {isExpanded && (
-                          <div className="px-3.5 pb-3.5 pt-1 space-y-3 border-t border-zinc-800/60 bg-zinc-950/60 animate-fade-in">
+                          <div className="px-3 pb-3 pt-1 space-y-2.5 border-t border-zinc-800/60 bg-zinc-950/60 animate-fade-in">
                             
                             {/* 1. Ingredients Breakdown for this item */}
-                            <div className="space-y-1.5 bg-zinc-900/40 rounded-xl border border-zinc-850 p-3">
+                            <div className="space-y-1 bg-zinc-900/40 rounded-lg border border-zinc-850 p-2.5">
                               <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-1.5">
-                                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                                  <span className="text-xs font-bold text-white uppercase tracking-wide">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                                  <span className="text-[11px] font-bold text-white uppercase tracking-wide">
                                     Ingredients Breakdown
                                   </span>
-                                  <span className="text-[11px] text-zinc-400">
+                                  <span className="text-[10px] text-zinc-400">
                                     ({detail.ingredients.length} {detail.ingredients.length === 1 ? 'item' : 'items'})
                                   </span>
                                 </div>
-                                <span className="text-xs font-bold text-zinc-200 bg-zinc-900 px-2 py-0.5 rounded-lg border border-zinc-800">
+                                <span className="text-[11px] font-bold text-zinc-200 bg-zinc-900 px-2 py-0.5 rounded border border-zinc-800">
                                   Subtotal: <strong className="text-white font-mono">₹{detail.itemIngCost}</strong>
                                 </span>
                               </div>
 
                               {detail.ingredients.length > 0 ? (
                                 <div className="overflow-x-auto pt-1">
-                                  <table className="w-full text-left text-xs">
+                                  <table className="w-full text-left text-[11px]">
                                     <thead>
-                                      <tr className="text-zinc-400 border-b border-zinc-800 text-[10px] uppercase tracking-wider">
-                                        <th className="py-1.5 px-2 font-semibold">Ingredient</th>
-                                        <th className="py-1.5 px-2 font-semibold text-center">Volume Used</th>
-                                        <th className="py-1.5 px-2 font-semibold text-right">Cost</th>
+                                      <tr className="text-zinc-400 border-b border-zinc-800 text-[9.5px] uppercase tracking-wider">
+                                        <th className="py-1 px-1.5 font-semibold">Ingredient</th>
+                                        <th className="py-1 px-1.5 font-semibold text-center">Volume Used</th>
+                                        <th className="py-1 px-1.5 font-semibold text-right">Cost</th>
                                       </tr>
                                     </thead>
                                     <tbody className="divide-y divide-zinc-850 text-zinc-300">
                                       {detail.ingredients.map((ing: any, iIdx: number) => (
                                         <tr key={`ing-${idx}-${iIdx}`} className="hover:bg-zinc-900/40 transition">
-                                          <td className="py-2 px-2 font-medium text-zinc-200">
+                                          <td className="py-1.5 px-1.5 font-medium text-zinc-200">
                                             {ing.name}
                                           </td>
-                                          <td className="py-2 px-2 text-center">
-                                            <span className="inline-block px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300 font-mono text-[11px]">
+                                          <td className="py-1.5 px-1.5 text-center">
+                                            <span className="inline-block px-1.5 py-0.2 rounded bg-zinc-900 border border-zinc-800 text-zinc-300 font-mono text-[10px]">
                                               {ing.volume}
                                             </span>
                                           </td>
-                                          <td className="py-2 px-2 text-right font-mono font-semibold text-zinc-200">
+                                          <td className="py-1.5 px-1.5 text-right font-mono font-semibold text-zinc-200">
                                             ₹{ing.cost}
                                           </td>
                                         </tr>
@@ -3265,51 +3534,51 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                                   </table>
                                 </div>
                               ) : (
-                                <p className="text-[11px] text-zinc-500 italic py-1">
+                                <p className="text-[10px] text-zinc-500 italic py-0.5">
                                   No linked ingredients recorded for this food item.
                                 </p>
                               )}
                             </div>
 
                             {/* 2. Packaging Materials for this item */}
-                            <div className="space-y-1.5 bg-zinc-900/40 rounded-xl border border-zinc-850 p-3">
+                            <div className="space-y-1 bg-zinc-900/40 rounded-lg border border-zinc-850 p-2.5">
                               <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-1.5">
-                                  <span className="w-2 h-2 rounded-full bg-blue-400" />
-                                  <span className="text-xs font-bold text-white uppercase tracking-wide">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
+                                  <span className="text-[11px] font-bold text-white uppercase tracking-wide">
                                     Packaging Materials
                                   </span>
-                                  <span className="text-[11px] text-zinc-400">
+                                  <span className="text-[10px] text-zinc-400">
                                     ({detail.packagings.length} {detail.packagings.length === 1 ? 'item' : 'items'})
                                   </span>
                                 </div>
-                                <span className="text-xs font-bold text-zinc-200 bg-zinc-900 px-2 py-0.5 rounded-lg border border-zinc-800">
+                                <span className="text-[11px] font-bold text-zinc-200 bg-zinc-900 px-2 py-0.5 rounded border border-zinc-800">
                                   Subtotal: <strong className="text-white font-mono">₹{detail.itemPkgCost}</strong>
                                 </span>
                               </div>
 
                               {detail.packagings.length > 0 ? (
                                 <div className="overflow-x-auto pt-1">
-                                  <table className="w-full text-left text-xs">
+                                  <table className="w-full text-left text-[11px]">
                                     <thead>
-                                      <tr className="text-zinc-400 border-b border-zinc-800 text-[10px] uppercase tracking-wider">
-                                        <th className="py-1.5 px-2 font-semibold">Packaging Item</th>
-                                        <th className="py-1.5 px-2 font-semibold text-center">Quantity Used</th>
-                                        <th className="py-1.5 px-2 font-semibold text-right">Cost</th>
+                                      <tr className="text-zinc-400 border-b border-zinc-800 text-[9.5px] uppercase tracking-wider">
+                                        <th className="py-1 px-1.5 font-semibold">Packaging Item</th>
+                                        <th className="py-1 px-1.5 font-semibold text-center">Quantity Used</th>
+                                        <th className="py-1 px-1.5 font-semibold text-right">Cost</th>
                                       </tr>
                                     </thead>
                                     <tbody className="divide-y divide-zinc-850 text-zinc-300">
                                       {detail.packagings.map((pkg: any, pIdx: number) => (
                                         <tr key={`pkg-${idx}-${pIdx}`} className="hover:bg-zinc-900/40 transition">
-                                          <td className="py-2 px-2 font-medium text-zinc-200">
+                                          <td className="py-1.5 px-1.5 font-medium text-zinc-200">
                                             {pkg.name}
                                           </td>
-                                          <td className="py-2 px-2 text-center">
-                                            <span className="inline-block px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300 font-mono text-[11px]">
+                                          <td className="py-1.5 px-1.5 text-center">
+                                            <span className="inline-block px-1.5 py-0.2 rounded bg-zinc-900 border border-zinc-800 text-zinc-300 font-mono text-[10px]">
                                               {pkg.quantity}
                                             </span>
                                           </td>
-                                          <td className="py-2 px-2 text-right font-mono font-semibold text-zinc-200">
+                                          <td className="py-1.5 px-1.5 text-right font-mono font-semibold text-zinc-200">
                                             ₹{pkg.cost}
                                           </td>
                                         </tr>
@@ -3318,14 +3587,14 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                                   </table>
                                 </div>
                               ) : (
-                                <p className="text-[11px] text-zinc-500 italic py-1">
+                                <p className="text-[10px] text-zinc-500 italic py-0.5">
                                   No packaging materials assigned to this food item.
                                 </p>
                               )}
                             </div>
 
                             {/* 3. Base Production Cost Footer for this item */}
-                            <div className="flex items-center justify-between px-3 py-2 bg-zinc-900/70 rounded-xl border border-zinc-800/80 text-xs">
+                            <div className="flex items-center justify-between px-2.5 py-1.5 bg-zinc-900/70 rounded-lg border border-zinc-800/80 text-[11px]">
                               <span className="text-zinc-400 font-medium">
                                 Base Production Cost ({it.quantity}x {it.foodItemName}):
                               </span>
@@ -3343,7 +3612,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
               </div>
 
               {/* SECTION 4: Financial & Platform Commission Summary */}
-              <div className="bg-zinc-900/70 rounded-2xl p-4 border border-zinc-800/80 space-y-2.5 text-xs">
+              <div className="bg-zinc-900/70 rounded-xl p-3 border border-zinc-800/80 space-y-1.5 text-[11px]">
                 <div className="flex justify-between text-zinc-300">
                   <span>Ingredients Total Cost:</span>
                   <span className="font-semibold font-mono text-zinc-200">₹{modalBreakdown.totalIngCost}</span>
@@ -3358,7 +3627,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                     <span className="font-semibold font-mono text-zinc-200">₹{modalBreakdown.totalCondCost}</span>
                   </div>
                 )}
-                <div className="flex justify-between text-white font-bold pt-2 border-t border-zinc-800">
+                <div className="flex justify-between text-white font-bold pt-1.5 border-t border-zinc-800">
                   <span>Total Base Production Cost:</span>
                   <span className="font-mono">₹{modalBreakdown.totalBaseCost}</span>
                 </div>
@@ -3382,33 +3651,33 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                 )}
               </div>
 
-              {/* SECTION 5: Grand Total Bill & Net Profit Highlights in EXACT SAME FONT SIZE */}
-              <div className="flex items-center justify-between p-5 bg-zinc-900/90 rounded-2xl border border-zinc-800">
+              {/* SECTION 5: Grand Total Bill & Net Profit Highlights */}
+              <div className="flex items-center justify-between p-3.5 bg-zinc-900/90 rounded-xl border border-zinc-800">
                 <div>
-                  <span className="text-xs text-zinc-400 uppercase tracking-wider block font-semibold">Grand Total Bill</span>
-                  <span className="text-2xl font-black text-yellow-400 font-mono tracking-tight block">₹{receiptOrder.totalAmount}</span>
+                  <span className="text-[10.5px] text-zinc-400 uppercase tracking-wider block font-semibold">Grand Total Bill</span>
+                  <span className="text-lg sm:text-xl font-black text-yellow-400 font-mono tracking-tight block">₹{receiptOrder.totalAmount}</span>
                 </div>
                 <div className="text-right">
-                  <span className="text-xs text-zinc-400 uppercase tracking-wider block font-semibold">Your Net Profit</span>
-                  <span className="text-2xl font-black text-white font-mono tracking-tight block">₹{modalBreakdown.netProfit}</span>
+                  <span className="text-[10.5px] text-zinc-400 uppercase tracking-wider block font-semibold">Your Net Profit</span>
+                  <span className="text-lg sm:text-xl font-black text-white font-mono tracking-tight block">₹{modalBreakdown.netProfit}</span>
                 </div>
               </div>
 
               {/* Action Buttons: Print Bill + Close */}
-              <div className="pt-2 flex items-center gap-3">
+              <div className="pt-1 flex items-center gap-2.5">
                 <button
                   type="button"
                   onClick={handlePrint}
-                  className="flex-1 py-3 bg-yellow-400 hover:bg-yellow-500 text-black font-extrabold rounded-2xl text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-yellow-400/20 active:scale-95"
+                  className="flex-1 py-2.5 bg-yellow-400 hover:bg-yellow-500 text-black font-extrabold rounded-xl text-xs transition flex items-center justify-center gap-1.5 cursor-pointer shadow-md shadow-yellow-400/20 active:scale-95"
                 >
-                  <Printer className="w-4 h-4" />
+                  <Printer className="w-3.5 h-3.5" />
                   Print Bill
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setReceiptOrder(null)}
-                  className="flex-1 py-3 bg-zinc-900 hover:bg-zinc-800 text-white font-extrabold rounded-2xl text-xs border border-zinc-800 hover:border-zinc-700 transition cursor-pointer shadow-md"
+                  onClick={closeReceiptOrder}
+                  className="flex-1 py-2.5 bg-zinc-900 hover:bg-zinc-800 text-white font-extrabold rounded-xl text-xs border border-zinc-800 hover:border-zinc-700 transition cursor-pointer shadow-md"
                 >
                   Close
                 </button>
@@ -3422,12 +3691,18 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
 
       {/* DELETE CONFIRMATION MODAL */}
       {orderToDelete && (
-        <div className="fixed inset-0 z-[100000] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fade-in">
-          <div className="relative w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-3xl p-6 shadow-2xl space-y-5 animate-scale-up">
+        <div 
+          className="fixed inset-0 z-[100000] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fade-in"
+          onClick={closeDeleteOrder}
+        >
+          <div 
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-3xl p-6 shadow-2xl space-y-5 animate-scale-up"
+          >
             {/* Close button at top right */}
             <button
               onClick={() => {
-                if (!isDeletingOrder) setOrderToDelete(null);
+                if (!isDeletingOrder) closeDeleteOrder();
               }}
               className="absolute top-4 right-4 p-2 bg-zinc-900 hover:bg-zinc-800 rounded-xl text-zinc-400 hover:text-white cursor-pointer transition border border-zinc-800"
               title="Close"
@@ -3469,7 +3744,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
               <button
                 type="button"
                 disabled={isDeletingOrder}
-                onClick={() => setOrderToDelete(null)}
+                onClick={closeDeleteOrder}
                 className="flex-1 py-3 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-700 text-zinc-300 hover:text-white font-bold rounded-xl text-xs transition cursor-pointer disabled:opacity-50"
               >
                 Cancel
@@ -3503,7 +3778,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
         <EditOrderDateTimeModal
           order={orderToEditDateTime}
           isOpen={Boolean(orderToEditDateTime)}
-          onClose={() => setOrderToEditDateTime(null)}
+          onClose={closeEditDateTime}
           onSuccess={(updatedOrder) => {
             setOrders((prev) =>
               prev.map((o) => (o.id === updatedOrder.id ? { ...o, ...updatedOrder, createdAt: updatedOrder.createdAt } : o))
