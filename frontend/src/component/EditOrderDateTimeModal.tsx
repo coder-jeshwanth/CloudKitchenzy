@@ -66,8 +66,10 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
   // Mobile Scrollable Timer Refs & Lists
   const mobileHourWheelRef = useRef<HTMLDivElement>(null);
   const mobileMinuteWheelRef = useRef<HTMLDivElement>(null);
+  const mobilePeriodWheelRef = useRef<HTMLDivElement>(null);
   const hoursList = useMemo(() => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], []);
   const minutesList = useMemo(() => Array.from({ length: 60 }, (_, i) => i), []);
+  const periodsList = useMemo(() => ['AM', 'PM'] as const, []);
 
   // Sync state whenever opened with a new order
   useEffect(() => {
@@ -83,7 +85,8 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
       const h = validD.getHours();
       const initialH12 = h % 12 === 0 ? 12 : h % 12;
       const initialMin = validD.getMinutes();
-      setPeriod(h >= 12 ? 'PM' : 'AM');
+      const initialPeriod = h >= 12 ? 'PM' : 'AM';
+      setPeriod(initialPeriod);
       setHour12(initialH12);
       setMinute(initialMin);
       setClockMode('hour');
@@ -95,6 +98,9 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
         }
         if (mobileMinuteWheelRef.current) {
           mobileMinuteWheelRef.current.scrollTop = initialMin * 40;
+        }
+        if (mobilePeriodWheelRef.current) {
+          mobilePeriodWheelRef.current.scrollTop = (initialPeriod === 'PM' ? 1 : 0) * 40;
         }
       }, 60);
     }
@@ -120,6 +126,15 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
     }
   };
 
+  const handleMobilePeriodScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const scrollTop = e.currentTarget.scrollTop;
+    const idx = Math.round(scrollTop / 40);
+    const newPeriod = idx <= 0 ? 'AM' : 'PM';
+    if (newPeriod !== period) {
+      setPeriod(newPeriod);
+    }
+  };
+
   const selectMobileHour = (h: number) => {
     setHour12(h);
     if (mobileHourWheelRef.current) {
@@ -135,6 +150,16 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
     if (mobileMinuteWheelRef.current) {
       mobileMinuteWheelRef.current.scrollTo({
         top: m * 40,
+        behavior: 'smooth'
+      });
+    }
+  };
+
+  const selectMobilePeriod = (p: 'AM' | 'PM') => {
+    setPeriod(p);
+    if (mobilePeriodWheelRef.current) {
+      mobilePeriodWheelRef.current.scrollTo({
+        top: p === 'AM' ? 0 : 40,
         behavior: 'smooth'
       });
     }
@@ -327,7 +352,7 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
               </h3>
             </div>
             <p className="text-xs text-zinc-400 pl-10">
-              Update order timestamp in database for <span className="text-yellow-400 font-mono font-bold">#{order.orderNumber}</span>
+              Update order timestamp for <span className="text-yellow-400 font-mono font-bold">#{order.orderNumber}</span>
             </p>
           </div>
 
@@ -475,7 +500,7 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
                 style={{ overscrollBehavior: 'contain', touchAction: 'pan-y' }}
               >
                 <div className="text-[10px] uppercase font-bold text-zinc-500 tracking-wider text-center">
-                  Scroll Hour & Minute
+                  Scroll Hour, Minute & AM/PM
                 </div>
 
                 {/* Column Labels Header */}
@@ -483,12 +508,12 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
                   <div className="flex-1 text-center">Hour</div>
                   <div className="w-5 text-center"></div>
                   <div className="flex-1 text-center">Minute</div>
-                  <div className="w-14 text-center">Period</div>
+                  <div className="w-16 text-center">Period</div>
                 </div>
 
                 {/* Wheels Container */}
                 <div className="relative flex items-center justify-center gap-2 h-[120px]">
-                  {/* Center Highlight Bar across both wheels */}
+                  {/* Center Highlight Bar across all wheels */}
                   <div className="absolute inset-x-2 top-[40px] h-[40px] bg-yellow-400/10 border-y border-yellow-400/30 rounded-xl pointer-events-none" />
 
                   {/* Top & Bottom Gradient Fades */}
@@ -558,30 +583,33 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
                     })}
                   </div>
 
-                  {/* AM / PM Column */}
-                  <div className="w-14 flex flex-col gap-1.5 justify-center h-[120px] z-20">
-                    <button
-                      type="button"
-                      onClick={() => setPeriod('AM')}
-                      className={`w-full py-2 rounded-xl font-mono text-xs font-black transition cursor-pointer text-center ${
-                        period === 'AM'
-                          ? 'bg-yellow-400 text-black shadow-md shadow-yellow-400/25'
-                          : 'bg-zinc-900 text-zinc-400 hover:text-white border border-zinc-800'
-                      }`}
-                    >
-                      AM
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPeriod('PM')}
-                      className={`w-full py-2 rounded-xl font-mono text-xs font-black transition cursor-pointer text-center ${
-                        period === 'PM'
-                          ? 'bg-yellow-400 text-black shadow-md shadow-yellow-400/25'
-                          : 'bg-zinc-900 text-zinc-400 hover:text-white border border-zinc-800'
-                      }`}
-                    >
-                      PM
-                    </button>
+                  {/* AM / PM Wheel (Scrollable just like Hour and Minute) */}
+                  <div
+                    ref={mobilePeriodWheelRef}
+                    onScroll={handleMobilePeriodScroll}
+                    onTouchStart={(e) => e.stopPropagation()}
+                    onTouchMove={(e) => e.stopPropagation()}
+                    onTouchEnd={(e) => e.stopPropagation()}
+                    onWheel={(e) => e.stopPropagation()}
+                    style={{ overscrollBehavior: 'contain', touchAction: 'pan-y' }}
+                    className="w-16 h-[120px] overflow-y-auto no-scrollbar snap-y snap-mandatory py-[40px] overscroll-contain"
+                  >
+                    {periodsList.map((p) => {
+                      const isSelected = period === p;
+                      return (
+                        <div
+                          key={p}
+                          onClick={() => selectMobilePeriod(p)}
+                          className={`h-[40px] snap-center flex items-center justify-center font-mono cursor-pointer transition-all text-center select-none ${
+                            isSelected
+                              ? 'text-yellow-400 font-black text-lg scale-110'
+                              : 'text-zinc-500 text-sm font-semibold hover:text-zinc-300'
+                          }`}
+                        >
+                          {p}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -833,15 +861,15 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
             type="button"
             disabled={isSubmitting}
             onClick={handleSave}
-            className="flex-1 py-3 bg-yellow-400 hover:bg-yellow-300 text-black font-black rounded-xl text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-yellow-400/20 disabled:opacity-50 active:scale-95"
+            className="flex-1 py-3 bg-yellow-400 hover:bg-yellow-300 text-black font-black rounded-xl text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-yellow-400/20 disabled:opacity-60 active:scale-95"
           >
             {isSubmitting ? (
-              <Loader2 className="w-5 h-5 animate-spin text-black" />
+              <div className="flex items-center justify-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin text-black" />
+                <span>Updating...</span>
+              </div>
             ) : (
-              <>
-                <Clock className="w-4 h-4" />
-                <span>Update Date & Time</span>
-              </>
+              <span>Update</span>
             )}
           </button>
         </div>

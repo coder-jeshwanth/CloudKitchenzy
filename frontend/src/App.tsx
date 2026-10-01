@@ -90,8 +90,18 @@ function App() {
     return 'Orders';
   });
 
+  // Ref for the main scrollable container
+  const mainScrollRef = useRef<HTMLElement>(null);
+
   useEffect(() => {
     localStorage.setItem('activePage', activePage);
+    // Reset scroll position to top whenever switching modules
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTop = 0;
+    }
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
   }, [activePage]);
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
@@ -924,7 +934,7 @@ function App() {
             </header>
 
             {/* 3. SCROLLABLE CONTENT BODY (Stretched horizontally) */}
-            <main className={`flex-1 overflow-y-auto bg-black relative z-20 ${activePage === 'Orders' ? 'p-0 md:p-6' : 'p-4 md:p-6'}`}>
+            <main ref={mainScrollRef} className={`flex-1 overflow-y-auto bg-black relative z-20 ${activePage === 'Orders' ? 'p-0 md:p-6' : 'p-4 md:p-6'}`}>
               <div className={`w-full ${activePage === 'Orders' ? '' : 'space-y-6'}`}>
                 
                 {activePage === 'Orders' ? (
