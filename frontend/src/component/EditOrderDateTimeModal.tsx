@@ -490,10 +490,10 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
                           top: `${y}px`,
                           transform: 'translate(-50%, -50%)'
                         }}
-                        className={`w-5 h-5 rounded-full flex items-center justify-center text-[10.5px] font-mono font-bold ${
+                        className={`w-6 h-6 flex items-center justify-center text-xs font-mono transition-all ${
                           isCurrentHour
-                            ? 'bg-yellow-400 text-black font-black scale-110 shadow-sm shadow-yellow-400/40 z-10'
-                            : 'text-zinc-500'
+                            ? 'text-yellow-400 font-black scale-125 z-10 drop-shadow-[0_0_8px_rgba(250,204,21,0.6)]'
+                            : 'text-zinc-500 font-semibold'
                         }`}
                       >
                         {num}
@@ -551,88 +551,92 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
                   Scroll Hour & Minute
                 </div>
 
+                {/* Column Labels Header */}
+                <div className="flex items-center text-[10px] uppercase font-bold text-zinc-500 tracking-wider px-2">
+                  <div className="flex-1 text-center">Hour</div>
+                  <div className="w-5 text-center"></div>
+                  <div className="flex-1 text-center">Minute</div>
+                  <div className="w-14 text-center">Period</div>
+                </div>
+
                 {/* Wheels Container */}
                 <div className="relative flex items-center justify-center gap-2 h-[120px]">
                   {/* Center Highlight Bar across both wheels */}
                   <div className="absolute inset-x-2 top-[40px] h-[40px] bg-yellow-400/10 border-y border-yellow-400/30 rounded-xl pointer-events-none" />
 
                   {/* Top & Bottom Gradient Fades */}
-                  <div className="absolute inset-x-0 top-0 h-9 bg-gradient-to-b from-zinc-950 via-zinc-950/80 to-transparent pointer-events-none z-10" />
-                  <div className="absolute inset-x-0 bottom-0 h-9 bg-gradient-to-t from-zinc-950 via-zinc-950/80 to-transparent pointer-events-none z-10" />
+                  <div className="absolute inset-x-0 top-0 h-10 bg-gradient-to-b from-zinc-950 via-zinc-950/80 to-transparent pointer-events-none z-10" />
+                  <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-zinc-950 via-zinc-950/80 to-transparent pointer-events-none z-10" />
 
                   {/* Hour Wheel (1 to 12) */}
-                  <div className="flex-1 flex flex-col items-center">
-                    <span className="text-[10px] text-zinc-500 font-bold mb-0.5">HOUR</span>
-                    <div
-                      ref={mobileHourWheelRef}
-                      onScroll={handleMobileHourScroll}
-                      onTouchStart={(e) => e.stopPropagation()}
-                      onTouchMove={(e) => e.stopPropagation()}
-                      onTouchEnd={(e) => e.stopPropagation()}
-                      onWheel={(e) => e.stopPropagation()}
-                      style={{ overscrollBehavior: 'contain', touchAction: 'pan-y' }}
-                      className="w-full h-[120px] overflow-y-auto no-scrollbar snap-y snap-mandatory py-[40px] overscroll-contain"
-                    >
-                      {hoursList.map((h) => {
-                        const isSelected = hour12 === h;
-                        return (
-                          <div
-                            key={h}
-                            onClick={() => selectMobileHour(h)}
-                            className={`h-[40px] snap-center flex items-center justify-center font-mono cursor-pointer transition-all ${
-                              isSelected
-                                ? 'text-yellow-400 font-black text-xl scale-110'
-                                : 'text-zinc-500 text-sm font-semibold hover:text-zinc-300'
-                            }`}
-                          >
-                            {String(h).padStart(2, '0')}
-                          </div>
-                        );
-                      })}
-                    </div>
+                  <div
+                    ref={mobileHourWheelRef}
+                    onScroll={handleMobileHourScroll}
+                    onTouchStart={(e) => e.stopPropagation()}
+                    onTouchMove={(e) => e.stopPropagation()}
+                    onTouchEnd={(e) => e.stopPropagation()}
+                    onWheel={(e) => e.stopPropagation()}
+                    style={{ overscrollBehavior: 'contain', touchAction: 'pan-y' }}
+                    className="flex-1 h-[120px] overflow-y-auto no-scrollbar snap-y snap-mandatory py-[40px] overscroll-contain"
+                  >
+                    {hoursList.map((h) => {
+                      const isSelected = hour12 === h;
+                      return (
+                        <div
+                          key={h}
+                          onClick={() => selectMobileHour(h)}
+                          className={`h-[40px] snap-center flex items-center justify-center font-mono cursor-pointer transition-all text-center select-none ${
+                            isSelected
+                              ? 'text-yellow-400 font-black text-xl scale-110'
+                              : 'text-zinc-500 text-sm font-semibold hover:text-zinc-300'
+                          }`}
+                        >
+                          {String(h).padStart(2, '0')}
+                        </div>
+                      );
+                    })}
                   </div>
 
                   {/* Colon separator */}
-                  <div className="text-zinc-500 font-black font-mono text-xl pt-3 select-none">:</div>
+                  <div className="w-5 flex items-center justify-center h-[120px] text-zinc-500 font-black font-mono text-xl select-none">
+                    :
+                  </div>
 
                   {/* Minute Wheel (0 to 59) */}
-                  <div className="flex-1 flex flex-col items-center">
-                    <span className="text-[10px] text-zinc-500 font-bold mb-0.5">MINUTE</span>
-                    <div
-                      ref={mobileMinuteWheelRef}
-                      onScroll={handleMobileMinuteScroll}
-                      onTouchStart={(e) => e.stopPropagation()}
-                      onTouchMove={(e) => e.stopPropagation()}
-                      onTouchEnd={(e) => e.stopPropagation()}
-                      onWheel={(e) => e.stopPropagation()}
-                      style={{ overscrollBehavior: 'contain', touchAction: 'pan-y' }}
-                      className="w-full h-[120px] overflow-y-auto no-scrollbar snap-y snap-mandatory py-[40px] overscroll-contain"
-                    >
-                      {minutesList.map((m) => {
-                        const isSelected = minute === m;
-                        return (
-                          <div
-                            key={m}
-                            onClick={() => selectMobileMinute(m)}
-                            className={`h-[40px] snap-center flex items-center justify-center font-mono cursor-pointer transition-all ${
-                              isSelected
-                                ? 'text-yellow-400 font-black text-xl scale-110'
-                                : 'text-zinc-500 text-sm font-semibold hover:text-zinc-300'
-                            }`}
-                          >
-                            {String(m).padStart(2, '0')}
-                          </div>
-                        );
-                      })}
-                    </div>
+                  <div
+                    ref={mobileMinuteWheelRef}
+                    onScroll={handleMobileMinuteScroll}
+                    onTouchStart={(e) => e.stopPropagation()}
+                    onTouchMove={(e) => e.stopPropagation()}
+                    onTouchEnd={(e) => e.stopPropagation()}
+                    onWheel={(e) => e.stopPropagation()}
+                    style={{ overscrollBehavior: 'contain', touchAction: 'pan-y' }}
+                    className="flex-1 h-[120px] overflow-y-auto no-scrollbar snap-y snap-mandatory py-[40px] overscroll-contain"
+                  >
+                    {minutesList.map((m) => {
+                      const isSelected = minute === m;
+                      return (
+                        <div
+                          key={m}
+                          onClick={() => selectMobileMinute(m)}
+                          className={`h-[40px] snap-center flex items-center justify-center font-mono cursor-pointer transition-all text-center select-none ${
+                            isSelected
+                              ? 'text-yellow-400 font-black text-xl scale-110'
+                              : 'text-zinc-500 text-sm font-semibold hover:text-zinc-300'
+                          }`}
+                        >
+                          {String(m).padStart(2, '0')}
+                        </div>
+                      );
+                    })}
                   </div>
 
                   {/* AM / PM Column */}
-                  <div className="flex flex-col gap-1.5 justify-center pl-1 pt-3 z-20">
+                  <div className="w-14 flex flex-col gap-1.5 justify-center h-[120px] z-20">
                     <button
                       type="button"
                       onClick={() => setPeriod('AM')}
-                      className={`px-3 py-2 rounded-xl font-mono text-xs font-black transition cursor-pointer ${
+                      className={`w-full py-2 rounded-xl font-mono text-xs font-black transition cursor-pointer text-center ${
                         period === 'AM'
                           ? 'bg-yellow-400 text-black shadow-md shadow-yellow-400/25'
                           : 'bg-zinc-900 text-zinc-400 hover:text-white border border-zinc-800'
@@ -643,7 +647,7 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setPeriod('PM')}
-                      className={`px-3 py-2 rounded-xl font-mono text-xs font-black transition cursor-pointer ${
+                      className={`w-full py-2 rounded-xl font-mono text-xs font-black transition cursor-pointer text-center ${
                         period === 'PM'
                           ? 'bg-yellow-400 text-black shadow-md shadow-yellow-400/25'
                           : 'bg-zinc-900 text-zinc-400 hover:text-white border border-zinc-800'
@@ -752,10 +756,10 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
                         top: `${y}px`,
                         transform: 'translate(-50%, -50%)'
                       }}
-                      className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-mono font-bold transition-all cursor-pointer ${
+                      className={`w-6 h-6 flex items-center justify-center text-[11px] font-mono font-bold transition-all cursor-pointer ${
                         isTargetSelected
-                          ? 'bg-yellow-400 text-black font-black scale-110 shadow-md shadow-yellow-400/40 z-10'
-                          : 'text-zinc-400 hover:text-white hover:bg-zinc-800/80'
+                          ? 'text-yellow-400 font-black scale-125 z-10 drop-shadow-[0_0_8px_rgba(250,204,21,0.6)]'
+                          : 'text-zinc-400 hover:text-white'
                       }`}
                     >
                       {clockMode === 'hour' ? num : String((num * 5) % 60).padStart(2, '0')}

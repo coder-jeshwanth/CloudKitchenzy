@@ -1088,24 +1088,41 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
           </h2>
 
           <div className="flex-1 min-w-0 flex items-center justify-end">
-            <div className="relative w-full lg:w-72">
-              <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-zinc-500 absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2" />
+            <form
+              role="search"
+              onSubmit={(e) => e.preventDefault()}
+              autoComplete="off"
+              className="relative w-full lg:w-72"
+            >
+              <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-zinc-500 absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
+                name="food-search-query"
+                id="desktop-food-search"
+                role="searchbox"
+                aria-label="Search food items"
                 placeholder="Search food items..."
                 value={menuSearchQuery}
                 onChange={(e) => setMenuSearchQuery(e.target.value)}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                data-form-type="other"
+                data-lpignore="true"
+                data-1p-ignore="true"
                 className="w-full bg-zinc-900/80 border border-zinc-800 text-white rounded-xl pl-8 sm:pl-9 pr-7 py-2 text-xs focus:outline-none focus:border-yellow-400/50"
               />
               {menuSearchQuery && (
                 <button
+                  type="button"
                   onClick={() => setMenuSearchQuery('')}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
               )}
-            </div>
+            </form>
           </div>
         </div>
 
@@ -1984,56 +2001,47 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
     <div className="flex flex-col w-full min-h-screen px-3 pt-2 pb-36 space-y-3 bg-black">
       {/* 1. Horizontal Category Scrolling Pills */}
       <div className="flex items-center gap-1.5 overflow-x-auto py-1 no-scrollbar select-none w-full">
-          <div className="flex flex-col items-center shrink-0">
+        <button
+          type="button"
+          onClick={() => setSelectedCategory('ALL')}
+          className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1 ${
+            selectedCategory === 'ALL'
+              ? 'bg-yellow-400 text-black font-bold shadow-sm shadow-yellow-400/20'
+              : 'bg-[#141416] text-zinc-400 hover:text-white border border-zinc-800/80'
+          }`}
+        >
+          <span>All</span>
+        </button>
+
+        {categories.map((cat) => {
+          const count = foodItems.filter(
+            item =>
+              (item.categoryIds && item.categoryIds.includes(cat.id)) ||
+              (item.categories && item.categories.some(c => c.id === cat.id))
+          ).length;
+          const isSelected = selectedCategory === cat.id;
+
+          return (
             <button
+              key={cat.id}
               type="button"
-              onClick={() => setSelectedCategory('ALL')}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1 ${
-                selectedCategory === 'ALL'
+              onClick={() => setSelectedCategory(cat.id)}
+              className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+                isSelected
                   ? 'bg-yellow-400 text-black font-bold shadow-sm shadow-yellow-400/20'
                   : 'bg-[#141416] text-zinc-400 hover:text-white border border-zinc-800/80'
               }`}
             >
-              <span>All</span>
+              <span>{cat.name}</span>
+              <span className={`text-[9.5px] px-1.5 py-0.2 rounded-full font-bold ${
+                isSelected ? 'bg-black/20 text-black' : 'bg-[#222226] text-zinc-400'
+              }`}>
+                {count}
+              </span>
             </button>
-            {selectedCategory === 'ALL' && (
-              <div className="w-5 h-0.5 bg-yellow-400 rounded-full mt-1" />
-            )}
-          </div>
-
-          {categories.map((cat) => {
-            const count = foodItems.filter(
-              item =>
-                (item.categoryIds && item.categoryIds.includes(cat.id)) ||
-                (item.categories && item.categories.some(c => c.id === cat.id))
-            ).length;
-            const isSelected = selectedCategory === cat.id;
-
-            return (
-              <div key={cat.id} className="flex flex-col items-center shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setSelectedCategory(cat.id)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
-                    isSelected
-                      ? 'bg-yellow-400 text-black font-bold shadow-sm shadow-yellow-400/20'
-                      : 'bg-[#141416] text-zinc-400 hover:text-white border border-zinc-800/80'
-                  }`}
-                >
-                  <span>{cat.name}</span>
-                  <span className={`text-[9.5px] px-1.5 py-0.2 rounded-full font-bold ${
-                    isSelected ? 'bg-black/20 text-black' : 'bg-[#222226] text-zinc-400'
-                  }`}>
-                    {count}
-                  </span>
-                </button>
-                {isSelected && (
-                  <div className="w-5 h-0.5 bg-yellow-400 rounded-full mt-1" />
-                )}
-              </div>
-            );
-          })}
-        </div>
+          );
+        })}
+      </div>
 
       {/* 2. Food Item Cards (Vertical List) */}
       <div className="space-y-2.5">
@@ -2156,13 +2164,29 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
       <div className="fixed bottom-0 left-0 right-0 z-40 bg-black/95 backdrop-blur-md border-t border-zinc-900/80 px-3.5 pt-2 pb-3 space-y-2 shadow-2xl">
         {/* Search & Filter Bar */}
         <div className="flex items-center gap-2">
-          <div className="relative flex-1">
+          <form
+            role="search"
+            onSubmit={(e) => e.preventDefault()}
+            autoComplete="off"
+            className="relative flex-1"
+          >
             <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
+              name="food-search-query-mobile"
+              id="mobile-food-search"
+              role="searchbox"
+              aria-label="Search food items"
               placeholder="Search food items..."
               value={menuSearchQuery}
               onChange={(e) => setMenuSearchQuery(e.target.value)}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              data-form-type="other"
+              data-lpignore="true"
+              data-1p-ignore="true"
               className="w-full bg-[#121214] border border-zinc-800/90 text-white rounded-full pl-8 pr-7 py-2 text-xs placeholder:text-zinc-500 focus:outline-none focus:border-yellow-400/60"
             />
             {menuSearchQuery && (
@@ -2174,7 +2198,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                 <X className="w-3 h-3" />
               </button>
             )}
-          </div>
+          </form>
 
           <button
             type="button"
