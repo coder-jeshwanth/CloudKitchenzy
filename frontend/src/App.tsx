@@ -76,8 +76,24 @@ function App() {
   const [resendTimer, setResendTimer] = useState<number>(30);
   const [showToast, setShowToast] = useState<string | null>(null);
 
-  // Layout State
-  const [activePage, setActivePage] = useState<PageName>('Inventory');
+  // Layout State - Persist on reload (desktop & mobile)
+  const [activePage, setActivePage] = useState<PageName>(() => {
+    const saved = localStorage.getItem('activePage') as PageName | null;
+    const validPages: PageName[] = [
+      'Dashboard', 'Orders', 'Inventory', 'Packaging', 'Recipe Engine',
+      'Menu', 'Reporting', 'Invest More', 'Order history', 'Payouts',
+      'Food Pay Streak', 'Daily Expenses', 'Settings'
+    ];
+    if (saved && validPages.includes(saved)) {
+      return saved;
+    }
+    return 'Orders';
+  });
+
+  useEffect(() => {
+    localStorage.setItem('activePage', activePage);
+  }, [activePage]);
+
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [isProfileOpen, setIsProfileOpen] = useState<boolean>(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState<boolean>(false);
@@ -322,6 +338,7 @@ function App() {
     localStorage.removeItem('adminEmail');
     localStorage.removeItem('needsOnboarding');
     localStorage.removeItem('kitchenName');
+    localStorage.removeItem('activePage');
     setIsLoggedIn(false);
     setLoginStep('email');
     setEmail('');

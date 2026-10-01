@@ -20,7 +20,6 @@ import {
   Loader2,
   Pencil,
   ChevronRight,
-  Filter,
   SlidersHorizontal
 } from 'lucide-react';
 import {
@@ -191,7 +190,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
   const [mobileCardMetric, setMobileCardMetric] = useState<Record<string, 'profit' | 'sales'>>({});
   const [isMobileCartOpen, setIsMobileCartOpen] = useState<boolean>(false);
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState<boolean>(false);
-  const [mobileOrderView, setMobileOrderView] = useState<'create' | 'history'>('create');
+  const [mobileOrderView, setMobileOrderView] = useState<'create' | 'history'>('history');
   const [foodTypeFilter, setFoodTypeFilter] = useState<'ALL' | 'veg' | 'non-veg' | 'egg'>('ALL');
   const [priceSortOrder, setPriceSortOrder] = useState<'none' | 'low-high' | 'high-low'>('none');
 
@@ -978,70 +977,95 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
       return matchedFood.imageUrl;
     }
 
-    // 5. Fallback to order item imageUrl or default placeholder
-    return it.imageUrl || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500';
+    // 5. Fallback to order item imageUrl or empty string
+    return it.imageUrl || '';
   };
 
-  // Mobile platform channel definitions - dynamically loaded from backend
-  const mobilePlatforms = useMemo(() => {
+  // Dynamic list of platform channels loaded from backend
+  const platformSummaryList = useMemo(() => {
+    const map = new Map<string, { id: number | string; name: string; mode: string; imageUrl?: string }>();
     if (deliveryApps && deliveryApps.length > 0) {
-      return deliveryApps.map(app => {
-        const key = app.name.toLowerCase().replace(/\s+/g, '');
-        return {
+      deliveryApps.forEach(app => {
+        map.set(app.name.toLowerCase(), {
           id: app.id,
-          key,
           name: app.name,
           mode: app.name,
           imageUrl: app.imageUrl || (app as any).logoUrl || ''
-        };
+        });
       });
     }
+    if (!map.has('offline')) {
+      map.set('offline', {
+        id: 'offline',
+        name: 'Offline',
+        mode: 'Offline',
+        imageUrl: '/logo.png'
+      });
+    }
+    orders.forEach(o => {
+      const k = o.orderMode.toLowerCase();
+      if (!map.has(k)) {
+        map.set(k, {
+          id: k,
+          name: o.orderMode,
+          mode: o.orderMode,
+          imageUrl: ''
+        });
+      }
+    });
+    return Array.from(map.values());
+  }, [deliveryApps, orders]);
 
-    // Default fallback only if apps haven't loaded yet
-    return [
-      { key: 'zomato', name: 'Zomato', mode: 'Zomato', imageUrl: '' },
-      { key: 'swiggy', name: 'Swiggy', mode: 'Swiggy', imageUrl: '' },
-      { key: 'hungryyard', name: 'HungryYard', mode: 'HungryYard', imageUrl: '' }
-    ];
-  }, [deliveryApps]);
-
-  const renderPlatformLogo = (key: string, imageUrl?: string) => {
-    if (imageUrl) {
+  const renderPlatformIcon = (name: string, imageUrl?: string, sizeClass: string = 'w-6 h-6') => {
+    if (imageUrl && imageUrl.trim() !== '') {
       return (
         <img
           src={imageUrl}
-          alt={key}
-          className="w-7 h-7 rounded-lg object-contain bg-white/5 p-0.5"
+          alt={name}
+          className={`${sizeClass} rounded-lg object-contain bg-black/20 p-0.5 shrink-0`}
           onError={(e) => {
             (e.target as HTMLElement).style.display = 'none';
           }}
         />
       );
     }
-    switch (key.toLowerCase()) {
-      case 'zomato':
-        return (
-          <div className="w-7 h-7 rounded-lg bg-[#cb202d] flex items-center justify-center text-white font-black text-[8.5px] tracking-tighter shadow-sm select-none">
-            zomato
-          </div>
-        );
-      case 'swiggy':
-        return (
-          <div className="w-7 h-7 rounded-lg bg-[#fc8019] flex items-center justify-center text-white shadow-sm select-none">
-            <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4">
-              <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
-            </svg>
-          </div>
-        );
-      case 'hungryyard':
-      default:
-        return (
-          <div className="w-7 h-7 rounded-lg bg-black border border-yellow-400/60 flex flex-col items-center justify-center p-0.5 shadow-sm select-none">
-            <span className="text-[6.5px] font-black text-yellow-400 leading-none">HUNGRY</span>
-            <span className="text-[6px] font-black text-white leading-none">YARD</span>
-          </div>
-        );
+
+    const n = (name || '').toLowerCase();
+    if (n.includes('zomato')) {
+      return (
+        <div className={`${sizeClass} rounded-lg bg-[#E23744] flex items-center justify-center text-white font-black text-[8px] select-none tracking-tighter shrink-0`}>
+          zomato
+        </div>
+      );
     }
+    if (n.includes('swiggy')) {
+      return (
+        <div className={`${sizeClass} rounded-lg bg-[#FC8019] flex items-center justify-center text-white shadow-sm select-none shrink-0`}>
+          <svg viewBox="0 0 24 24" fill="currentColor" className="w-3.5 h-3.5">
+            <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
+          </svg>
+        </div>
+      );
+    }
+    if (n.includes('ownly')) {
+      return (
+        <div className={`${sizeClass} rounded-lg bg-[#E91E63] flex items-center justify-center text-white font-bold text-[8px] select-none shrink-0`}>
+          Ownly
+        </div>
+      );
+    }
+    if (n.includes('offline') || n.includes('dine') || n.includes('takeaway')) {
+      return (
+        <div className={`${sizeClass} rounded-lg bg-zinc-800 border border-zinc-700 flex items-center justify-center text-yellow-400 select-none shrink-0`}>
+          <Store className="w-3.5 h-3.5" />
+        </div>
+      );
+    }
+    return (
+      <div className={`${sizeClass} rounded-lg bg-yellow-400/20 border border-yellow-400/40 flex items-center justify-center text-yellow-400 font-bold text-[10px] select-none shrink-0`}>
+        {(name || 'P').charAt(0).toUpperCase()}
+      </div>
+    );
   };
 
 
@@ -1957,135 +1981,62 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
 
 
   const renderMobilePOS = () => (
-    <div className="flex flex-col w-full min-h-screen px-3 pt-2 pb-24 space-y-3 bg-black">
-      {/* 1. Platform Cards in a row (Strictly only platform names and images, no 'others') */}
-      <div className={`grid gap-2 ${
-        mobilePlatforms.length === 1
-          ? 'grid-cols-1'
-          : mobilePlatforms.length === 2
-          ? 'grid-cols-2'
-          : mobilePlatforms.length === 3
-          ? 'grid-cols-3'
-          : 'grid-cols-4'
-      }`}>
-        {mobilePlatforms.map((p) => {
-          const isSelected =
-            selectedOrderMode.toLowerCase() === p.mode.toLowerCase() ||
-            selectedOrderMode.toLowerCase() === p.name.toLowerCase();
-
-          return (
+    <div className="flex flex-col w-full min-h-screen px-3 pt-2 pb-36 space-y-3 bg-black">
+      {/* 1. Horizontal Category Scrolling Pills */}
+      <div className="flex items-center gap-1.5 overflow-x-auto py-1 no-scrollbar select-none w-full">
+          <div className="flex flex-col items-center shrink-0">
             <button
-              key={p.key || p.name}
               type="button"
-              onClick={() => setSelectedOrderMode(p.mode)}
-              className={`py-2 px-1.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-all select-none cursor-pointer active:scale-95 ${
-                isSelected
-                  ? 'bg-yellow-400 text-black border-2 border-yellow-400 shadow-md shadow-yellow-400/20'
-                  : 'bg-[#121214] text-white border border-zinc-800/80 hover:border-zinc-700'
+              onClick={() => setSelectedCategory('ALL')}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1 ${
+                selectedCategory === 'ALL'
+                  ? 'bg-yellow-400 text-black font-bold shadow-sm shadow-yellow-400/20'
+                  : 'bg-[#141416] text-zinc-400 hover:text-white border border-zinc-800/80'
               }`}
             >
-              {renderPlatformLogo(p.key, p.imageUrl)}
-              <span className={`text-[11px] tracking-tight truncate max-w-full ${
-                isSelected ? 'font-black text-black' : 'font-semibold text-zinc-300'
-              }`}>
-                {p.name}
-              </span>
+              <span>All</span>
             </button>
-          );
-        })}
-      </div>
+            {selectedCategory === 'ALL' && (
+              <div className="w-5 h-0.5 bg-yellow-400 rounded-full mt-1" />
+            )}
+          </div>
 
-      {/* 2. Search & Filter Bar */}
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1">
-          <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            placeholder="Search food items..."
-            value={menuSearchQuery}
-            onChange={(e) => setMenuSearchQuery(e.target.value)}
-            className="w-full bg-[#121214] border border-zinc-800/90 text-white rounded-full pl-8 pr-7 py-2 text-xs placeholder:text-zinc-500 focus:outline-none focus:border-yellow-400/60"
-          />
-          {menuSearchQuery && (
-            <button
-              type="button"
-              onClick={() => setMenuSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white cursor-pointer"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          )}
+          {categories.map((cat) => {
+            const count = foodItems.filter(
+              item =>
+                (item.categoryIds && item.categoryIds.includes(cat.id)) ||
+                (item.categories && item.categories.some(c => c.id === cat.id))
+            ).length;
+            const isSelected = selectedCategory === cat.id;
+
+            return (
+              <div key={cat.id} className="flex flex-col items-center shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory(cat.id)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+                    isSelected
+                      ? 'bg-yellow-400 text-black font-bold shadow-sm shadow-yellow-400/20'
+                      : 'bg-[#141416] text-zinc-400 hover:text-white border border-zinc-800/80'
+                  }`}
+                >
+                  <span>{cat.name}</span>
+                  <span className={`text-[9.5px] px-1.5 py-0.2 rounded-full font-bold ${
+                    isSelected ? 'bg-black/20 text-black' : 'bg-[#222226] text-zinc-400'
+                  }`}>
+                    {count}
+                  </span>
+                </button>
+                {isSelected && (
+                  <div className="w-5 h-0.5 bg-yellow-400 rounded-full mt-1" />
+                )}
+              </div>
+            );
+          })}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsMobileFilterOpen(true)}
-          className={`w-9 h-9 rounded-xl bg-[#121214] border flex items-center justify-center shrink-0 cursor-pointer transition-colors active:scale-95 ${
-            foodTypeFilter !== 'ALL' || priceSortOrder !== 'none'
-              ? 'border-yellow-400 text-yellow-400 shadow-sm shadow-yellow-400/20'
-              : 'border-zinc-800 text-zinc-300 hover:text-white hover:border-zinc-700'
-          }`}
-          title="Filter & Options"
-        >
-          <SlidersHorizontal className="w-4 h-4" />
-        </button>
-      </div>
-
-      {/* 3. Horizontal Category Scrolling Pills */}
-      <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 no-scrollbar select-none">
-        <div className="flex flex-col items-center shrink-0">
-          <button
-            type="button"
-            onClick={() => setSelectedCategory('ALL')}
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1 ${
-              selectedCategory === 'ALL'
-                ? 'bg-yellow-400 text-black shadow-sm shadow-yellow-400/20'
-                : 'bg-[#141416] text-zinc-400 hover:text-white border border-zinc-800/80'
-            }`}
-          >
-            <span>All</span>
-          </button>
-          {selectedCategory === 'ALL' && (
-            <div className="w-5 h-0.5 bg-yellow-400 rounded-full mt-1" />
-          )}
-        </div>
-
-        {categories.map((cat) => {
-          const count = foodItems.filter(
-            item =>
-              (item.categoryIds && item.categoryIds.includes(cat.id)) ||
-              (item.categories && item.categories.some(c => c.id === cat.id))
-          ).length;
-          const isSelected = selectedCategory === cat.id;
-
-          return (
-            <div key={cat.id} className="flex flex-col items-center shrink-0">
-              <button
-                type="button"
-                onClick={() => setSelectedCategory(cat.id)}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
-                  isSelected
-                    ? 'bg-yellow-400 text-black shadow-sm shadow-yellow-400/20'
-                    : 'bg-[#141416] text-zinc-400 hover:text-white border border-zinc-800/80'
-                }`}
-              >
-                <span>{cat.name}</span>
-                <span className={`text-[9.5px] px-1.5 py-0.2 rounded-full font-bold ${
-                  isSelected ? 'bg-black/20 text-black' : 'bg-[#222226] text-zinc-400'
-                }`}>
-                  {count}
-                </span>
-              </button>
-              {isSelected && (
-                <div className="w-5 h-0.5 bg-yellow-400 rounded-full mt-1" />
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* 4. Food Item Cards (Vertical List with professional font sizes & compact + icon) */}
-      <div className="space-y-2.5 pb-24">
+      {/* 2. Food Item Cards (Vertical List) */}
+      <div className="space-y-2.5">
         {isLoadingMenu ? (
           <div className="flex flex-col items-center justify-center py-16 text-zinc-500 gap-2">
             <Loader2 className="w-6 h-6 animate-spin text-yellow-400" />
@@ -2107,22 +2058,28 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
             return (
               <div
                 key={item.id}
-                className={`flex items-center justify-between p-2.5 rounded-xl bg-[#121214] transition-all select-none gap-2.5 ${
+                className={`flex items-center justify-between p-2.5 rounded-2xl bg-[#121214] transition-all select-none gap-3 ${
                   cartQuantityTotal > 0
                     ? 'border border-yellow-400 shadow-sm shadow-yellow-400/10'
                     : 'border border-zinc-800/80 hover:border-zinc-700'
                 }`}
               >
                 {/* Food Image */}
-                <div className="relative w-16 h-16 rounded-xl overflow-hidden bg-zinc-950 border border-zinc-800/60 shrink-0">
-                  <img
-                    src={item.imageUrl || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500'}
-                    alt={item.name}
-                    className="w-full h-full object-cover"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500';
-                    }}
-                  />
+                <div className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden bg-zinc-950 border border-zinc-800/60 shrink-0">
+                  {item.imageUrl ? (
+                    <img
+                      src={item.imageUrl}
+                      alt={item.name}
+                      className="w-full h-full object-cover"
+                      onError={(e) => {
+                        (e.target as HTMLElement).style.display = 'none';
+                      }}
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-zinc-600 bg-zinc-900">
+                      <Utensils className="w-5 h-5" />
+                    </div>
+                  )}
                 </div>
 
                 {/* Info: Title, Price, Profit */}
@@ -2135,14 +2092,14 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                       ₹{price}
                     </span>
                     {profit > 0 && (
-                      <span className="text-emerald-400 font-medium text-[11px]">
+                      <span className="text-emerald-400 font-medium text-[11px] font-mono">
                         (₹{profit} profit)
                       </span>
                     )}
                   </div>
                 </div>
 
-                {/* Right Action: Reduced size Plus button or Quantity Controller */}
+                {/* Right Action: Plus button or Stepper */}
                 <div className="shrink-0">
                   {cartQuantityTotal > 0 ? (
                     <div className="bg-yellow-400 text-black font-bold rounded-xl px-2 py-1 flex items-center gap-2 shadow-sm">
@@ -2182,10 +2139,10 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                     <button
                       type="button"
                       onClick={() => handleAddToCart(item)}
-                      className="w-8 h-8 rounded-xl bg-yellow-400 hover:bg-yellow-300 active:scale-90 text-black flex items-center justify-center font-bold shadow transition-transform cursor-pointer"
+                      className="w-9 h-9 rounded-xl bg-yellow-400 hover:bg-yellow-300 active:scale-90 text-black flex items-center justify-center font-bold shadow-md shadow-yellow-400/20 transition-transform cursor-pointer"
                       title="Add to Bill"
                     >
-                      <Plus className="w-4 h-4 stroke-[2.5]" />
+                      <Plus className="w-5 h-5 stroke-[2.5]" />
                     </button>
                   )}
                 </div>
@@ -2195,40 +2152,79 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
         )}
       </div>
 
-      {/* 5. Bottom Sticky Cart Summary Bar */}
-      {cartItems.length > 0 && !isMobileCartOpen && (
-        <div className="fixed bottom-0 left-0 right-0 z-40 bg-[#121214]/95 backdrop-blur-md border-t border-zinc-800/90 px-3.5 py-2.5 flex items-center justify-between shadow-2xl">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#1c1c20] border border-zinc-800 flex items-center justify-center text-yellow-400 shrink-0">
-              <ShoppingBag className="w-4 h-4 stroke-[2]" />
-            </div>
-            <div className="flex flex-col min-w-0">
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-base font-bold text-white font-mono">
-                  ₹{grandTotal}
-                </span>
-                {totalCartProfit > 0 && (
-                  <span className="text-[11px] font-semibold text-emerald-400">
-                    (₹{totalCartProfit} profit)
-                  </span>
-                )}
-              </div>
-              <span className="text-[11px] text-zinc-400 font-medium">
-                {totalCartQuantity} {totalCartQuantity === 1 ? 'item' : 'items'} in bill
-              </span>
-            </div>
+      {/* 3. Bottom Sticky Bar: Search & Filter (and Cart Summary if active) */}
+      <div className="fixed bottom-0 left-0 right-0 z-40 bg-black/95 backdrop-blur-md border-t border-zinc-900/80 px-3.5 pt-2 pb-3 space-y-2 shadow-2xl">
+        {/* Search & Filter Bar */}
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Search food items..."
+              value={menuSearchQuery}
+              onChange={(e) => setMenuSearchQuery(e.target.value)}
+              className="w-full bg-[#121214] border border-zinc-800/90 text-white rounded-full pl-8 pr-7 py-2 text-xs placeholder:text-zinc-500 focus:outline-none focus:border-yellow-400/60"
+            />
+            {menuSearchQuery && (
+              <button
+                type="button"
+                onClick={() => setMenuSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
           </div>
 
           <button
             type="button"
-            onClick={() => setIsMobileCartOpen(true)}
-            className="px-5 py-2 bg-yellow-400 hover:bg-yellow-300 text-black font-bold rounded-xl text-xs sm:text-sm flex items-center gap-1.5 shadow-md shadow-yellow-400/20 active:scale-95 transition-transform cursor-pointer shrink-0"
+            onClick={() => setIsMobileFilterOpen(true)}
+            className={`w-9 h-9 rounded-xl bg-[#121214] border flex items-center justify-center shrink-0 cursor-pointer transition-colors active:scale-95 ${
+              foodTypeFilter !== 'ALL' || priceSortOrder !== 'none'
+                ? 'border-yellow-400 text-yellow-400 shadow-sm shadow-yellow-400/20'
+                : 'border-zinc-800 text-zinc-300 hover:text-white hover:border-zinc-700'
+            }`}
+            title="Filter & Options"
           >
-            <span>Next</span>
-            <ChevronRight className="w-4 h-4 stroke-[2.5]" />
+            <SlidersHorizontal className="w-4 h-4" />
           </button>
         </div>
-      )}
+
+        {/* Cart Summary Bar */}
+        {cartItems.length > 0 && !isMobileCartOpen && (
+          <div className="flex items-center justify-between pt-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-yellow-400/10 border border-yellow-400/30 flex items-center justify-center text-yellow-400 shrink-0">
+                <ShoppingBag className="w-3.5 h-3.5 stroke-[2]" />
+              </div>
+              <div className="flex flex-col min-w-0">
+                <div className="flex items-baseline gap-1.5">
+                  <span className="text-xs sm:text-sm font-bold text-white font-mono">
+                    ₹{grandTotal}
+                  </span>
+                  {totalCartProfit > 0 && (
+                    <span className="text-[10.5px] font-semibold text-emerald-400 font-mono">
+                      (₹{totalCartProfit} profit)
+                    </span>
+                  )}
+                </div>
+                <span className="text-[10.5px] text-zinc-400 font-medium">
+                  {totalCartQuantity} {totalCartQuantity === 1 ? 'item' : 'items'} in bill
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsMobileCartOpen(true)}
+              className="px-4 py-2 bg-yellow-400 hover:bg-yellow-300 text-black font-extrabold rounded-xl text-xs flex items-center gap-1 shadow-md shadow-yellow-400/20 active:scale-95 transition-transform cursor-pointer shrink-0"
+            >
+              <span>Next</span>
+              <ChevronRight className="w-3.5 h-3.5 stroke-[2.5]" />
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 
@@ -2236,84 +2232,50 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
 
   const renderMobileHistory = () => (
     <div className="space-y-4 px-3.5 pt-3 pb-24 bg-black min-h-screen">
-      {/* Back to New Order header */}
-      <div className="flex items-center justify-between p-3 bg-zinc-950 border border-zinc-900 rounded-2xl">
-        <button
-          type="button"
-          onClick={() => setMobileOrderView('create')}
-          className="flex items-center gap-2 px-3.5 py-2 bg-yellow-400 text-black font-extrabold text-xs rounded-xl shadow cursor-pointer active:scale-95"
-        >
-          <ArrowLeft className="w-4 h-4 stroke-[3]" />
-          <span>Back to New Order</span>
-        </button>
-        <span className="text-xs font-bold text-zinc-400">Past Orders ({filteredOrders.length})</span>
-      </div>
-
-      {/* Mobile Platform Summary Cards */}
-      {deliveryApps.length > 0 && (
-        <div className="flex overflow-x-auto gap-3 pb-2 no-scrollbar select-none">
-          {deliveryApps.map((app) => {
+      {/* 1. Mobile Platform Summary Cards in Horizontal Scroll (Total Profit Only) */}
+      {platformSummaryList.length > 0 && (
+        <div className="flex overflow-x-auto gap-3 pb-1 no-scrollbar select-none">
+          {platformSummaryList.map((app) => {
             const platformOrders = orders.filter(
               (o) => o.orderMode.toLowerCase() === app.name.toLowerCase()
             );
             const orderCount = platformOrders.length;
-            const totalSales = platformOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
             const totalProfit = platformOrders.reduce((sum, o) => {
               const b = getOrderCostBreakdown(o);
               return sum + b.netProfit;
             }, 0);
             const isSelected = selectedChannelFilter.toLowerCase() === app.name.toLowerCase();
-            const currentMetric = mobileCardMetric[app.name] || 'profit';
 
             return (
               <div
-                key={app.id}
+                key={app.id || app.name}
                 onClick={() => {
-                  setMobileCardMetric(prev => ({
-                    ...prev,
-                    [app.name]: prev[app.name] === 'sales' ? 'profit' : 'sales'
-                  }));
+                  setSelectedChannelFilter(prev => prev.toLowerCase() === app.name.toLowerCase() ? 'ALL' : app.name);
                 }}
-                className={`min-w-[175px] max-w-[210px] flex-shrink-0 p-3 rounded-2xl border transition-all duration-200 cursor-pointer shadow-sm flex flex-col justify-between space-y-2.5 active:scale-95 ${
+                className={`min-w-[155px] flex-1 p-3.5 rounded-2xl border transition-all duration-200 cursor-pointer shadow-sm flex flex-col justify-between space-y-3 active:scale-95 ${
                   isSelected
-                    ? 'bg-zinc-900 border-yellow-400 shadow-md shadow-yellow-400/10'
-                    : 'bg-zinc-950 border-zinc-900 hover:border-zinc-800'
+                    ? 'bg-zinc-900 border-yellow-400 shadow-md shadow-yellow-400/20'
+                    : 'bg-[#121214] border-zinc-800/80 hover:border-zinc-700'
                 }`}
               >
                 <div className="flex items-center justify-between gap-1.5">
                   <div className="flex items-center gap-2 min-w-0">
-                    {app.imageUrl ? (
-                      <img
-                        src={app.imageUrl}
-                        alt={app.name}
-                        className="w-7 h-7 rounded-lg object-contain bg-zinc-900 border border-zinc-800 p-0.5 flex-shrink-0"
-                      />
-                    ) : (
-                      <div className="w-7 h-7 rounded-lg bg-yellow-400/10 border border-yellow-400/20 flex items-center justify-center flex-shrink-0">
-                        <Bike className="w-4 h-4 text-yellow-400" />
-                      </div>
-                    )}
+                    {renderPlatformIcon(app.name, app.imageUrl, 'w-6 h-6')}
                     <span className="text-xs font-bold text-white truncate">{app.name}</span>
                   </div>
-                  <span className="text-[10px] font-bold text-zinc-400 bg-zinc-900/90 px-1.5 py-0.5 rounded-lg border border-zinc-800 flex-shrink-0">
+                  <span className="text-[10px] font-bold text-zinc-400 bg-[#1f1f23] px-2 py-0.5 rounded-lg border border-zinc-800/60 shrink-0">
                     {orderCount}
                   </span>
                 </div>
 
-                <div className="pt-2 border-t border-zinc-900/80">
+                <div className="pt-2 border-t border-zinc-800/60">
                   <span className="text-[10px] uppercase font-bold tracking-wider text-zinc-400 block">
-                    {currentMetric === 'profit' ? 'Total Profit' : 'Total Sales'}
+                    TOTAL PROFIT
                   </span>
                   <div className="mt-0.5">
-                    {currentMetric === 'profit' ? (
-                      <span className="text-base font-black text-emerald-400 font-mono tracking-tight block">
-                        ₹{Math.round(totalProfit * 100) / 100}
-                      </span>
-                    ) : (
-                      <span className="text-base font-black text-yellow-400 font-mono tracking-tight block">
-                        ₹{Math.round(totalSales * 100) / 100}
-                      </span>
-                    )}
+                    <span className="text-base sm:text-lg font-black text-emerald-400 font-mono tracking-tight block">
+                      ₹{Math.round(totalProfit * 100) / 100}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -2322,32 +2284,34 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
         </div>
       )}
 
-      {/* Date Filter & Search for Mobile History */}
+      {/* 2. Platform Channel Dropdown & Filter Options Row */}
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
           <select
             value={selectedChannelFilter}
             onChange={(e) => setSelectedChannelFilter(e.target.value)}
-            className="w-full bg-zinc-900 border border-zinc-800 text-white font-bold text-xs rounded-xl pl-3 pr-8 py-2.5 appearance-none"
+            className="w-full bg-[#121214] border border-zinc-800/80 text-white font-bold text-xs rounded-xl pl-3.5 pr-8 py-2.5 appearance-none focus:outline-none focus:border-zinc-700 cursor-pointer"
           >
             <option value="ALL">All Platforms ({filteredOrders.length})</option>
-            {deliveryApps.map(app => (
-              <option key={app.id} value={app.name}>{app.name}</option>
-            ))}
+            {platformSummaryList.map(app => {
+              const count = orders.filter(o => o.orderMode.toLowerCase() === app.name.toLowerCase()).length;
+              return <option key={app.id || app.name} value={app.name}>{app.name} ({count})</option>;
+            })}
           </select>
-          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 w-3.5 h-3.5" />
+          <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 w-3.5 h-3.5" />
         </div>
 
         <button
           type="button"
           onClick={() => setIsMobileFilterOpen(true)}
-          className="p-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-zinc-300 hover:text-white"
+          className="w-10 h-10 bg-[#121214] border border-zinc-800/80 rounded-xl flex items-center justify-center text-zinc-300 hover:text-white shrink-0 active:scale-95 transition-transform cursor-pointer"
+          title="Date Range & Filters"
         >
-          <Filter className="w-4 h-4" />
+          <SlidersHorizontal className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Orders list cards */}
+      {/* 3. Orders List Cards */}
       {isLoadingOrders ? (
         <div className="py-20 text-center text-zinc-500 text-sm">
           Loading orders...
@@ -2355,7 +2319,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
       ) : filteredOrders.length === 0 ? (
         <div className="py-16 text-center text-zinc-500 text-sm bg-zinc-950/40 border border-dashed border-zinc-800 rounded-2xl flex flex-col items-center justify-center p-6 space-y-3">
           <ShoppingBag className="w-10 h-10 text-zinc-600 stroke-1" />
-          <p className="text-xs font-semibold text-zinc-400">No orders found for the selected date range.</p>
+          <p className="text-xs font-semibold text-zinc-400">No orders found.</p>
           <button
             type="button"
             onClick={() => setMobileOrderView('create')}
@@ -2365,76 +2329,80 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
           </button>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-3 pb-20">
           {filteredOrders.map(order => {
             const breakdown = getOrderCostBreakdown(order);
+            const matchedApp = platformSummaryList.find(a => a.name.toLowerCase() === order.orderMode.toLowerCase());
+            const platformImg = matchedApp?.imageUrl || (order.orderMode.toLowerCase() === 'offline' ? '/logo.png' : '');
+
             return (
               <div
                 key={order.id}
-                onClick={() => {
-                  setExpandedOrderItems(new Set());
-                  setReceiptOrder(order);
-                }}
-                className="bg-[#121214] border border-zinc-800/80 hover:border-zinc-700 rounded-2xl p-3.5 space-y-3 shadow-md cursor-pointer active:scale-[0.99] transition"
+                className="bg-[#121214] border border-zinc-800/80 rounded-2xl p-4 space-y-3 shadow-md"
               >
                 {/* Top Bar: Channel Badge + Time */}
-                <div className="flex items-center justify-between pb-2 border-b border-zinc-800/80">
-                  <div>{getModeBadge(order.orderMode)}</div>
-                  <div className="flex items-center gap-1.5 text-xs text-zinc-300 bg-zinc-900 px-2.5 py-1 rounded-xl border border-zinc-800">
+                <div className="flex items-center justify-between pb-2 border-b border-zinc-800/70">
+                  <div className="flex items-center gap-2">
+                    {renderPlatformIcon(order.orderMode, platformImg, 'w-6 h-6')}
+                    <span className="text-xs sm:text-sm font-bold text-white tracking-wide">{order.orderMode}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-xs text-zinc-400 bg-[#18181b] px-2.5 py-1 rounded-full border border-zinc-800/60">
                     <Clock className="w-3.5 h-3.5 text-yellow-400" />
                     <span>{formatOrderTime(order.createdAt)}</span>
                   </div>
                 </div>
 
-                {/* Order Number & Customer */}
-                <div className="flex items-center justify-between">
+                {/* Order Number & Price/Profit */}
+                <div className="flex items-start justify-between">
                   <div>
-                    <span className="text-xs font-mono font-bold text-yellow-400 block">
+                    <span className="text-xs sm:text-sm font-mono font-bold text-yellow-400 block">
                       Order #{order.orderNumber}
                     </span>
-                    {order.customerName ? (
-                      <span className="text-xs text-zinc-300 font-medium truncate block max-w-[200px]">
-                        {order.customerName}{order.customerPhone ? ` • ${order.customerPhone}` : ''}
-                      </span>
-                    ) : (
-                      <span className="text-xs text-zinc-400">
-                        {order.items?.length || 0} {order.items?.length === 1 ? 'item' : 'items'}
-                      </span>
-                    )}
+                    <span className="text-xs text-zinc-400 font-medium block mt-0.5">
+                      {order.items?.length || 0} {order.items?.length === 1 ? 'item' : 'items'}
+                    </span>
                   </div>
                   <div className="text-right">
-                    <span className="text-base font-extrabold text-white font-mono block">
+                    <span className="text-base sm:text-lg font-extrabold text-white font-mono block">
                       ₹{order.totalAmount}
                     </span>
-                    <span className="text-xs font-bold text-emerald-400 block">
-                      +₹{breakdown.netProfit} profit
+                    <span className="text-xs sm:text-sm font-bold text-emerald-400 font-mono block mt-0.5">
+                      +{breakdown.netProfit >= 0 ? `₹${breakdown.netProfit}` : `-₹${Math.abs(breakdown.netProfit)}`} profit
                     </span>
                   </div>
                 </div>
 
                 {/* Items Preview */}
                 {order.items && order.items.length > 0 && (
-                  <div className="space-y-1.5 pt-1 border-t border-zinc-900">
+                  <div className="space-y-1.5 pt-1 border-t border-zinc-800/50">
                     {order.items.slice(0, 2).map((it, idx) => {
                       const itemImg = getOrderItemImage(it);
                       return (
-                        <div key={idx} className="flex items-center gap-2 text-xs text-zinc-300 bg-zinc-900/40 p-1.5 rounded-lg border border-zinc-800/40">
-                          <img
-                            src={itemImg}
-                            alt={it.foodItemName}
-                            className="w-7 h-7 rounded-md object-cover bg-zinc-950"
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500';
-                            }}
-                          />
-                          <span className="font-bold text-yellow-400 font-mono">{it.quantity}x</span>
-                          <span className="truncate flex-1 font-medium">{it.foodItemName}</span>
-                          <span className="font-mono text-zinc-400 font-bold">₹{it.totalPrice}</span>
+                        <div key={idx} className="flex items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            {itemImg ? (
+                              <img
+                                src={itemImg}
+                                alt={it.foodItemName}
+                                className="w-9 h-9 rounded-xl object-cover bg-zinc-950 border border-zinc-800/60 shrink-0"
+                                onError={(e) => {
+                                  (e.target as HTMLElement).style.display = 'none';
+                                }}
+                              />
+                            ) : (
+                              <div className="w-9 h-9 rounded-xl bg-zinc-900 border border-zinc-800/60 flex items-center justify-center text-zinc-500 shrink-0">
+                                <Utensils className="w-4 h-4" />
+                              </div>
+                            )}
+                            <span className="font-bold text-yellow-400 font-mono">{it.quantity}x</span>
+                            <span className="truncate font-medium text-white">{it.foodItemName}</span>
+                          </div>
+                          <span className="font-mono text-zinc-300 font-bold shrink-0">₹{it.totalPrice}</span>
                         </div>
                       );
                     })}
                     {order.items.length > 2 && (
-                      <span className="text-[10px] text-zinc-500 font-medium block text-center">
+                      <span className="text-[11px] text-zinc-500 font-medium block text-center pt-0.5">
                         +{order.items.length - 2} more item{order.items.length - 2 > 1 ? 's' : ''}
                       </span>
                     )}
@@ -2445,39 +2413,32 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                 <div className="flex items-center gap-2 pt-2 border-t border-zinc-800/70">
                   <button
                     type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
+                    onClick={() => {
                       setExpandedOrderItems(new Set());
                       setReceiptOrder(order);
                     }}
-                    className="flex-1 py-2 px-3 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-95"
+                    className="flex-1 py-2.5 px-3 bg-[#18181b] hover:bg-zinc-800 border border-zinc-800/80 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all cursor-pointer"
                   >
-                    <Eye className="w-3.5 h-3.5 text-yellow-400" />
+                    <Eye className="w-4 h-4 text-yellow-400" />
                     <span>View Receipt</span>
                   </button>
 
                   <button
                     type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setOrderToEditDateTime(order);
-                    }}
-                    className="w-8 h-8 flex items-center justify-center bg-zinc-900 hover:bg-yellow-400/10 border border-zinc-800 text-zinc-400 hover:text-yellow-400 rounded-xl transition cursor-pointer active:scale-95 shrink-0"
+                    onClick={() => setOrderToEditDateTime(order)}
+                    className="w-10 h-10 flex items-center justify-center bg-[#18181b] hover:bg-zinc-800 border border-zinc-800/80 text-zinc-400 hover:text-yellow-400 rounded-xl transition cursor-pointer active:scale-95 shrink-0"
                     title="Edit Date & Time"
                   >
-                    <Pencil className="w-3.5 h-3.5" />
+                    <Pencil className="w-4 h-4" />
                   </button>
 
                   <button
                     type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setOrderToDelete(order);
-                    }}
-                    className="w-8 h-8 flex items-center justify-center bg-zinc-900 hover:bg-rose-950/40 border border-zinc-800 text-zinc-400 hover:text-rose-400 rounded-xl transition cursor-pointer active:scale-95 shrink-0"
+                    onClick={() => setOrderToDelete(order)}
+                    className="w-10 h-10 flex items-center justify-center bg-[#18181b] hover:bg-zinc-800 border border-zinc-800/80 text-zinc-400 hover:text-rose-400 rounded-xl transition cursor-pointer active:scale-95 shrink-0"
                     title="Delete Order"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
               </div>
@@ -2485,6 +2446,16 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
           })}
         </div>
       )}
+
+      {/* 4. Floating Action Button (FAB) at Bottom-Right */}
+      <button
+        type="button"
+        onClick={() => setMobileOrderView('create')}
+        className="fixed bottom-6 right-6 w-14 h-14 bg-yellow-400 hover:bg-yellow-300 text-black rounded-full flex items-center justify-center shadow-2xl shadow-yellow-400/40 z-40 active:scale-90 transition-transform cursor-pointer"
+        title="Create New Order"
+      >
+        <Plus className="w-8 h-8 stroke-[2.5]" />
+      </button>
     </div>
   );
 
@@ -2496,292 +2467,260 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
         {isCreatingOrder ? renderDesktopPOS() : renderDesktopDashboard()}
       </div>
 
-      {/* 2. MOBILE VIEW (block lg:hidden) - EASILY SWITCH BETWEEN NEW ORDER & ALL ORDERS */}
+      {/* 2. MOBILE VIEW (block lg:hidden) */}
       <div className="block lg:hidden">
-        {/* Top View Switcher: New Order vs All Orders */}
-        <div className="px-3 pt-2 pb-1 bg-black">
-          <div className="flex items-center p-1 bg-[#141416] border border-zinc-800/80 rounded-2xl shadow-sm">
-            <button
-              type="button"
-              onClick={() => setMobileOrderView('create')}
-              className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer select-none active:scale-95 ${
-                mobileOrderView === 'create'
-                  ? 'bg-yellow-400 text-black shadow-md shadow-yellow-400/25'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-              <span>New Order</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMobileOrderView('history')}
-              className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer select-none active:scale-95 ${
-                mobileOrderView === 'history'
-                  ? 'bg-yellow-400 text-black shadow-md shadow-yellow-400/25'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <ShoppingBag className="w-3.5 h-3.5" />
-              <span>All Orders ({orders.length})</span>
-            </button>
-          </div>
-        </div>
-
         {mobileOrderView === 'create' ? renderMobilePOS() : renderMobileHistory()}
       </div>
 
       {/* 3. SHARED MODALS */}
       {isMobileCartOpen && (
-            <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/80 backdrop-blur-sm animate-fade-in">
-              <div 
-                className="w-full max-h-[88vh] bg-zinc-950 border-t border-zinc-800 rounded-t-3xl flex flex-col overflow-hidden shadow-2xl animate-slide-up"
-              >
-                {/* Drawer Header */}
-                <div className="flex items-center justify-between p-4 border-b border-zinc-900 bg-zinc-950">
-                  <div className="flex items-center gap-2">
-                    <ShoppingBag className="w-5 h-5 text-yellow-400" />
-                    <div>
-                      <h3 className="text-sm font-bold text-white">Bill Overview</h3>
-                      <p className="text-[11px] text-zinc-400">
-                        {cartItems.length} {cartItems.length === 1 ? 'item' : 'items'} • Mode: <span className="text-yellow-400 font-semibold">{selectedOrderMode}</span>
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsMobileCartOpen(false)}
-                    className="p-1.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-xl text-zinc-400 hover:text-white transition cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+        <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/80 backdrop-blur-sm animate-fade-in">
+          <div 
+            className="w-full max-h-[72vh] md:max-h-[68vh] bg-zinc-950 border-t border-zinc-800 rounded-t-3xl flex flex-col overflow-hidden shadow-2xl animate-slide-up"
+          >
+            {/* Drawer Header */}
+            <div className="flex items-center justify-between px-4 py-2.5 border-b border-zinc-900 bg-zinc-950">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg border border-yellow-400 flex items-center justify-center text-yellow-400 shrink-0">
+                  <ShoppingBag className="w-3.5 h-3.5 stroke-[2.2]" />
                 </div>
-
-                {/* Drawer Scrollable Content */}
-                <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                  {/* Platform / Order Mode Selector */}
-                  <div className="space-y-1.5">
-                    <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block">
-                      Platform Channel:
-                    </label>
-                    <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-                      {deliveryApps.map((app) => (
-                        <button
-                          key={app.id || app.name}
-                          type="button"
-                          onClick={() => setSelectedOrderMode(app.name)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap ${
-                            selectedOrderMode.toLowerCase() === app.name.toLowerCase()
-                              ? 'bg-yellow-400 text-black shadow-md'
-                              : 'bg-zinc-900 text-zinc-400 border border-zinc-800'
-                          }`}
-                        >
-                          {app.imageUrl ? (
-                            <img src={app.imageUrl} alt={app.name} className="w-3.5 h-3.5 rounded object-contain" />
-                          ) : (
-                            <Bike className="w-3.5 h-3.5" />
-                          )}
-                          <span>{app.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Customer Details: ONLY IF OFFLINE */}
-                  {selectedOrderMode.toLowerCase() === 'offline' && (
-                    <div className="space-y-2.5 p-3 rounded-2xl bg-zinc-900/50 border border-zinc-800/80">
-                      <span className="text-[11px] font-bold text-zinc-300 uppercase tracking-wider block">
-                        Customer & Delivery Details
-                      </span>
-                      <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="text"
-                          placeholder="Customer Name"
-                          value={customerName}
-                          onChange={(e) => setCustomerName(e.target.value)}
-                          className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs focus:outline-none focus:border-yellow-400"
-                        />
-                        <input
-                          type="text"
-                          placeholder="Phone / Table"
-                          value={customerPhone}
-                          onChange={(e) => setCustomerPhone(e.target.value)}
-                          className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs focus:outline-none focus:border-yellow-400"
-                        />
-                      </div>
-                      <input
-                        type="text"
-                        placeholder="Customer Address"
-                        value={customerAddress}
-                        onChange={(e) => setCustomerAddress(e.target.value)}
-                        className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs focus:outline-none focus:border-yellow-400"
-                      />
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="text-[10px] font-bold text-zinc-400 block mb-1">
-                            Delivery (+ Bill)
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            placeholder="0.00"
-                            value={deliveryCharge}
-                            onChange={(e) => setDeliveryCharge(e.target.value)}
-                            className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs focus:outline-none focus:border-yellow-400 font-mono"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[10px] font-bold text-zinc-400 block mb-1">
-                            Rest. Share (- Profit)
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            placeholder="0.00"
-                            value={restaurantDeliveryCharge}
-                            onChange={(e) => setRestaurantDeliveryCharge(e.target.value)}
-                            className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs focus:outline-none focus:border-yellow-400 font-mono"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Cart Items List */}
-                  <div className="space-y-2">
-                    <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block">
-                      Billed Items ({cartItems.length})
-                    </span>
-                    {cartItems.map((c) => (
-                      <div
-                        key={c.cartId}
-                        className="flex items-center justify-between p-2.5 bg-zinc-900/60 border border-zinc-900 rounded-xl gap-2.5"
-                      >
-                        <img
-                          src={c.imageUrl || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500'}
-                          alt={c.foodItemName}
-                          className="w-10 h-10 rounded-lg object-cover bg-zinc-950 border border-zinc-800 flex-shrink-0"
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500';
-                          }}
-                        />
-
-                        <div className="flex-1 min-w-0">
-                          <h5 className="text-xs font-bold text-white truncate">
-                            {c.foodItemName}
-                          </h5>
-                          {c.variantName && (
-                            <span className="inline-block text-[9px] text-yellow-400 font-semibold bg-yellow-400/10 px-1.5 py-0.2 rounded border border-yellow-400/20">
-                              {c.variantName}
-                            </span>
-                          )}
-                          <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-zinc-400">
-                            <span>₹{c.unitPrice} each</span>
-                            {c.unitProfit > 0 && (
-                              <span className="text-emerald-400 font-semibold">(₹{c.unitProfit} profit)</span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateCartQuantity(c.cartId, -1)}
-                            className="p-1 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded transition cursor-pointer"
-                          >
-                            <Minus className="w-3 h-3" />
-                          </button>
-                          <span className="text-xs font-bold text-white px-1 min-w-[14px] text-center">
-                            {c.quantity}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateCartQuantity(c.cartId, 1)}
-                            className="p-1 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded transition cursor-pointer"
-                          >
-                            <Plus className="w-3 h-3" />
-                          </button>
-                        </div>
-
-                        <div className="text-right min-w-[50px]">
-                          <span className="text-xs font-extrabold text-white block">
-                            ₹{c.totalPrice}
-                          </span>
-                          {c.totalProfit > 0 && (
-                            <span className="text-[10px] font-bold text-zinc-400 block">
-                              +₹{c.totalProfit}
-                            </span>
-                          )}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveFromCart(c.cartId)}
-                          className="p-1 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Order Notes */}
-                  <div>
-                    <input
-                      type="text"
-                      placeholder="Special instructions / notes (optional)"
-                      value={orderNotes}
-                      onChange={(e) => setOrderNotes(e.target.value)}
-                      className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-yellow-400"
-                    />
-                  </div>
-                </div>
-
-                {/* Drawer Footer & Checkout */}
-                <div className="p-4 border-t border-zinc-900 bg-zinc-950 space-y-3">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="font-bold text-zinc-400">Total Profit:</span>
-                    <span className="text-sm font-black text-emerald-400 font-mono">
-                      ₹{totalCartProfit}
-                    </span>
-                  </div>
-
-                  {numericDeliveryCharge > 0 && (
-                    <div className="flex justify-between items-center text-xs text-zinc-400">
-                      <span>Delivery Charge:</span>
-                      <span className="font-mono text-yellow-400 font-bold">+₹{numericDeliveryCharge}</span>
-                    </div>
-                  )}
-
-                  <div className="flex justify-between items-center text-sm font-black text-white">
-                    <span>Grand Total:</span>
-                    <span className="text-xl text-yellow-400 font-mono">₹{grandTotal}</span>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={cartItems.length === 0 || isSubmittingOrder}
-                    onClick={handleProceedOrder}
-                    className="w-full py-3.5 bg-yellow-400 hover:bg-yellow-500 disabled:bg-zinc-800 disabled:text-zinc-500 text-black font-extrabold rounded-2xl text-sm transition shadow-lg shadow-yellow-400/20 flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed active:scale-[0.98]"
-                  >
-                    {isSubmittingOrder ? (
-                      <span>Placing Order...</span>
-                    ) : (
-                      <>
-                        <span>Confirm & Place Order</span>
-                        <span className="bg-black/20 px-2 py-0.5 rounded-lg text-xs font-black">
-                          ₹{grandTotal}
-                        </span>
-                      </>
-                    )}
-                  </button>
+                <div>
+                  <h3 className="text-sm font-bold text-white tracking-tight">Bill Overview</h3>
+                  <p className="text-[10.5px] text-zinc-400">
+                    {totalCartQuantity} {totalCartQuantity === 1 ? 'item' : 'items'} • Mode: <span className="text-yellow-400 font-semibold">{selectedOrderMode}</span>
+                  </p>
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={() => setIsMobileCartOpen(false)}
+                className="w-7 h-7 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center transition cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
-          )}
+
+            {/* Drawer Scrollable Content */}
+            <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+              {/* Platform / Order Mode Selector */}
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">
+                  PLATFORM CHANNEL:
+                </label>
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar select-none">
+                  {platformSummaryList.map((app) => {
+                    const isSelected = selectedOrderMode.toLowerCase() === app.name.toLowerCase();
+                    return (
+                      <button
+                        key={app.id || app.name}
+                        type="button"
+                        onClick={() => setSelectedOrderMode(app.name)}
+                        className={`px-3 py-1.5 rounded-full text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95 ${
+                          isSelected
+                            ? 'bg-yellow-400 text-black shadow-sm'
+                            : 'bg-[#18181b] text-zinc-300 border border-zinc-800 hover:text-white'
+                        }`}
+                      >
+                        {renderPlatformIcon(app.name, app.imageUrl, 'w-3.5 h-3.5')}
+                        <span>{app.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Billed Items List */}
+              <div className="space-y-1.5">
+                <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">
+                  BILLED ITEMS ({cartItems.length})
+                </span>
+                {cartItems.map((c) => (
+                  <div
+                    key={c.cartId}
+                    className="flex items-center justify-between p-2.5 bg-[#121214] border border-zinc-800/80 rounded-2xl gap-2"
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      {c.imageUrl ? (
+                        <img
+                          src={c.imageUrl}
+                          alt={c.foodItemName}
+                          className="w-10 h-10 rounded-xl object-cover bg-zinc-950 border border-zinc-800/60 shrink-0"
+                          onError={(e) => {
+                            (e.target as HTMLElement).style.display = 'none';
+                          }}
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-zinc-800/60 flex items-center justify-center text-zinc-500 shrink-0">
+                          <Utensils className="w-4 h-4" />
+                        </div>
+                      )}
+
+                      <div className="min-w-0 flex-1">
+                        <h5 className="text-xs font-semibold text-white truncate">
+                          {c.foodItemName}
+                        </h5>
+                        {c.variantName && (
+                          <span className="inline-block text-[8.5px] text-yellow-400 font-semibold bg-yellow-400/10 px-1.5 py-0.2 rounded border border-yellow-400/20">
+                            {c.variantName}
+                          </span>
+                        )}
+                        <div className="mt-0.5">
+                          {c.totalProfit > 0 && (
+                            <span className="text-emerald-400 font-semibold text-[10.5px] font-mono">(₹{c.totalProfit} profit)</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1.5 bg-[#1a1a1d] border border-zinc-800 rounded-xl px-2 py-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateCartQuantity(c.cartId, -1)}
+                          className="p-0.5 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded transition cursor-pointer"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className="text-xs font-bold text-white font-mono px-1 min-w-[12px] text-center">
+                          {c.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateCartQuantity(c.cartId, 1)}
+                          className="p-0.5 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded transition cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+
+                      <span className="text-xs font-bold text-white font-mono min-w-[40px] text-right">
+                        ₹{c.totalPrice}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveFromCart(c.cartId)}
+                        className="p-1 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
+                        title="Remove Item"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Special instructions / notes (optional) */}
+              <div>
+                <input
+                  type="text"
+                  placeholder="Special instructions / notes (optional)"
+                  value={orderNotes}
+                  onChange={(e) => setOrderNotes(e.target.value)}
+                  className="w-full bg-[#121214] border border-zinc-800/80 text-white rounded-xl px-3.5 py-2 text-xs placeholder:text-zinc-500 focus:outline-none focus:border-yellow-400/50"
+                />
+              </div>
+
+              {/* Customer Details: ONLY IF OFFLINE */}
+              {selectedOrderMode.toLowerCase() === 'offline' && (
+                <div className="space-y-2 p-2.5 rounded-2xl bg-zinc-900/50 border border-zinc-800/80">
+                  <span className="text-[10px] font-bold text-zinc-300 uppercase tracking-wider block">
+                    Customer & Delivery Details
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      placeholder="Customer Name"
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-2 py-1.5 text-xs focus:outline-none focus:border-yellow-400"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Phone / Table"
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-2 py-1.5 text-xs focus:outline-none focus:border-yellow-400"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Customer Address"
+                    value={customerAddress}
+                    onChange={(e) => setCustomerAddress(e.target.value)}
+                    className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-2 py-1.5 text-xs focus:outline-none focus:border-yellow-400"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[9.5px] font-bold text-zinc-400 block mb-0.5">
+                        Delivery (+ Bill)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        placeholder="0.00"
+                        value={deliveryCharge}
+                        onChange={(e) => setDeliveryCharge(e.target.value)}
+                        className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-2 py-1.5 text-xs focus:outline-none focus:border-yellow-400 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[9.5px] font-bold text-zinc-400 block mb-0.5">
+                        Rest. Share (- Profit)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        placeholder="0.00"
+                        value={restaurantDeliveryCharge}
+                        onChange={(e) => setRestaurantDeliveryCharge(e.target.value)}
+                        className="w-full bg-zinc-900 border border-zinc-800 text-white rounded-xl px-2 py-1.5 text-xs focus:outline-none focus:border-yellow-400 font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Drawer Footer & Checkout */}
+            <div className="px-4 py-2.5 border-t border-zinc-900 bg-zinc-950 space-y-2">
+              <div className="flex justify-between items-center text-xs">
+                <span className="font-semibold text-zinc-400">Total Profit:</span>
+                <span className="text-xs font-bold text-emerald-400 font-mono">
+                  ₹{totalCartProfit}
+                </span>
+              </div>
+
+              {numericDeliveryCharge > 0 && (
+                <div className="flex justify-between items-center text-xs text-zinc-400">
+                  <span>Delivery Charge:</span>
+                  <span className="font-mono text-yellow-400 font-bold">+₹{numericDeliveryCharge}</span>
+                </div>
+              )}
+
+              <div className="flex justify-between items-center">
+                <span className="text-xs sm:text-sm font-bold text-white">Grand Total:</span>
+                <span className="text-lg sm:text-xl font-black text-yellow-400 font-mono">₹{grandTotal}</span>
+              </div>
+
+              <button
+                type="button"
+                disabled={cartItems.length === 0 || isSubmittingOrder}
+                onClick={handleProceedOrder}
+                className="w-full py-3 px-4 bg-yellow-400 hover:bg-yellow-500 disabled:bg-zinc-800 disabled:text-zinc-500 text-black font-extrabold rounded-xl text-xs sm:text-sm transition shadow-lg shadow-yellow-400/20 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed active:scale-[0.99]"
+              >
+                {isSubmittingOrder ? (
+                  <Loader2 className="w-5 h-5 animate-spin text-black" />
+                ) : (
+                  <span>Confirm & Place Order</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Mobile Filter & Options Drawer */}
       {isMobileFilterOpen && (
         <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/80 backdrop-blur-sm animate-fade-in">

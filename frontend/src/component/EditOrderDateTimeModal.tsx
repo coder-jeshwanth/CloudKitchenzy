@@ -63,6 +63,12 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
   const clockRef = useRef<HTMLDivElement>(null);
   const isDraggingRef = useRef<boolean>(false);
 
+  // Mobile Scrollable Timer Refs & Lists
+  const mobileHourWheelRef = useRef<HTMLDivElement>(null);
+  const mobileMinuteWheelRef = useRef<HTMLDivElement>(null);
+  const hoursList = useMemo(() => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], []);
+  const minutesList = useMemo(() => Array.from({ length: 60 }, (_, i) => i), []);
+
   // Sync state whenever opened with a new order
   useEffect(() => {
     if (isOpen && order) {
@@ -75,12 +81,64 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
       setViewMonth(validD.getMonth());
 
       const h = validD.getHours();
+      const initialH12 = h % 12 === 0 ? 12 : h % 12;
+      const initialMin = validD.getMinutes();
       setPeriod(h >= 12 ? 'PM' : 'AM');
-      setHour12(h % 12 === 0 ? 12 : h % 12);
-      setMinute(validD.getMinutes());
+      setHour12(initialH12);
+      setMinute(initialMin);
       setClockMode('hour');
+
+      // Sync mobile wheels to the initial time
+      setTimeout(() => {
+        if (mobileHourWheelRef.current) {
+          mobileHourWheelRef.current.scrollTop = (initialH12 - 1) * 40;
+        }
+        if (mobileMinuteWheelRef.current) {
+          mobileMinuteWheelRef.current.scrollTop = initialMin * 40;
+        }
+      }, 60);
     }
   }, [isOpen, order]);
+
+  // Handlers for mobile scrollable timer
+  const handleMobileHourScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const scrollTop = e.currentTarget.scrollTop;
+    const idx = Math.round(scrollTop / 40);
+    const clamped = Math.max(0, Math.min(11, idx));
+    const newH = clamped + 1;
+    if (newH !== hour12) {
+      setHour12(newH);
+    }
+  };
+
+  const handleMobileMinuteScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const scrollTop = e.currentTarget.scrollTop;
+    const idx = Math.round(scrollTop / 40);
+    const clamped = Math.max(0, Math.min(59, idx));
+    if (clamped !== minute) {
+      setMinute(clamped);
+    }
+  };
+
+  const selectMobileHour = (h: number) => {
+    setHour12(h);
+    if (mobileHourWheelRef.current) {
+      mobileHourWheelRef.current.scrollTo({
+        top: (h - 1) * 40,
+        behavior: 'smooth'
+      });
+    }
+  };
+
+  const selectMobileMinute = (m: number) => {
+    setMinute(m);
+    if (mobileMinuteWheelRef.current) {
+      mobileMinuteWheelRef.current.scrollTo({
+        top: m * 40,
+        behavior: 'smooth'
+      });
+    }
+  };
 
   if (!isOpen || !order) return null;
 
@@ -255,7 +313,7 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fade-in">
-      <div className="relative w-full max-w-2xl bg-zinc-950 border border-zinc-800/90 rounded-3xl p-5 md:p-7 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto">
+      <div className="relative w-full max-w-2xl bg-zinc-950 border border-zinc-800/90 rounded-3xl p-5 md:p-7 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto overscroll-contain">
         
         {/* Header */}
         <div className="flex justify-between items-start pb-4 border-b border-zinc-900">
@@ -391,193 +449,419 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
           </div>
 
 
-          {/* ================= COLUMN 2: ROUND CLOCK WITH 2 HANDS & AM/PM ================= */}
-          <div className="bg-zinc-900/60 rounded-2xl p-4 border border-zinc-800/80 flex flex-col items-center space-y-3.5">
+          {/* ================= COLUMN 2: TIME PICKER (Mobile: Static Clock + Scrollable Timer, Desktop: Interactive Clock) ================= */}
+          <div className="space-y-4">
             
-            {/* Hour / Minute Mode Switcher Pill */}
-            <div className="flex items-center gap-1.5 bg-zinc-950 p-1 rounded-xl border border-zinc-800 w-full justify-center">
-              <button
-                type="button"
-                onClick={() => setClockMode('hour')}
-                className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-mono font-extrabold transition cursor-pointer flex items-center justify-center gap-1.5 ${
-                  clockMode === 'hour'
-                    ? 'bg-yellow-400 text-black shadow-sm'
-                    : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
-                }`}
-              >
-                <span>Hour</span>
-                <span className="text-sm font-black">{String(hour12).padStart(2, '0')}</span>
-              </button>
+            {/* 1. MOBILE VIEW (block md:hidden): Non-draggable Clock + Isolated Scrollable Timer */}
+            <div className="block md:hidden bg-zinc-900/60 rounded-2xl p-4 border border-zinc-800/80 space-y-3.5">
+              {/* Header badge */}
+              <div className="flex items-center justify-between pb-1 border-b border-zinc-800/80">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-zinc-300">
+                  <Clock className="w-3.5 h-3.5 text-yellow-400" />
+                  <span>Time</span>
+                </div>
+                <div className="font-mono text-xs font-extrabold text-yellow-400 bg-yellow-400/10 px-2.5 py-0.5 rounded-full border border-yellow-400/20">
+                  {String(hour12).padStart(2, '0')}:{String(minute).padStart(2, '0')} {period}
+                </div>
+              </div>
 
-              <span className="text-zinc-600 font-black font-mono text-sm">:</span>
+              {/* Static Clock Face (Pointer events none: hands cannot be dragged) */}
+              <div className="flex justify-center py-0.5">
+                <div
+                  className="w-[190px] h-[190px] rounded-full border-2 border-zinc-800 bg-zinc-950/95 relative shadow-inner flex items-center justify-center select-none pointer-events-none"
+                  title="Clock shows time set by the scrollable timer below"
+                >
+                  {/* Subtle inner dial circle */}
+                  <div className="absolute inset-2 rounded-full border border-zinc-800/60" />
 
-              <button
-                type="button"
-                onClick={() => setClockMode('minute')}
-                className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-mono font-extrabold transition cursor-pointer flex items-center justify-center gap-1.5 ${
-                  clockMode === 'minute'
-                    ? 'bg-yellow-400 text-black shadow-sm'
-                    : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
-                }`}
-              >
-                <span>Min</span>
-                <span className="text-sm font-black">{String(minute).padStart(2, '0')}</span>
-              </button>
-            </div>
+                  {/* 12 Hour Numbers around the clock face */}
+                  {hoursList.map((num) => {
+                    const angleRad = ((num * 30 - 90) * Math.PI) / 180;
+                    const x = 95 + 70 * Math.cos(angleRad);
+                    const y = 95 + 70 * Math.sin(angleRad);
+                    const isCurrentHour = hour12 === num;
 
-            {/* Analog Round Clock Face */}
-            <div
-              ref={clockRef}
-              onMouseDown={onMouseDownClock}
-              onTouchStart={onTouchStartClock}
-              onTouchMove={onTouchMoveClock}
-              onTouchEnd={onTouchEndClock}
-              className="w-[220px] h-[220px] rounded-full border-2 border-zinc-800 bg-zinc-950/95 relative shadow-inner flex items-center justify-center select-none cursor-pointer group hover:border-yellow-400/40 transition-colors"
-              title={`Drag or click clock dial to adjust ${clockMode}`}
-            >
-              {/* Subtle inner dial circle */}
-              <div className="absolute inset-2.5 rounded-full border border-zinc-800/60 pointer-events-none" />
+                    return (
+                      <div
+                        key={num}
+                        style={{
+                          position: 'absolute',
+                          left: `${x}px`,
+                          top: `${y}px`,
+                          transform: 'translate(-50%, -50%)'
+                        }}
+                        className={`w-5 h-5 rounded-full flex items-center justify-center text-[10.5px] font-mono font-bold ${
+                          isCurrentHour
+                            ? 'bg-yellow-400 text-black font-black scale-110 shadow-sm shadow-yellow-400/40 z-10'
+                            : 'text-zinc-500'
+                        }`}
+                      >
+                        {num}
+                      </div>
+                    );
+                  })}
 
-              {/* 12 Hour Numbers around the clock face */}
-              {Array.from({ length: 12 }).map((_, i) => {
-                const num = i + 1;
-                // Position calculations on circle
-                const angleRad = ((num * 30 - 90) * Math.PI) / 180;
-                const x = dialCenter + dialRadius * Math.cos(angleRad);
-                const y = dialCenter + dialRadius * Math.sin(angleRad);
-
-                const isCurrentHour = hour12 === num;
-                const isCurrentMinute = minute === (num * 5) % 60;
-                const isTargetSelected = clockMode === 'hour' ? isCurrentHour : isCurrentMinute;
-
-                return (
-                  <button
-                    key={num}
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (clockMode === 'hour') {
-                        setHour12(num);
-                        setTimeout(() => setClockMode('minute'), 250);
-                      } else {
-                        setMinute((num * 5) % 60);
-                      }
-                    }}
+                  {/* HOUR HAND */}
+                  <div
                     style={{
                       position: 'absolute',
-                      left: `${x}px`,
-                      top: `${y}px`,
-                      transform: 'translate(-50%, -50%)'
+                      width: '3.5px',
+                      height: '46px',
+                      left: 'calc(50% - 1.75px)',
+                      top: 'calc(50% - 46px)',
+                      transformOrigin: '50% 100%',
+                      transform: `rotate(${hourAngle}deg)`,
+                      zIndex: 20
                     }}
-                    className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-mono font-bold transition-all cursor-pointer ${
-                      isTargetSelected
-                        ? 'bg-yellow-400 text-black font-black scale-110 shadow-md shadow-yellow-400/40 z-10'
-                        : 'text-zinc-400 hover:text-white hover:bg-zinc-800/80'
-                    }`}
-                  >
-                    {clockMode === 'hour' ? num : String((num * 5) % 60).padStart(2, '0')}
-                  </button>
-                );
-              })}
+                    className="bg-yellow-400 rounded-full shadow-[0_0_8px_rgba(250,204,21,0.6)] transition-transform duration-100"
+                  />
 
-              {/* ============ HAND 1: HOUR HAND (Thicker, Shorter, Yellow) ============ */}
+                  {/* MINUTE HAND */}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      width: '2px',
+                      height: '66px',
+                      left: 'calc(50% - 1px)',
+                      top: 'calc(50% - 66px)',
+                      transformOrigin: '50% 100%',
+                      transform: `rotate(${minuteAngle}deg)`,
+                      zIndex: 21
+                    }}
+                    className="bg-white rounded-full shadow-[0_0_4px_rgba(255,255,255,0.7)] transition-transform duration-100"
+                  />
+
+                  {/* Center Pivot Hub */}
+                  <div className="w-3 h-3 rounded-full bg-yellow-400 border-2 border-zinc-950 z-30 shadow-md flex items-center justify-center">
+                    <div className="w-1 h-1 rounded-full bg-black" />
+                  </div>
+                </div>
+              </div>
+
+              {/* Scrollable Timer - Isolated so parent modal dialog cannot scroll when interacting */}
               <div
-                style={{
-                  position: 'absolute',
-                  width: '4px',
-                  height: '52px',
-                  left: 'calc(50% - 2px)',
-                  top: 'calc(50% - 52px)',
-                  transformOrigin: '50% 100%',
-                  transform: `rotate(${hourAngle}deg)`,
-                  zIndex: 20
-                }}
-                className="bg-yellow-400 rounded-full shadow-[0_0_8px_rgba(250,204,21,0.6)] pointer-events-none transition-transform duration-75"
-              />
+                className="w-full bg-zinc-950 rounded-2xl p-3 border border-zinc-800/90 space-y-2 select-none overscroll-contain"
+                onTouchStart={(e) => e.stopPropagation()}
+                onTouchMove={(e) => e.stopPropagation()}
+                onTouchEnd={(e) => e.stopPropagation()}
+                onWheel={(e) => e.stopPropagation()}
+                style={{ overscrollBehavior: 'contain', touchAction: 'pan-y' }}
+              >
+                <div className="text-[10px] uppercase font-bold text-zinc-500 tracking-wider text-center">
+                  Scroll Hour & Minute
+                </div>
 
-              {/* ============ HAND 2: MINUTE HAND (Slimmer, Longer, White) ============ */}
-              <div
-                style={{
-                  position: 'absolute',
-                  width: '2.5px',
-                  height: '76px',
-                  left: 'calc(50% - 1.25px)',
-                  top: 'calc(50% - 76px)',
-                  transformOrigin: '50% 100%',
-                  transform: `rotate(${minuteAngle}deg)`,
-                  zIndex: 21
-                }}
-                className="bg-white rounded-full shadow-[0_0_4px_rgba(255,255,255,0.7)] pointer-events-none transition-transform duration-75"
-              />
+                {/* Wheels Container */}
+                <div className="relative flex items-center justify-center gap-2 h-[120px]">
+                  {/* Center Highlight Bar across both wheels */}
+                  <div className="absolute inset-x-2 top-[40px] h-[40px] bg-yellow-400/10 border-y border-yellow-400/30 rounded-xl pointer-events-none" />
 
-              {/* Center Pivot Hub */}
-              <div className="w-3.5 h-3.5 rounded-full bg-yellow-400 border-2 border-zinc-950 z-30 shadow-md flex items-center justify-center pointer-events-none">
-                <div className="w-1 h-1 rounded-full bg-black" />
+                  {/* Top & Bottom Gradient Fades */}
+                  <div className="absolute inset-x-0 top-0 h-9 bg-gradient-to-b from-zinc-950 via-zinc-950/80 to-transparent pointer-events-none z-10" />
+                  <div className="absolute inset-x-0 bottom-0 h-9 bg-gradient-to-t from-zinc-950 via-zinc-950/80 to-transparent pointer-events-none z-10" />
+
+                  {/* Hour Wheel (1 to 12) */}
+                  <div className="flex-1 flex flex-col items-center">
+                    <span className="text-[10px] text-zinc-500 font-bold mb-0.5">HOUR</span>
+                    <div
+                      ref={mobileHourWheelRef}
+                      onScroll={handleMobileHourScroll}
+                      onTouchStart={(e) => e.stopPropagation()}
+                      onTouchMove={(e) => e.stopPropagation()}
+                      onTouchEnd={(e) => e.stopPropagation()}
+                      onWheel={(e) => e.stopPropagation()}
+                      style={{ overscrollBehavior: 'contain', touchAction: 'pan-y' }}
+                      className="w-full h-[120px] overflow-y-auto no-scrollbar snap-y snap-mandatory py-[40px] overscroll-contain"
+                    >
+                      {hoursList.map((h) => {
+                        const isSelected = hour12 === h;
+                        return (
+                          <div
+                            key={h}
+                            onClick={() => selectMobileHour(h)}
+                            className={`h-[40px] snap-center flex items-center justify-center font-mono cursor-pointer transition-all ${
+                              isSelected
+                                ? 'text-yellow-400 font-black text-xl scale-110'
+                                : 'text-zinc-500 text-sm font-semibold hover:text-zinc-300'
+                            }`}
+                          >
+                            {String(h).padStart(2, '0')}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Colon separator */}
+                  <div className="text-zinc-500 font-black font-mono text-xl pt-3 select-none">:</div>
+
+                  {/* Minute Wheel (0 to 59) */}
+                  <div className="flex-1 flex flex-col items-center">
+                    <span className="text-[10px] text-zinc-500 font-bold mb-0.5">MINUTE</span>
+                    <div
+                      ref={mobileMinuteWheelRef}
+                      onScroll={handleMobileMinuteScroll}
+                      onTouchStart={(e) => e.stopPropagation()}
+                      onTouchMove={(e) => e.stopPropagation()}
+                      onTouchEnd={(e) => e.stopPropagation()}
+                      onWheel={(e) => e.stopPropagation()}
+                      style={{ overscrollBehavior: 'contain', touchAction: 'pan-y' }}
+                      className="w-full h-[120px] overflow-y-auto no-scrollbar snap-y snap-mandatory py-[40px] overscroll-contain"
+                    >
+                      {minutesList.map((m) => {
+                        const isSelected = minute === m;
+                        return (
+                          <div
+                            key={m}
+                            onClick={() => selectMobileMinute(m)}
+                            className={`h-[40px] snap-center flex items-center justify-center font-mono cursor-pointer transition-all ${
+                              isSelected
+                                ? 'text-yellow-400 font-black text-xl scale-110'
+                                : 'text-zinc-500 text-sm font-semibold hover:text-zinc-300'
+                            }`}
+                          >
+                            {String(m).padStart(2, '0')}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* AM / PM Column */}
+                  <div className="flex flex-col gap-1.5 justify-center pl-1 pt-3 z-20">
+                    <button
+                      type="button"
+                      onClick={() => setPeriod('AM')}
+                      className={`px-3 py-2 rounded-xl font-mono text-xs font-black transition cursor-pointer ${
+                        period === 'AM'
+                          ? 'bg-yellow-400 text-black shadow-md shadow-yellow-400/25'
+                          : 'bg-zinc-900 text-zinc-400 hover:text-white border border-zinc-800'
+                      }`}
+                    >
+                      AM
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPeriod('PM')}
+                      className={`px-3 py-2 rounded-xl font-mono text-xs font-black transition cursor-pointer ${
+                        period === 'PM'
+                          ? 'bg-yellow-400 text-black shadow-md shadow-yellow-400/25'
+                          : 'bg-zinc-900 text-zinc-400 hover:text-white border border-zinc-800'
+                      }`}
+                    >
+                      PM
+                    </button>
+                  </div>
+                </div>
+
+                {/* Quick Minute Shortcuts */}
+                <div className="flex items-center justify-center gap-1.5 pt-2 border-t border-zinc-900">
+                  {[0, 15, 30, 45].map((mVal) => (
+                    <button
+                      key={mVal}
+                      type="button"
+                      onClick={() => selectMobileMinute(mVal)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition cursor-pointer ${
+                        minute === mVal
+                          ? 'bg-yellow-400/20 text-yellow-400 border border-yellow-400/40'
+                          : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-800'
+                      }`}
+                    >
+                      :{String(mVal).padStart(2, '0')}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
-            {/* AM / PM Segmented Selector */}
-            <div className="flex items-center gap-2 pt-1">
-              <span className="text-xs text-zinc-400 font-semibold mr-1">Period:</span>
-              <button
-                type="button"
-                onClick={() => setPeriod('AM')}
-                className={`px-4 py-1.5 rounded-xl font-mono text-xs font-bold transition cursor-pointer ${
-                  period === 'AM'
-                    ? 'bg-yellow-400 text-black font-extrabold shadow-md shadow-yellow-400/25'
-                    : 'bg-zinc-950 text-zinc-400 hover:text-white border border-zinc-800'
-                }`}
-              >
-                AM
-              </button>
-              <button
-                type="button"
-                onClick={() => setPeriod('PM')}
-                className={`px-4 py-1.5 rounded-xl font-mono text-xs font-bold transition cursor-pointer ${
-                  period === 'PM'
-                    ? 'bg-yellow-400 text-black font-extrabold shadow-md shadow-yellow-400/25'
-                    : 'bg-zinc-950 text-zinc-400 hover:text-white border border-zinc-800'
-                }`}
-              >
-                PM
-              </button>
-            </div>
-
-            {/* Quick Minute Fine-Tuning */}
-            <div className="flex items-center gap-1.5 pt-0.5">
-              <button
-                type="button"
-                onClick={() => setMinute((m) => (m <= 0 ? 59 : m - 1))}
-                className="px-2 py-1 bg-zinc-950 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded-lg text-[11px] font-mono border border-zinc-800 transition cursor-pointer"
-                title="Subtract 1 minute"
-              >
-                -1m
-              </button>
-              {[0, 15, 30, 45].map((mVal) => (
+            {/* 2. DESKTOP VIEW (hidden md:flex): Interactive Clock Dial */}
+            <div className="hidden md:flex bg-zinc-900/60 rounded-2xl p-4 border border-zinc-800/80 flex-col items-center space-y-3.5">
+              
+              {/* Hour / Minute Mode Switcher Pill */}
+              <div className="flex items-center gap-1.5 bg-zinc-950 p-1 rounded-xl border border-zinc-800 w-full justify-center">
                 <button
-                  key={mVal}
                   type="button"
-                  onClick={() => {
-                    setMinute(mVal);
-                    setClockMode('minute');
-                  }}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-mono font-bold transition cursor-pointer ${
-                    minute === mVal
-                      ? 'bg-yellow-400/20 text-yellow-400 border border-yellow-400/40'
-                      : 'bg-zinc-950 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-800'
+                  onClick={() => setClockMode('hour')}
+                  className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-mono font-extrabold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                    clockMode === 'hour'
+                      ? 'bg-yellow-400 text-black shadow-sm'
+                      : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
                   }`}
                 >
-                  :{String(mVal).padStart(2, '0')}
+                  <span>Hour</span>
+                  <span className="text-sm font-black">{String(hour12).padStart(2, '0')}</span>
                 </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => setMinute((m) => (m >= 59 ? 0 : m + 1))}
-                className="px-2 py-1 bg-zinc-950 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded-lg text-[11px] font-mono border border-zinc-800 transition cursor-pointer"
-                title="Add 1 minute"
+
+                <span className="text-zinc-600 font-black font-mono text-sm">:</span>
+
+                <button
+                  type="button"
+                  onClick={() => setClockMode('minute')}
+                  className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-mono font-extrabold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                    clockMode === 'minute'
+                      ? 'bg-yellow-400 text-black shadow-sm'
+                      : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
+                  }`}
+                >
+                  <span>Min</span>
+                  <span className="text-sm font-black">{String(minute).padStart(2, '0')}</span>
+                </button>
+              </div>
+
+              {/* Analog Round Clock Face */}
+              <div
+                ref={clockRef}
+                onMouseDown={onMouseDownClock}
+                onTouchStart={onTouchStartClock}
+                onTouchMove={onTouchMoveClock}
+                onTouchEnd={onTouchEndClock}
+                className="w-[220px] h-[220px] rounded-full border-2 border-zinc-800 bg-zinc-950/95 relative shadow-inner flex items-center justify-center select-none cursor-pointer group hover:border-yellow-400/40 transition-colors"
+                title={`Drag or click clock dial to adjust ${clockMode}`}
               >
-                +1m
-              </button>
+                {/* Subtle inner dial circle */}
+                <div className="absolute inset-2.5 rounded-full border border-zinc-800/60 pointer-events-none" />
+
+                {/* 12 Hour Numbers around the clock face */}
+                {Array.from({ length: 12 }).map((_, i) => {
+                  const num = i + 1;
+                  // Position calculations on circle
+                  const angleRad = ((num * 30 - 90) * Math.PI) / 180;
+                  const x = dialCenter + dialRadius * Math.cos(angleRad);
+                  const y = dialCenter + dialRadius * Math.sin(angleRad);
+
+                  const isCurrentHour = hour12 === num;
+                  const isCurrentMinute = minute === (num * 5) % 60;
+                  const isTargetSelected = clockMode === 'hour' ? isCurrentHour : isCurrentMinute;
+
+                  return (
+                    <button
+                      key={num}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (clockMode === 'hour') {
+                          setHour12(num);
+                          setTimeout(() => setClockMode('minute'), 250);
+                        } else {
+                          setMinute((num * 5) % 60);
+                        }
+                      }}
+                      style={{
+                        position: 'absolute',
+                        left: `${x}px`,
+                        top: `${y}px`,
+                        transform: 'translate(-50%, -50%)'
+                      }}
+                      className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-mono font-bold transition-all cursor-pointer ${
+                        isTargetSelected
+                          ? 'bg-yellow-400 text-black font-black scale-110 shadow-md shadow-yellow-400/40 z-10'
+                          : 'text-zinc-400 hover:text-white hover:bg-zinc-800/80'
+                      }`}
+                    >
+                      {clockMode === 'hour' ? num : String((num * 5) % 60).padStart(2, '0')}
+                    </button>
+                  );
+                })}
+
+                {/* ============ HAND 1: HOUR HAND (Thicker, Shorter, Yellow) ============ */}
+                <div
+                  style={{
+                    position: 'absolute',
+                    width: '4px',
+                    height: '52px',
+                    left: 'calc(50% - 2px)',
+                    top: 'calc(50% - 52px)',
+                    transformOrigin: '50% 100%',
+                    transform: `rotate(${hourAngle}deg)`,
+                    zIndex: 20
+                  }}
+                  className="bg-yellow-400 rounded-full shadow-[0_0_8px_rgba(250,204,21,0.6)] pointer-events-none transition-transform duration-75"
+                />
+
+                {/* ============ HAND 2: MINUTE HAND (Slimmer, Longer, White) ============ */}
+                <div
+                  style={{
+                    position: 'absolute',
+                    width: '2.5px',
+                    height: '76px',
+                    left: 'calc(50% - 1.25px)',
+                    top: 'calc(50% - 76px)',
+                    transformOrigin: '50% 100%',
+                    transform: `rotate(${minuteAngle}deg)`,
+                    zIndex: 21
+                  }}
+                  className="bg-white rounded-full shadow-[0_0_4px_rgba(255,255,255,0.7)] pointer-events-none transition-transform duration-75"
+                />
+
+                {/* Center Pivot Hub */}
+                <div className="w-3.5 h-3.5 rounded-full bg-yellow-400 border-2 border-zinc-950 z-30 shadow-md flex items-center justify-center pointer-events-none">
+                  <div className="w-1 h-1 rounded-full bg-black" />
+                </div>
+              </div>
+
+              {/* AM / PM Segmented Selector */}
+              <div className="flex items-center gap-2 pt-1">
+                <span className="text-xs text-zinc-400 font-semibold mr-1">Period:</span>
+                <button
+                  type="button"
+                  onClick={() => setPeriod('AM')}
+                  className={`px-4 py-1.5 rounded-xl font-mono text-xs font-bold transition cursor-pointer ${
+                    period === 'AM'
+                      ? 'bg-yellow-400 text-black font-extrabold shadow-md shadow-yellow-400/25'
+                      : 'bg-zinc-950 text-zinc-400 hover:text-white border border-zinc-800'
+                  }`}
+                >
+                  AM
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPeriod('PM')}
+                  className={`px-4 py-1.5 rounded-xl font-mono text-xs font-bold transition cursor-pointer ${
+                    period === 'PM'
+                      ? 'bg-yellow-400 text-black font-extrabold shadow-md shadow-yellow-400/25'
+                      : 'bg-zinc-950 text-zinc-400 hover:text-white border border-zinc-800'
+                  }`}
+                >
+                  PM
+                </button>
+              </div>
+
+              {/* Quick Minute Fine-Tuning */}
+              <div className="flex items-center gap-1.5 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setMinute((m) => (m <= 0 ? 59 : m - 1))}
+                  className="px-2 py-1 bg-zinc-950 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded-lg text-[11px] font-mono border border-zinc-800 transition cursor-pointer"
+                  title="Subtract 1 minute"
+                >
+                  -1m
+                </button>
+                {[0, 15, 30, 45].map((mVal) => (
+                  <button
+                    key={mVal}
+                    type="button"
+                    onClick={() => {
+                      setMinute(mVal);
+                      setClockMode('minute');
+                    }}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-mono font-bold transition cursor-pointer ${
+                      minute === mVal
+                        ? 'bg-yellow-400/20 text-yellow-400 border border-yellow-400/40'
+                        : 'bg-zinc-950 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-800'
+                    }`}
+                  >
+                    :{String(mVal).padStart(2, '0')}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setMinute((m) => (m >= 59 ? 0 : m + 1))}
+                  className="px-2 py-1 bg-zinc-950 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded-lg text-[11px] font-mono border border-zinc-800 transition cursor-pointer"
+                  title="Add 1 minute"
+                >
+                  +1m
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -621,10 +905,7 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
             className="flex-1 py-3 bg-yellow-400 hover:bg-yellow-300 text-black font-black rounded-xl text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-yellow-400/20 disabled:opacity-50 active:scale-95"
           >
             {isSubmitting ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Updating in DB...</span>
-              </>
+              <Loader2 className="w-5 h-5 animate-spin text-black" />
             ) : (
               <>
                 <Clock className="w-4 h-4" />
