@@ -8,7 +8,11 @@ import {
   RefreshCw,
   Sparkles,
   X,
-  PieChart
+  PieChart,
+  Scale,
+  Wallet,
+  Percent,
+  Store
 } from 'lucide-react';
 import {
   fetchAllFoodItems,
@@ -25,6 +29,8 @@ interface FoodItem {
   categoryNames?: string[];
   categoryIds?: number[];
   price?: number | string;
+  variants?: any[];
+  linkedRecipes?: any[];
 }
 
 interface OrderItemDto {
@@ -1420,99 +1426,371 @@ export const FoodPayStreak: React.FC<FoodPayStreakProps> = ({ triggerToast }) =>
       )}
 
       {/* =========================================================================
-          RACER DETAIL MODAL
+          RACER DETAIL MODAL (Item Economics, Volumes, Investment, Revenue & Platform Payouts)
           ========================================================================= */}
-      {selectedRacer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
-          <div className="relative w-full max-w-lg bg-zinc-950 border border-zinc-800 rounded-3xl p-6 shadow-2xl space-y-6">
-            
-            {/* Modal Top */}
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-4">
-                <div className="w-16 h-16 rounded-full p-1 bg-gradient-to-tr from-yellow-400 to-amber-500 shadow-xl shrink-0">
-                  <img
-                    src={selectedRacer.imageUrl}
-                    alt={selectedRacer.name}
-                    className="w-full h-full object-cover rounded-full bg-zinc-900"
-                  />
+      {selectedRacer && (() => {
+        const matchedFood = foodItems.find(
+          (f) => f.id === selectedRacer.id || (f.name && f.name.trim().toLowerCase() === selectedRacer.name.trim().toLowerCase())
+        );
+
+        interface PlatformDetail {
+          name: string;
+          orderCount: number;
+          quantity: number;
+          grossRevenue: number;
+          commissionRate: number;
+          commissionAmount: number;
+          kitchenRevenue: number;
+          profit: number;
+        }
+        const platformMap = new Map<string, PlatformDetail>();
+
+        interface VariantDetail {
+          name: string;
+          quantity: number;
+          revenue: number;
+          profit: number;
+        }
+        const variantMap = new Map<string, VariantDetail>();
+
+        let totalGrossRevenue = 0;
+        let totalNetProfit = 0;
+        let totalQuantity = 0;
+        let totalCommissionDeducted = 0;
+
+        filteredOrders.forEach((order) => {
+          const orderItems = order.items || [];
+          const orderSubtotal = orderItems.reduce((sum, it) => sum + (Number(it.totalPrice) || 0), 0);
+          const orderItemsProfitSum = orderItems.reduce((sum, it) => sum + (Number(it.profitAmount) || 0), 0);
+          const orderTotalAmount = typeof order.totalAmount === 'number' ? order.totalAmount : orderSubtotal;
+          const orderTotalProfit = typeof order.totalProfit === 'number'
+            ? order.totalProfit
+            : (orderItemsProfitSum - (order.restaurantDeliveryCharge || 0));
+
+          const platformName = order.orderMode || 'Offline';
+          const app = deliveryApps.find(
+            (a) => a.name.toLowerCase() === platformName.toLowerCase()
+          );
+          const commRate = app ? Number(app.commission) || 0 : 0;
+
+          orderItems.forEach((it) => {
+            const matchesThis =
+              (it.foodItemId && it.foodItemId === selectedRacer.id) ||
+              (it.foodItemName && it.foodItemName.trim().toLowerCase() === selectedRacer.name.trim().toLowerCase());
+
+            if (!matchesThis) return;
+
+            const qty = it.quantity || 1;
+            let s = Number(it.totalPrice) || 0;
+            let p = typeof it.profitAmount === 'number' ? it.profitAmount : Math.round(s * 0.35);
+
+            if (orderSubtotal > 0 && orderTotalAmount !== orderSubtotal) {
+              s = s * (orderTotalAmount / orderSubtotal);
+            }
+            if (orderItemsProfitSum > 0 && orderTotalProfit !== orderItemsProfitSum) {
+              p = p * (orderTotalProfit / orderItemsProfitSum);
+            } else if (orderSubtotal > 0 && orderItemsProfitSum === 0 && orderTotalProfit !== 0) {
+              p = (s / orderTotalAmount) * orderTotalProfit;
+            }
+
+            const commAmount = (s * commRate) / 100;
+            const kitchenRev = s - commAmount;
+
+            totalGrossRevenue += s;
+            totalNetProfit += p;
+            totalQuantity += qty;
+            totalCommissionDeducted += commAmount;
+
+            // Platform aggregation
+            if (!platformMap.has(platformName)) {
+              platformMap.set(platformName, {
+                name: platformName,
+                orderCount: 0,
+                quantity: 0,
+                grossRevenue: 0,
+                commissionRate: commRate,
+                commissionAmount: 0,
+                kitchenRevenue: 0,
+                profit: 0
+              });
+            }
+            const pStat = platformMap.get(platformName)!;
+            pStat.orderCount += 1;
+            pStat.quantity += qty;
+            pStat.grossRevenue += s;
+            pStat.commissionAmount += commAmount;
+            pStat.kitchenRevenue += kitchenRev;
+            pStat.profit += p;
+
+            // Variant aggregation
+            const vKey = (it as any).variantName || 'Standard / Base';
+            if (!variantMap.has(vKey)) {
+              variantMap.set(vKey, {
+                name: vKey,
+                quantity: 0,
+                revenue: 0,
+                profit: 0
+              });
+            }
+            const vStat = variantMap.get(vKey)!;
+            vStat.quantity += qty;
+            vStat.revenue += s;
+            vStat.profit += p;
+          });
+        });
+
+        const totalKitchenRevenue = totalGrossRevenue - totalCommissionDeducted;
+        const totalInvested = Math.max(0, Math.round((totalKitchenRevenue - totalNetProfit) * 100) / 100);
+        const estimatedMargin = totalGrossRevenue > 0
+          ? Math.round((totalNetProfit / totalGrossRevenue) * 100)
+          : 0;
+
+        let unitName = 'pieces';
+        let totalVolumeNumber = totalQuantity;
+        const linkedRec = (matchedFood as any)?.linkedRecipes?.[0];
+        if (linkedRec && linkedRec.unit) {
+          unitName = linkedRec.unit;
+          const recUnits = Number(linkedRec.recipeUnits) || 1;
+          totalVolumeNumber = Math.round(totalQuantity * recUnits * 100) / 100;
+        } else if (matchedFood?.variants && matchedFood.variants.length > 0) {
+          unitName = 'portions';
+        }
+
+        const platformsList = Array.from(platformMap.values());
+        const variantsList = Array.from(variantMap.values());
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fade-in">
+            <div className="relative w-full max-w-2xl bg-zinc-950 border border-zinc-800 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto no-scrollbar">
+              
+              {/* Modal Top */}
+              <div className="flex items-start justify-between pb-3 border-b border-zinc-900">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl p-0.5 bg-gradient-to-tr from-yellow-400 to-amber-500 shadow-xl shrink-0 overflow-hidden">
+                    <img
+                      src={selectedRacer.imageUrl}
+                      alt={selectedRacer.name}
+                      className="w-full h-full object-cover rounded-[14px] bg-zinc-900"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded-md bg-yellow-400 text-black text-[11px] font-black font-mono">
+                        Rank #{selectedRacer.rank}
+                      </span>
+                      <span className="text-xs text-zinc-400 uppercase font-bold tracking-wider">
+                        {selectedRacer.foodType}
+                      </span>
+                    </div>
+                    <h3 className="text-base sm:text-lg font-black text-white mt-1">
+                      {selectedRacer.name}
+                    </h3>
+                    <p className="text-xs text-zinc-400 font-medium">
+                      {selectedRacer.categoryNames.join(', ') || 'Menu Item'}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="px-2 py-0.5 rounded-md bg-yellow-400 text-black text-[11px] font-black">
-                      Rank #{selectedRacer.rank}
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedRacer(null)}
+                  className="p-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white transition cursor-pointer border border-zinc-800"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Core Financial & Volume Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {/* 1. Units / Volume Sold */}
+                <div className="p-3 bg-zinc-900/60 rounded-2xl border border-zinc-900 space-y-1">
+                  <div className="flex items-center justify-between text-zinc-400">
+                    <span className="text-[10.5px] uppercase font-bold tracking-wider">Sold Volume</span>
+                    <Scale className="w-3.5 h-3.5 text-yellow-400" />
+                  </div>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-lg sm:text-xl font-black text-white font-mono">
+                      {totalVolumeNumber}
                     </span>
-                    <span className="text-xs text-zinc-500 uppercase">
-                      {selectedRacer.foodType}
+                    <span className="text-xs font-bold text-yellow-400 uppercase font-mono">
+                      {unitName}
                     </span>
                   </div>
-                  <h3 className="text-lg font-black text-white mt-1">
-                    {selectedRacer.name}
-                  </h3>
-                  <p className="text-xs text-zinc-400">
-                    {selectedRacer.categoryNames.join(', ') || 'Menu Category'}
-                  </p>
+                  <span className="text-[10px] text-zinc-500 block">
+                    {totalQuantity} items in {selectedRacer.orderCount} orders
+                  </span>
+                </div>
+
+                {/* 2. Total Investment */}
+                <div className="p-3 bg-zinc-900/60 rounded-2xl border border-zinc-900 space-y-1">
+                  <div className="flex items-center justify-between text-zinc-400">
+                    <span className="text-[10.5px] uppercase font-bold tracking-wider">Total Invested</span>
+                    <Wallet className="w-3.5 h-3.5 text-amber-400" />
+                  </div>
+                  <span className="text-lg sm:text-xl font-black text-white font-mono block">
+                    {formatINR(totalInvested)}
+                  </span>
+                  <span className="text-[10px] text-zinc-500 block">
+                    Ingredients + Packaging cost
+                  </span>
+                </div>
+
+                {/* 3. Total Gross Revenue */}
+                <div className="p-3 bg-zinc-900/60 rounded-2xl border border-zinc-900 space-y-1">
+                  <div className="flex items-center justify-between text-zinc-400">
+                    <span className="text-[10.5px] uppercase font-bold tracking-wider">Gross Revenue</span>
+                    <TrendingUp className="w-3.5 h-3.5 text-yellow-400" />
+                  </div>
+                  <span className="text-lg sm:text-xl font-black text-yellow-400 font-mono block">
+                    {formatINR(Math.round(totalGrossRevenue * 100) / 100)}
+                  </span>
+                  <span className="text-[10px] text-zinc-500 block">
+                    Total billed to customers
+                  </span>
+                </div>
+
+                {/* 4. Kitchen Net Revenue (Out of Commission) */}
+                <div className="p-3 bg-zinc-900/60 rounded-2xl border border-zinc-900 space-y-1">
+                  <div className="flex items-center justify-between text-zinc-400">
+                    <span className="text-[10.5px] uppercase font-bold tracking-wider">Kitchen Revenue</span>
+                    <Store className="w-3.5 h-3.5 text-sky-400" />
+                  </div>
+                  <span className="text-lg sm:text-xl font-black text-sky-400 font-mono block">
+                    {formatINR(Math.round(totalKitchenRevenue * 100) / 100)}
+                  </span>
+                  <span className="text-[10px] text-zinc-500 block">
+                    After platform commissions
+                  </span>
+                </div>
+
+                {/* 5. Net Profit */}
+                <div className="p-3 bg-zinc-900/60 rounded-2xl border border-zinc-900 space-y-1">
+                  <div className="flex items-center justify-between text-zinc-400">
+                    <span className="text-[10.5px] uppercase font-bold tracking-wider">Net Profit</span>
+                    <Flame className="w-3.5 h-3.5 text-emerald-400" />
+                  </div>
+                  <span className="text-lg sm:text-xl font-black text-emerald-400 font-mono block">
+                    {formatINR(Math.round(totalNetProfit * 100) / 100)}
+                  </span>
+                  <span className="text-[10px] text-zinc-500 block">
+                    Your profit on this dish
+                  </span>
+                </div>
+
+                {/* 6. Estimated Margin */}
+                <div className="p-3 bg-zinc-900/60 rounded-2xl border border-zinc-900 space-y-1">
+                  <div className="flex items-center justify-between text-zinc-400">
+                    <span className="text-[10.5px] uppercase font-bold tracking-wider">Estimated Margin</span>
+                    <Percent className="w-3.5 h-3.5 text-purple-400" />
+                  </div>
+                  <span className="text-lg sm:text-xl font-black text-purple-400 font-mono block">
+                    {estimatedMargin}%
+                  </span>
+                  <span className="text-[10px] text-zinc-500 block">
+                    Profit margin on gross sales
+                  </span>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setSelectedRacer(null)}
-                className="p-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+              {/* Platform Breakdown: Kitchen Revenue & Commission by Platform */}
+              <div className="space-y-2 bg-zinc-900/40 p-3.5 rounded-2xl border border-zinc-900">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black text-white uppercase tracking-wider block">
+                    Platform Breakdown (Kitchen Revenue vs Commission)
+                  </span>
+                  <span className="text-[10.5px] text-zinc-400 font-mono">
+                    {platformsList.length} {platformsList.length === 1 ? 'platform' : 'platforms'}
+                  </span>
+                </div>
 
-            {/* Performance Stats Breakdown */}
-            <div className="grid grid-cols-2 gap-3">
-              <div className="p-3.5 bg-zinc-900/60 rounded-2xl border border-zinc-900 space-y-1">
-                <span className="text-xs text-zinc-400 block uppercase font-semibold">Total Profit</span>
-                <span className="text-xl font-black text-white block">{formatINR(selectedRacer.profit)}</span>
-                <span className="text-[10px] text-zinc-500 block">Net earned from item</span>
+                {platformsList.length === 0 ? (
+                  <p className="text-xs text-zinc-500 italic py-2">No orders recorded for this dish yet.</p>
+                ) : (
+                  <div className="space-y-2 pt-1">
+                    {platformsList.map((p) => {
+                      return (
+                        <div
+                          key={p.name}
+                          className="p-2.5 rounded-xl bg-zinc-950/80 border border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="font-extrabold text-white text-xs px-2 py-0.5 rounded-lg bg-zinc-900 border border-zinc-800">
+                              {p.name}
+                            </span>
+                            <span className="text-[11px] text-zinc-400">
+                              {p.quantity} sold ({p.orderCount} orders)
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-3 sm:flex items-center gap-3 sm:gap-4 font-mono text-[11px]">
+                            <div>
+                              <span className="text-[9.5px] text-zinc-500 uppercase block font-sans">Gross</span>
+                              <span className="text-zinc-300 font-bold">{formatINR(Math.round(p.grossRevenue * 100) / 100)}</span>
+                            </div>
+                            <div>
+                              <span className="text-[9.5px] text-zinc-500 uppercase block font-sans">
+                                Comm ({p.commissionRate}%)
+                              </span>
+                              <span className="text-rose-400 font-bold">
+                                -{formatINR(Math.round(p.commissionAmount * 100) / 100)}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-[9.5px] text-zinc-400 uppercase block font-sans font-bold">
+                                Kitchen Received
+                              </span>
+                              <span className="text-yellow-400 font-black">
+                                {formatINR(Math.round(p.kitchenRevenue * 100) / 100)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
-              <div className="p-3.5 bg-zinc-900/60 rounded-2xl border border-zinc-900 space-y-1">
-                <span className="text-xs text-zinc-400 block uppercase font-semibold">Total Revenue</span>
-                <span className="text-xl font-black text-yellow-400 block">{formatINR(selectedRacer.sales)}</span>
-                <span className="text-[10px] text-zinc-500 block">Gross sales generated</span>
+              {/* Variants Breakdown if multiple variants sold */}
+              {variantsList.length > 1 && (
+                <div className="space-y-2 bg-zinc-900/40 p-3 rounded-2xl border border-zinc-900">
+                  <span className="text-xs font-black text-white uppercase tracking-wider block">
+                    Portion & Variant Breakdown
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                    {variantsList.map((v) => (
+                      <div
+                        key={v.name}
+                        className="p-2 rounded-xl bg-zinc-950/60 border border-zinc-800/60 flex items-center justify-between"
+                      >
+                        <div>
+                          <span className="font-bold text-zinc-200 block">{v.name}</span>
+                          <span className="text-[10.5px] text-zinc-400 font-mono">{v.quantity} sold</span>
+                        </div>
+                        <div className="text-right font-mono">
+                          <span className="text-yellow-400 font-bold block">{formatINR(Math.round(v.revenue * 100) / 100)}</span>
+                          <span className="text-emerald-400 text-[10.5px] block">+{formatINR(Math.round(v.profit * 100) / 100)}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => setSelectedRacer(null)}
+                  className="px-5 py-2.5 bg-zinc-900 hover:bg-zinc-800 text-white font-bold text-xs rounded-xl border border-zinc-800 transition cursor-pointer"
+                >
+                  Close Item Details
+                </button>
               </div>
 
-              <div className="p-3.5 bg-zinc-900/60 rounded-2xl border border-zinc-900 space-y-1">
-                <span className="text-xs text-zinc-400 block uppercase font-semibold">Units Sold</span>
-                <span className="text-xl font-black text-white block">{selectedRacer.count}</span>
-                <span className="text-[10px] text-zinc-500 block">Quantity across orders</span>
-              </div>
-
-              <div className="p-3.5 bg-zinc-900/60 rounded-2xl border border-zinc-900 space-y-1">
-                <span className="text-xs text-zinc-400 block uppercase font-semibold">Order Inclusions</span>
-                <span className="text-xl font-black text-yellow-400 block">{selectedRacer.orderCount}</span>
-                <span className="text-[10px] text-zinc-500 block">Transactions containing dish</span>
-              </div>
             </div>
-
-            {/* Margin Info */}
-            <div className="p-4 bg-zinc-900/40 rounded-2xl border border-zinc-900 flex items-center justify-between text-xs">
-              <span className="text-zinc-400 font-bold">Estimated Margin:</span>
-              <span className="text-yellow-400 font-black text-sm">
-                {selectedRacer.sales > 0
-                  ? `${Math.round((selectedRacer.profit / selectedRacer.sales) * 100)}%`
-                  : 'N/A'}
-              </span>
-            </div>
-
-            <div className="flex justify-end pt-2">
-              <button
-                type="button"
-                onClick={() => setSelectedRacer(null)}
-                className="px-5 py-2.5 bg-zinc-900 hover:bg-zinc-800 text-white font-bold text-xs rounded-xl border border-zinc-800 transition"
-              >
-                Close Racer Stats
-              </button>
-            </div>
-
           </div>
-        </div>
-      )}
+        );
+      })()}
 
     </div>
   );

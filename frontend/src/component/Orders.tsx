@@ -189,7 +189,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
   const [restaurantDeliveryCharge, setRestaurantDeliveryCharge] = useState<string>('');
   const [orderNotes, setOrderNotes] = useState<string>('');
   const [isSubmittingOrder, setIsSubmittingOrder] = useState<boolean>(false);
-  const [mobileCardMetric, setMobileCardMetric] = useState<Record<string, 'profit' | 'sales'>>({});
+  const [mobileCardMetric, setMobileCardMetric] = useState<Record<string, 'profit' | 'revenue' | 'payout'>>({});
   const [isMobileCartOpen, setIsMobileCartOpen] = useState<boolean>(false);
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState<boolean>(false);
   const [mobileOrderView, setMobileOrderView] = useState<'create' | 'history'>('history');
@@ -370,6 +370,54 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
       mainEl.scrollTop = 0;
     }
   }, [mobileOrderView]);
+
+  // Automatically close search suggestions preview when mobile virtual keyboard is closed or user touches/scrolls outside
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    let initialViewportHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+
+    const handleViewportResize = () => {
+      if (!window.visualViewport) return;
+      const currentHeight = window.visualViewport.height;
+      // If viewport height expanded significantly (> 100px), mobile virtual keyboard was closed
+      if (currentHeight - initialViewportHeight > 100) {
+        if (!isInteractingWithSuggestions.current) {
+          setIsMobileSearchFocused(false);
+          const inputEl = document.getElementById('mobile-food-search');
+          if (inputEl) inputEl.blur();
+        }
+      }
+      initialViewportHeight = currentHeight;
+    };
+
+    const handleOutsideInteraction = (e: Event) => {
+      if (isInteractingWithSuggestions.current) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('#mobile-bottom-search-container')) {
+        return;
+      }
+      if (isMobileSearchFocused) {
+        setIsMobileSearchFocused(false);
+        const inputEl = document.getElementById('mobile-food-search');
+        if (inputEl) inputEl.blur();
+      }
+    };
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', handleViewportResize);
+    }
+    window.addEventListener('touchstart', handleOutsideInteraction, { passive: true });
+    window.addEventListener('scroll', handleOutsideInteraction, { passive: true });
+
+    return () => {
+      if (window.visualViewport) {
+        window.visualViewport.removeEventListener('resize', handleViewportResize);
+      }
+      window.removeEventListener('touchstart', handleOutsideInteraction);
+      window.removeEventListener('scroll', handleOutsideInteraction);
+    };
+  }, [isMobileSearchFocused]);
 
   useEffect(() => {
     loadOrders(appliedFromDate, appliedToDate);
@@ -992,6 +1040,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
       totalBaseCost,
       commissionPercent,
       commissionAmount,
+      netPayout,
       netProfit
     };
   };
@@ -1268,6 +1317,40 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
         {(name || 'P').charAt(0).toUpperCase()}
       </div>
     );
+  };
+
+  // Mobile platform card tap handler: 1st tap Profit, 2nd tap Revenue, 3rd tap Payout, 4th tap Unfiltered ('ALL')
+  const handleMobileCardClick = (appName: string) => {
+    const isSelected = selectedChannelFilter.toLowerCase() === appName.toLowerCase();
+    const currentMetric = mobileCardMetric[appName] || 'profit';
+
+    if (!isSelected) {
+      // 1st click: Filter by this platform and show Total Profit
+      setSelectedChannelFilter(appName);
+      setMobileCardMetric(prev => ({
+        ...prev,
+        [appName]: 'profit'
+      }));
+    } else if (currentMetric === 'profit') {
+      // 2nd click: Keep filtered, show Total Revenue
+      setMobileCardMetric(prev => ({
+        ...prev,
+        [appName]: 'revenue'
+      }));
+    } else if (currentMetric === 'revenue') {
+      // 3rd click: Keep filtered, show Total Payout
+      setMobileCardMetric(prev => ({
+        ...prev,
+        [appName]: 'payout'
+      }));
+    } else {
+      // 4th click (was payout): Unfiltered ('ALL') and reset metric to profit
+      setSelectedChannelFilter('ALL');
+      setMobileCardMetric(prev => ({
+        ...prev,
+        [appName]: 'profit'
+      }));
+    }
   };
 
 
@@ -1813,6 +1896,10 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                   );
                   const orderCount = platformOrders.length;
                   const totalSales = platformOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
+                  const totalPayout = platformOrders.reduce((sum, o) => {
+                    const b = getOrderCostBreakdown(o);
+                    return sum + b.netPayout;
+                  }, 0);
                   const totalProfit = platformOrders.reduce((sum, o) => {
                     const b = getOrderCostBreakdown(o);
                     return sum + b.netProfit;
@@ -1836,14 +1923,18 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                         </span>
                       </div>
 
-                      <div className="flex items-end justify-between pt-2 border-t border-zinc-900/80">
+                      <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-zinc-900/80 text-left">
                         <div>
-                          <span className="text-[11px] text-zinc-400 uppercase block font-semibold tracking-wider">Total Sales</span>
-                          <span className="text-lg font-black text-yellow-400 font-mono tracking-tight block">₹{Math.round(totalSales * 100) / 100}</span>
+                          <span className="text-[10px] text-zinc-400 uppercase block font-semibold tracking-wider truncate">Total Sales</span>
+                          <span className="text-sm sm:text-base font-black text-yellow-400 font-mono tracking-tight block">₹{Math.round(totalSales * 100) / 100}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-zinc-400 uppercase block font-semibold tracking-wider truncate">Total Payout</span>
+                          <span className="text-sm sm:text-base font-black text-blue-400 font-mono tracking-tight block">₹{Math.round(totalPayout * 100) / 100}</span>
                         </div>
                         <div className="text-right">
-                          <span className="text-[11px] text-zinc-400 uppercase block font-semibold tracking-wider">Total Profit</span>
-                          <span className="text-lg font-black text-white font-mono tracking-tight block">
+                          <span className="text-[10px] text-zinc-400 uppercase block font-semibold tracking-wider truncate">Total Profit</span>
+                          <span className="text-sm sm:text-base font-black text-emerald-400 font-mono tracking-tight block">
                             ₹{Math.round(totalProfit * 100) / 100}
                           </span>
                         </div>
@@ -1853,7 +1944,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                 })}
               </div>
 
-              {/* Mobile / Tablet Platform Summary Cards (Horizontal scroll, platform image + name + profit/sales toggle on tap) */}
+              {/* Mobile / Tablet Platform Summary Cards (Horizontal scroll, platform image + name + profit/sales/payout toggle on tap) */}
               <div className="flex lg:hidden overflow-x-auto gap-3 pb-2 no-scrollbar select-none">
                 {deliveryApps.map((app) => {
                   const platformOrders = orders.filter(
@@ -1861,6 +1952,10 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                   );
                   const orderCount = platformOrders.length;
                   const totalSales = platformOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
+                  const totalPayout = platformOrders.reduce((sum, o) => {
+                    const b = getOrderCostBreakdown(o);
+                    return sum + b.netPayout;
+                  }, 0);
                   const totalProfit = platformOrders.reduce((sum, o) => {
                     const b = getOrderCostBreakdown(o);
                     return sum + b.netProfit;
@@ -1871,12 +1966,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                   return (
                     <div
                       key={app.id}
-                      onClick={() => {
-                        setMobileCardMetric(prev => ({
-                          ...prev,
-                          [app.name]: prev[app.name] === 'sales' ? 'profit' : 'sales'
-                        }));
-                      }}
+                      onClick={() => handleMobileCardClick(app.name)}
                       className={`min-w-[175px] max-w-[210px] flex-shrink-0 p-3 rounded-2xl border transition-all duration-200 cursor-pointer shadow-sm flex flex-col justify-between space-y-2.5 active:scale-95 ${
                         isSelected
                           ? 'bg-zinc-900 border-yellow-400 shadow-md shadow-yellow-400/10'
@@ -1904,17 +1994,30 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                       </div>
 
                       <div className="pt-2 border-t border-zinc-900/80">
-                        <span className="text-[10px] uppercase font-bold tracking-wider text-zinc-400 block">
-                          {currentMetric === 'profit' ? 'Total Profit' : 'Total Sales'}
-                        </span>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] uppercase font-bold tracking-wider text-zinc-400 block">
+                            {currentMetric === 'profit' ? 'Total Profit' : currentMetric === 'revenue' ? 'Total Revenue' : 'Total Payout'}
+                          </span>
+                          {isSelected && (
+                            <span className="text-[9px] text-zinc-500 font-medium">
+                              {currentMetric === 'profit' ? '1/3' : currentMetric === 'revenue' ? '2/3' : '3/3'}
+                            </span>
+                          )}
+                        </div>
                         <div className="mt-0.5">
-                          {currentMetric === 'profit' ? (
+                          {currentMetric === 'profit' && (
                             <span className="text-base font-black text-emerald-400 font-mono tracking-tight block">
                               ₹{Math.round(totalProfit * 100) / 100}
                             </span>
-                          ) : (
+                          )}
+                          {currentMetric === 'revenue' && (
                             <span className="text-base font-black text-yellow-400 font-mono tracking-tight block">
                               ₹{Math.round(totalSales * 100) / 100}
+                            </span>
+                          )}
+                          {currentMetric === 'payout' && (
+                            <span className="text-base font-black text-blue-400 font-mono tracking-tight block">
+                              ₹{Math.round(totalPayout * 100) / 100}
                             </span>
                           )}
                         </div>
@@ -2361,7 +2464,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
       </div>
 
       {/* 3. Bottom Sticky Bar: Search & Filter (and Cart Summary if active) */}
-      <div className="fixed bottom-0 left-0 right-0 z-40 bg-black/95 backdrop-blur-md border-t border-zinc-900/80 px-3.5 pt-2 pb-3 space-y-2 shadow-2xl">
+      <div id="mobile-bottom-search-container" className="fixed bottom-0 left-0 right-0 z-40 bg-black/95 backdrop-blur-md border-t border-zinc-900/80 px-3.5 pt-2 pb-3 space-y-2 shadow-2xl">
         {/* Live Search Suggestions (on top of search section only while typing / focused) */}
         {menuSearchQuery.trim() && isMobileSearchFocused && (
           <div
@@ -2607,7 +2710,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
 
   const renderMobileHistory = () => (
     <div className="space-y-4 px-3.5 pt-3 pb-24 bg-black min-h-screen">
-      {/* 1. Mobile Platform Summary Cards in Horizontal Scroll (Total Profit Only) */}
+      {/* 1. Mobile Platform Summary Cards in Horizontal Scroll (Profit -> Revenue -> Payout -> Unfiltered) */}
       {platformSummaryList.length > 0 && (
         <div className="flex overflow-x-auto gap-3 pb-1 no-scrollbar select-none">
           {platformSummaryList.map((app) => {
@@ -2615,18 +2718,22 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
               (o) => o.orderMode.toLowerCase() === app.name.toLowerCase()
             );
             const orderCount = platformOrders.length;
+            const totalSales = platformOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
+            const totalPayout = platformOrders.reduce((sum, o) => {
+              const b = getOrderCostBreakdown(o);
+              return sum + b.netPayout;
+            }, 0);
             const totalProfit = platformOrders.reduce((sum, o) => {
               const b = getOrderCostBreakdown(o);
               return sum + b.netProfit;
             }, 0);
             const isSelected = selectedChannelFilter.toLowerCase() === app.name.toLowerCase();
+            const currentMetric = mobileCardMetric[app.name] || 'profit';
 
             return (
               <div
                 key={app.id || app.name}
-                onClick={() => {
-                  setSelectedChannelFilter(prev => prev.toLowerCase() === app.name.toLowerCase() ? 'ALL' : app.name);
-                }}
+                onClick={() => handleMobileCardClick(app.name)}
                 className={`min-w-[155px] flex-1 p-3.5 rounded-2xl border transition-all duration-200 cursor-pointer shadow-sm flex flex-col justify-between space-y-3 active:scale-95 ${
                   isSelected
                     ? 'bg-zinc-900 border-yellow-400 shadow-md shadow-yellow-400/20'
@@ -2644,13 +2751,32 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                 </div>
 
                 <div className="pt-2 border-t border-zinc-800/60">
-                  <span className="text-[10px] uppercase font-bold tracking-wider text-zinc-400 block">
-                    TOTAL PROFIT
-                  </span>
-                  <div className="mt-0.5">
-                    <span className="text-base sm:text-lg font-black text-emerald-400 font-mono tracking-tight block">
-                      ₹{Math.round(totalProfit * 100) / 100}
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] uppercase font-bold tracking-wider text-zinc-400 block">
+                      {currentMetric === 'profit' ? 'TOTAL PROFIT' : currentMetric === 'revenue' ? 'TOTAL REVENUE' : 'TOTAL PAYOUT'}
                     </span>
+                    {isSelected && (
+                      <span className="text-[9px] text-zinc-500 font-medium">
+                        {currentMetric === 'profit' ? '1/3' : currentMetric === 'revenue' ? '2/3' : '3/3'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5">
+                    {currentMetric === 'profit' && (
+                      <span className="text-base sm:text-lg font-black text-emerald-400 font-mono tracking-tight block">
+                        ₹{Math.round(totalProfit * 100) / 100}
+                      </span>
+                    )}
+                    {currentMetric === 'revenue' && (
+                      <span className="text-base sm:text-lg font-black text-yellow-400 font-mono tracking-tight block">
+                        ₹{Math.round(totalSales * 100) / 100}
+                      </span>
+                    )}
+                    {currentMetric === 'payout' && (
+                      <span className="text-base sm:text-lg font-black text-blue-400 font-mono tracking-tight block">
+                        ₹{Math.round(totalPayout * 100) / 100}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -3443,16 +3569,16 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
           >
             <div 
               onClick={(e) => e.stopPropagation()}
-              className="relative w-full max-w-2xl bg-zinc-950 border border-zinc-800/90 rounded-2xl sm:rounded-3xl p-4 sm:p-5 md:p-6 shadow-2xl space-y-3.5 max-h-[92vh] overflow-y-auto no-scrollbar"
+              className="relative w-full max-w-2xl bg-zinc-950 border border-zinc-800/90 rounded-2xl sm:rounded-3xl p-3.5 sm:p-4 md:p-5 shadow-2xl space-y-3 max-h-[92vh] overflow-y-auto no-scrollbar"
             >
               
               {/* Modal Top Header with Close Button at Top */}
-              <div className="flex justify-between items-start pb-3 border-b border-zinc-900">
+              <div className="flex justify-between items-start pb-2.5 border-b border-zinc-900">
                 <div className="space-y-0.5">
-                  <h3 className="text-xs sm:text-sm font-extrabold text-white">
+                  <h3 className="text-xs sm:text-[13px] font-extrabold text-white">
                     Order Details & Cost Breakdown
                   </h3>
-                  <div className="flex items-center gap-1.5 text-[10px] text-zinc-400">
+                  <div className="flex items-center gap-1.5 text-[9px] text-zinc-400">
                     <span className="font-mono text-zinc-300">{receiptOrder.orderNumber}</span>
                     <span>•</span>
                     <span className="text-zinc-400">{new Date(receiptOrder.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} • {format12HourTime(new Date(receiptOrder.createdAt))}</span>
@@ -3465,12 +3591,12 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                   className="p-1.5 bg-zinc-900 hover:bg-zinc-800 rounded-xl text-zinc-400 hover:text-white cursor-pointer transition border border-zinc-800"
                   title="Close"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </div>
 
               {/* Order Mode & Customer Information Card */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[10px]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[9px]">
                 <div className="bg-zinc-900/50 p-2 rounded-xl border border-zinc-900 flex items-center justify-between">
                   <span className="text-zinc-400 font-medium">Platform / Channel:</span>
                   <div>{getModeBadge(receiptOrder.orderMode)}</div>
@@ -3479,7 +3605,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                 {receiptOrder.orderMode.toLowerCase() === 'offline' && (
                   <div className="bg-zinc-900/50 p-2 rounded-xl border border-zinc-900 flex items-center justify-between">
                     <span className="text-zinc-400 font-medium">Customer:</span>
-                    <span className="text-zinc-200 font-semibold truncate max-w-[180px]">
+                    <span className="text-zinc-200 font-semibold truncate max-w-[180px] text-[9.5px]">
                       {receiptOrder.customerName || 'Walk-in'}
                       {receiptOrder.customerPhone ? ` (${receiptOrder.customerPhone})` : ''}
                     </span>
@@ -3489,23 +3615,23 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                 {receiptOrder.orderMode.toLowerCase() === 'offline' && receiptOrder.customerAddress && (
                   <div className="bg-zinc-900/50 p-2 rounded-xl border border-zinc-900 sm:col-span-2 flex items-start justify-between gap-2">
                     <span className="text-zinc-400 font-medium whitespace-nowrap">Address:</span>
-                    <span className="text-zinc-200 font-medium text-right flex-1">{receiptOrder.customerAddress}</span>
+                    <span className="text-zinc-200 font-medium text-right flex-1 text-[9.5px]">{receiptOrder.customerAddress}</span>
                   </div>
                 )}
               </div>
 
               {/* SECTION 1: Ordered Items with Per-Item Dropdown Breakdown (Ingredients & Packaging) */}
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-wider block">
+                  <span className="text-[9px] font-extrabold text-zinc-400 uppercase tracking-wider block">
                     Ordered Items ({receiptOrder.items?.length || 0})
                   </span>
-                  <span className="text-[9.5px] text-zinc-500 font-medium">
+                  <span className="text-[8px] text-zinc-500 font-medium">
                     Click any food item to view its ingredients & packaging
                   </span>
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-1.5">
                   {modalBreakdown.itemsDetail.map((detail, idx) => {
                     const it = detail.itemDto;
                     const itemImg = getOrderItemImage(it);
@@ -3524,10 +3650,10 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                         <button
                           type="button"
                           onClick={() => toggleExpandOrderItem(idx)}
-                          className="w-full flex items-center gap-2.5 p-2.5 text-left transition cursor-pointer select-none"
+                          className="w-full flex items-center gap-2 p-2 text-left transition cursor-pointer select-none"
                         >
                           {/* Food Item Image Thumbnail */}
-                          <div className="w-8 h-8 rounded-lg overflow-hidden border border-zinc-800 bg-zinc-900 shrink-0 relative flex items-center justify-center">
+                          <div className="w-7 h-7 rounded-lg overflow-hidden border border-zinc-800 bg-zinc-900 shrink-0 relative flex items-center justify-center">
                             <img
                               src={itemImg}
                               alt={it.foodItemName}
@@ -3541,15 +3667,15 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                           {/* Name and Quick Meta */}
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-yellow-400 font-black text-[11px]">{it.quantity}x</span>
-                              <span className="text-zinc-100 font-bold text-[11px] sm:text-xs truncate">
+                              <span className="text-yellow-400 font-black text-[10px]">{it.quantity}x</span>
+                              <span className="text-zinc-100 font-bold text-[10px] sm:text-[11px] truncate">
                                 {it.foodItemName}
                               </span>
                               {it.variantName && (
-                                <span className="text-zinc-400 text-[9.5px] font-normal">({it.variantName})</span>
+                                <span className="text-zinc-400 text-[8.5px] font-normal">({it.variantName})</span>
                               )}
                             </div>
-                            <div className="flex items-center gap-1.5 mt-0.5 text-[9.5px] text-zinc-400">
+                            <div className="flex items-center gap-1.5 mt-0.5 text-[8.5px] text-zinc-400">
                               <span className="flex items-center gap-1">
                                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400/80 inline-block" />
                                 {detail.ingredients.length} {detail.ingredients.length === 1 ? 'ingredient' : 'ingredients'} (₹{detail.itemIngCost})
@@ -3563,68 +3689,68 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                           </div>
 
                           {/* Price & Expand Chevron */}
-                          <div className="flex items-center gap-2.5 shrink-0">
+                          <div className="flex items-center gap-2 shrink-0">
                             <div className="text-right">
-                              <span className="text-white font-mono font-bold text-[11px] sm:text-xs block">₹{it.totalPrice}</span>
-                              <span className="text-[8.5px] text-zinc-500 font-medium block">
+                              <span className="text-white font-mono font-bold text-[10px] sm:text-[11px] block">₹{it.totalPrice}</span>
+                              <span className="text-[7.5px] text-zinc-500 font-medium block">
                                 {isExpanded ? 'Collapse' : 'Details'}
                               </span>
                             </div>
                             <div
-                              className={`w-5 h-5 rounded-lg flex items-center justify-center border transition-all duration-200 ${
+                              className={`w-4 h-4 rounded-md flex items-center justify-center border transition-all duration-200 ${
                                 isExpanded
                                   ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400 rotate-180'
                                   : 'bg-zinc-900 border-zinc-800 text-zinc-400'
                               }`}
                             >
-                              <ChevronDown className="w-3.5 h-3.5" />
+                              <ChevronDown className="w-3 h-3" />
                             </div>
                           </div>
                         </button>
 
                         {/* Expanded Dropdown Content: Ingredients & Packaging for this Food Item Only */}
                         {isExpanded && (
-                          <div className="px-3 pb-3 pt-1 space-y-2 border-t border-zinc-800/60 bg-zinc-950/60 animate-fade-in">
+                          <div className="px-2.5 pb-2.5 pt-1 space-y-1.5 border-t border-zinc-800/60 bg-zinc-950/60 animate-fade-in">
                             
                             {/* 1. Ingredients Breakdown for this item */}
                             <div className="space-y-1 bg-zinc-900/40 rounded-lg border border-zinc-850 p-2">
                               <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-1.5">
                                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                                  <span className="text-[10px] font-bold text-white uppercase tracking-wide">
+                                  <span className="text-[9px] font-bold text-white uppercase tracking-wide">
                                     Ingredients Breakdown
                                   </span>
-                                  <span className="text-[9.5px] text-zinc-400">
+                                  <span className="text-[8.5px] text-zinc-400">
                                     ({detail.ingredients.length} {detail.ingredients.length === 1 ? 'item' : 'items'})
                                   </span>
                                 </div>
-                                <span className="text-[9.5px] font-bold text-zinc-200 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800">
+                                <span className="text-[8.5px] font-bold text-zinc-200 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800">
                                   Subtotal: <strong className="text-white font-mono">₹{detail.itemIngCost}</strong>
                                 </span>
                               </div>
 
                               {detail.ingredients.length > 0 ? (
                                 <div className="overflow-x-auto pt-1">
-                                  <table className="w-full text-left text-[10px]">
+                                  <table className="w-full text-left text-[9px]">
                                     <thead>
-                                      <tr className="text-zinc-400 border-b border-zinc-800 text-[8.5px] uppercase tracking-wider">
-                                        <th className="py-1 px-1.5 font-semibold">Ingredient</th>
-                                        <th className="py-1 px-1.5 font-semibold text-center">Volume Used</th>
-                                        <th className="py-1 px-1.5 font-semibold text-right">Cost</th>
+                                      <tr className="text-zinc-400 border-b border-zinc-800 text-[8px] uppercase tracking-wider">
+                                        <th className="py-0.5 px-1 font-semibold">Ingredient</th>
+                                        <th className="py-0.5 px-1 font-semibold text-center">Volume Used</th>
+                                        <th className="py-0.5 px-1 font-semibold text-right">Cost</th>
                                       </tr>
                                     </thead>
                                     <tbody className="divide-y divide-zinc-850 text-zinc-300">
                                       {detail.ingredients.map((ing: any, iIdx: number) => (
                                         <tr key={`ing-${idx}-${iIdx}`} className="hover:bg-zinc-900/40 transition">
-                                          <td className="py-1 px-1.5 font-medium text-zinc-200">
+                                          <td className="py-0.5 px-1 font-medium text-zinc-200">
                                             {ing.name}
                                           </td>
-                                          <td className="py-1 px-1.5 text-center">
-                                            <span className="inline-block px-1.5 py-0.2 rounded bg-zinc-900 border border-zinc-800 text-zinc-300 font-mono text-[9.5px]">
+                                          <td className="py-0.5 px-1 text-center">
+                                            <span className="inline-block px-1 py-0.2 rounded bg-zinc-900 border border-zinc-800 text-zinc-300 font-mono text-[8.5px]">
                                               {ing.volume}
                                             </span>
                                           </td>
-                                          <td className="py-1 px-1.5 text-right font-mono font-semibold text-zinc-200">
+                                          <td className="py-0.5 px-1 text-right font-mono font-semibold text-zinc-200">
                                             ₹{ing.cost}
                                           </td>
                                         </tr>
@@ -3633,7 +3759,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                                   </table>
                                 </div>
                               ) : (
-                                <p className="text-[9.5px] text-zinc-500 italic py-0.5">
+                                <p className="text-[8.5px] text-zinc-500 italic py-0.5">
                                   No linked ingredients recorded for this food item.
                                 </p>
                               )}
@@ -3644,40 +3770,40 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                               <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-1.5">
                                   <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
-                                  <span className="text-[10px] font-bold text-white uppercase tracking-wide">
+                                  <span className="text-[9px] font-bold text-white uppercase tracking-wide">
                                     Packaging Materials
                                   </span>
-                                  <span className="text-[9.5px] text-zinc-400">
+                                  <span className="text-[8.5px] text-zinc-400">
                                     ({detail.packagings.length} {detail.packagings.length === 1 ? 'item' : 'items'})
                                   </span>
                                 </div>
-                                <span className="text-[9.5px] font-bold text-zinc-200 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800">
+                                <span className="text-[8.5px] font-bold text-zinc-200 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800">
                                   Subtotal: <strong className="text-white font-mono">₹{detail.itemPkgCost}</strong>
                                 </span>
                               </div>
 
                               {detail.packagings.length > 0 ? (
                                 <div className="overflow-x-auto pt-1">
-                                  <table className="w-full text-left text-[10px]">
+                                  <table className="w-full text-left text-[9px]">
                                     <thead>
-                                      <tr className="text-zinc-400 border-b border-zinc-800 text-[8.5px] uppercase tracking-wider">
-                                        <th className="py-1 px-1.5 font-semibold">Packaging Item</th>
-                                        <th className="py-1 px-1.5 font-semibold text-center">Quantity Used</th>
-                                        <th className="py-1 px-1.5 font-semibold text-right">Cost</th>
+                                      <tr className="text-zinc-400 border-b border-zinc-800 text-[8px] uppercase tracking-wider">
+                                        <th className="py-0.5 px-1 font-semibold">Packaging Item</th>
+                                        <th className="py-0.5 px-1 font-semibold text-center">Quantity Used</th>
+                                        <th className="py-0.5 px-1 font-semibold text-right">Cost</th>
                                       </tr>
                                     </thead>
                                     <tbody className="divide-y divide-zinc-850 text-zinc-300">
                                       {detail.packagings.map((pkg: any, pIdx: number) => (
                                         <tr key={`pkg-${idx}-${pIdx}`} className="hover:bg-zinc-900/40 transition">
-                                          <td className="py-1 px-1.5 font-medium text-zinc-200">
+                                          <td className="py-0.5 px-1 font-medium text-zinc-200">
                                             {pkg.name}
                                           </td>
-                                          <td className="py-1 px-1.5 text-center">
-                                            <span className="inline-block px-1.5 py-0.2 rounded bg-zinc-900 border border-zinc-800 text-zinc-300 font-mono text-[9.5px]">
+                                          <td className="py-0.5 px-1 text-center">
+                                            <span className="inline-block px-1 py-0.2 rounded bg-zinc-900 border border-zinc-800 text-zinc-300 font-mono text-[8.5px]">
                                               {pkg.quantity}
                                             </span>
                                           </td>
-                                          <td className="py-1 px-1.5 text-right font-mono font-semibold text-zinc-200">
+                                          <td className="py-0.5 px-1 text-right font-mono font-semibold text-zinc-200">
                                             ₹{pkg.cost}
                                           </td>
                                         </tr>
@@ -3686,14 +3812,14 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                                   </table>
                                 </div>
                               ) : (
-                                <p className="text-[9.5px] text-zinc-500 italic py-0.5">
+                                <p className="text-[8.5px] text-zinc-500 italic py-0.5">
                                   No packaging materials assigned to this food item.
                                 </p>
                               )}
                             </div>
 
                             {/* 3. Base Production Cost Footer for this item */}
-                            <div className="flex items-center justify-between px-2.5 py-1 bg-zinc-900/70 rounded-lg border border-zinc-800/80 text-[10px]">
+                            <div className="flex items-center justify-between px-2 py-1 bg-zinc-900/70 rounded-lg border border-zinc-800/80 text-[9px]">
                               <span className="text-zinc-400 font-medium">
                                 Base Production Cost ({it.quantity}x {it.foodItemName}):
                               </span>
@@ -3711,7 +3837,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
               </div>
 
               {/* SECTION 4: Financial & Platform Commission Summary */}
-              <div className="bg-zinc-900/70 rounded-xl p-2.5 border border-zinc-800/80 space-y-1 text-[10px]">
+              <div className="bg-zinc-900/70 rounded-xl p-2.5 border border-zinc-800/80 space-y-1 text-[9px]">
                 <div className="flex justify-between text-zinc-300">
                   <span>Ingredients Total Cost:</span>
                   <span className="font-semibold font-mono text-zinc-200">₹{modalBreakdown.totalIngCost}</span>
@@ -3726,7 +3852,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                     <span className="font-semibold font-mono text-zinc-200">₹{modalBreakdown.totalCondCost}</span>
                   </div>
                 )}
-                <div className="flex justify-between text-white font-bold pt-1.5 border-t border-zinc-800">
+                <div className="flex justify-between text-white font-bold pt-1 border-t border-zinc-800">
                   <span>Total Base Production Cost:</span>
                   <span className="font-mono">₹{modalBreakdown.totalBaseCost}</span>
                 </div>
@@ -3751,32 +3877,32 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
               </div>
 
               {/* SECTION 5: Grand Total Bill & Net Profit Highlights */}
-              <div className="flex items-center justify-between p-2.5 sm:p-3 bg-zinc-900/90 rounded-xl border border-zinc-800">
+              <div className="flex items-center justify-between p-2 sm:p-2.5 bg-zinc-900/90 rounded-xl border border-zinc-800">
                 <div>
-                  <span className="text-[9.5px] text-zinc-400 uppercase tracking-wider block font-semibold">Grand Total Bill</span>
-                  <span className="text-base sm:text-lg font-black text-yellow-400 font-mono tracking-tight block">₹{receiptOrder.totalAmount}</span>
+                  <span className="text-[8.5px] text-zinc-400 uppercase tracking-wider block font-semibold">Grand Total Bill</span>
+                  <span className="text-sm sm:text-base font-black text-yellow-400 font-mono tracking-tight block">₹{receiptOrder.totalAmount}</span>
                 </div>
                 <div className="text-right">
-                  <span className="text-[9.5px] text-zinc-400 uppercase tracking-wider block font-semibold">Your Net Profit</span>
-                  <span className="text-base sm:text-lg font-black text-white font-mono tracking-tight block">₹{modalBreakdown.netProfit}</span>
+                  <span className="text-[8.5px] text-zinc-400 uppercase tracking-wider block font-semibold">Your Net Profit</span>
+                  <span className="text-sm sm:text-base font-black text-white font-mono tracking-tight block">₹{modalBreakdown.netProfit}</span>
                 </div>
               </div>
 
               {/* Action Buttons: Print Bill + Close */}
-              <div className="pt-1 flex items-center gap-2.5">
+              <div className="pt-0.5 flex items-center gap-2">
                 <button
                   type="button"
                   onClick={handlePrint}
-                  className="flex-1 py-2 bg-yellow-400 hover:bg-yellow-500 text-black font-extrabold rounded-xl text-[11px] sm:text-xs transition flex items-center justify-center gap-1.5 cursor-pointer shadow-md shadow-yellow-400/20 active:scale-95"
+                  className="flex-1 py-1.5 bg-yellow-400 hover:bg-yellow-500 text-black font-extrabold rounded-xl text-[10.5px] sm:text-xs transition flex items-center justify-center gap-1.5 cursor-pointer shadow-md shadow-yellow-400/20 active:scale-95"
                 >
-                  <Printer className="w-3.5 h-3.5" />
+                  <Printer className="w-3 h-3" />
                   Print Bill
                 </button>
 
                 <button
                   type="button"
                   onClick={closeReceiptOrder}
-                  className="flex-1 py-2 bg-zinc-900 hover:bg-zinc-800 text-white font-extrabold rounded-xl text-[11px] sm:text-xs border border-zinc-800 hover:border-zinc-700 transition cursor-pointer shadow-md"
+                  className="flex-1 py-1.5 bg-zinc-900 hover:bg-zinc-800 text-white font-extrabold rounded-xl text-[10.5px] sm:text-xs border border-zinc-800 hover:border-zinc-700 transition cursor-pointer shadow-md"
                 >
                   Close
                 </button>
