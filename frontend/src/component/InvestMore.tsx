@@ -25,7 +25,10 @@ import {
   Trash2,
   Info,
   Plus,
-  ChevronDown
+  ChevronDown,
+  ChevronUp,
+  Calendar,
+  AlertTriangle
 } from 'lucide-react';
 import {
   fetchAllFoodItems,
@@ -33,6 +36,7 @@ import {
   fetchCategoriesAndItems,
   fetchAllIncomingInventory,
   fetchPackagingAll,
+  fetchAllPackagingPurchases,
   fetchOrdersAll,
   addIncomingInventory,
   addPackaging,
@@ -88,6 +92,8 @@ export interface InvestmentPlan {
   planTitle: string;
   selectedCategoryIds: number[];
   selectedFoodItemIds: number[];
+  selectedVariantKeys?: string[];
+  selectedVariantNames?: string[];
   selectedItemNames: string[];
   targetPlates: number;
   totalInvestment: number;
@@ -100,6 +106,10 @@ export interface InvestmentPlan {
   packagings: AggregatedPackaging[];
   stockFunded: boolean;
   stockFundedAt?: string;
+  inventoryAlreadyInDb?: boolean;
+  inventoryAddedDate?: string;
+  packagingAlreadyInDb?: boolean;
+  packagingAddedDate?: string;
   status: 'ACTIVE' | 'COMPLETED' | 'PAUSED';
   createdAt: string;
 }
@@ -191,9 +201,9 @@ const normalizeUnit = (u?: string): string => {
   const clean = u.trim().toLowerCase();
   if (clean === 'gm' || clean === 'g' || clean === 'grams' || clean === 'gram') return 'gm';
   if (clean === 'kg' || clean === 'kgs' || clean === 'kilogram') return 'Kg';
-  if (clean === 'ml' || clean === 'millilitre') return 'ml';
-  if (clean === 'litre' || clean === 'liter' || clean === 'l' || clean === 'litres') return 'Litre';
-  if (clean === 'piece' || clean === 'peice' || clean === 'pc' || clean === 'pcs') return 'Piece';
+  if (clean === 'ml' || clean === 'millilitre' || clean === 'milliliter') return 'ml';
+  if (clean === 'litre' || clean === 'liter' || clean === 'l' || clean === 'litres' || clean === 'liters') return 'Litre';
+  if (clean === 'piece' || clean === 'peice' || clean === 'pc' || clean === 'pcs' || clean === 'box' || clean === 'count') return 'Piece';
   return u;
 };
 
@@ -245,6 +255,34 @@ const calculateVolumeCost = (volume: number | '', unit: string, rate: number, st
   return Math.round(effectiveVolume * rate * 100) / 100;
 };
 
+// Variant key helper
+const getVariantKey = (foodItemId: number, variantId?: number | string, variantName?: string) => {
+  return `${foodItemId}_${variantId || variantName || 'default'}`;
+};
+
+// Variant price helper
+const getVariantPrice = (variant: any, item: any): number => {
+  if (variant.channelPrices && Array.isArray(variant.channelPrices) && variant.channelPrices.length > 0) {
+    const p = variant.channelPrices[0]?.price;
+    const num = typeof p === 'number' ? p : parseFloat(p);
+    if (!isNaN(num) && num > 0) return num;
+  }
+  if (typeof variant.price === 'number' && variant.price > 0) return variant.price;
+  const vParsed = parseFloat(variant.price);
+  if (!isNaN(vParsed) && vParsed > 0) return vParsed;
+
+  if (typeof item.price === 'number' && item.price > 0) return item.price;
+  const itemParsed = parseFloat(item.price);
+  if (!isNaN(itemParsed) && itemParsed > 0) return itemParsed;
+
+  if (item.channelPrices && Array.isArray(item.channelPrices) && item.channelPrices.length > 0) {
+    const cp = item.channelPrices[0]?.price;
+    const cpNum = typeof cp === 'number' ? cp : parseFloat(cp);
+    if (!isNaN(cpNum) && cpNum > 0) return cpNum;
+  }
+  return 120;
+};
+
 // ==========================================
 // MAIN COMPONENT
 // ==========================================
@@ -274,6 +312,8 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   const [inventoryOptions, setInventoryOptions] = useState<any[]>([]);
   const [rawDbCategories, setRawDbCategories] = useState<any[]>([]);
   const [packagingOptions, setPackagingOptions] = useState<any[]>([]);
+  const [allIncomingTxs, setAllIncomingTxs] = useState<any[]>([]);
+  const [allPackagingPurchases, setAllPackagingPurchases] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
   const [availableRecipes, setAvailableRecipes] = useState<any[]>([]);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(true);
@@ -330,9 +370,20 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   const [investPartnerId, setInvestPartnerId] = useState<string>('');
   const [investSelectedCategoryIds, setInvestSelectedCategoryIds] = useState<number[]>([]);
   const [investSelectedFoodItemIds, setInvestSelectedFoodItemIds] = useState<number[]>([]);
+  const [investSelectedVariantKeys, setInvestSelectedVariantKeys] = useState<string[]>([]);
+  const [expandedVariantItemIds, setExpandedVariantItemIds] = useState<number[]>([]);
   const [investSearchTerm, setInvestSearchTerm] = useState<string>('');
   const [investTargetPlates, setInvestTargetPlates] = useState<number>(20);
-  const [autoAddStockToDb, setAutoAddStockToDb] = useState<boolean>(true);
+
+  // DB Stock Verification Checkboxes & Dates
+  const [invAlreadyInDb, setInvAlreadyInDb] = useState<boolean>(false);
+  const [invAddedDate, setInvAddedDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [autoAddInventoryIfMissing, setAutoAddInventoryIfMissing] = useState<boolean>(true);
+
+  const [pkgAlreadyInDb, setPkgAlreadyInDb] = useState<boolean>(false);
+  const [pkgAddedDate, setPkgAddedDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [autoAddPackagingIfMissing, setAutoAddPackagingIfMissing] = useState<boolean>(true);
+
   const [isSubmittingInvestment, setIsSubmittingInvestment] = useState<boolean>(false);
 
   // Search & Filters in Main Views
@@ -355,12 +406,13 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       setOwnershipRecords(storedOwnership);
 
       // 2. Fetch Remote API Data
-      const [cats, items, invCatsData, incomingTxs, pkgs, ordersData, recipesData] = await Promise.all([
+      const [cats, items, invCatsData, incomingTxs, pkgs, pkgPurchases, ordersData, recipesData] = await Promise.all([
         fetchMenuCategories().catch(() => []),
         fetchAllFoodItems().catch(() => []),
         fetchCategoriesAndItems().catch(() => []),
         fetchAllIncomingInventory().catch(() => []),
         fetchPackagingAll().catch(() => []),
+        fetchAllPackagingPurchases().catch(() => []),
         fetchOrdersAll().catch(() => []),
         fetchRecipes().catch(() => [])
       ]);
@@ -370,6 +422,8 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       setOrders(Array.isArray(ordersData) ? ordersData : []);
       setRawDbCategories(Array.isArray(invCatsData) ? invCatsData : []);
       setAvailableRecipes(Array.isArray(recipesData) ? recipesData : []);
+      setAllIncomingTxs(Array.isArray(incomingTxs) ? incomingTxs : []);
+      setAllPackagingPurchases(Array.isArray(pkgPurchases) ? pkgPurchases : []);
 
       // Build Flat Inventory lookup with latest cost per unit
       const flatInventory: any[] = [];
@@ -377,15 +431,15 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         invCatsData.forEach((cat: any) => {
           if (cat.items && Array.isArray(cat.items)) {
             cat.items.forEach((item: any) => {
-              const txs = (incomingTxs || []).filter((tx: any) => tx.itemId === item.id);
+              const txs = (incomingTxs || []).filter((tx: any) => Number(tx.itemId) === Number(item.id));
               let costPerUnit = 40;
               let unitType = 'Kg';
 
               if (txs.length > 0) {
-                const sorted = [...txs].sort((a: any, b: any) => b.id - a.id);
+                const sorted = [...txs].sort((a: any, b: any) => (Number(b.id) || 0) - (Number(a.id) || 0));
                 const latest = sorted[0];
-                const rateInfo = calculateStandardUnitRate(latest.unitSize, latest.unitType, latest.amount);
-                costPerUnit = rateInfo.rate > 0 ? rateInfo.rate : (latest.amount / (latest.unitSize || 1));
+                const rateInfo = calculateStandardUnitRate(Number(latest.unitSize) || 1, latest.unitType, Number(latest.amount) || 0);
+                costPerUnit = rateInfo.rate > 0 ? rateInfo.rate : ((Number(latest.amount) || 0) / (Number(latest.unitSize) || 1));
                 unitType = rateInfo.stdUnit || latest.unitType || 'Kg';
               }
 
@@ -428,7 +482,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   // ==========================================
   // REALIZED PROFIT ENGINE (BASED ON ORDERS)
   // ==========================================
-  // Calculate realized profit for each plan from actual customer orders
   const planProfitStats = useMemo(() => {
     const stats: Record<string, { platesSold: number; realizedProfit: number; percentReached: number }> = {};
 
@@ -442,23 +495,29 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       orders.forEach(order => {
         if (order.status === 'CANCELLED' || order.status === 'VOID') return;
         const orderMs = new Date(order.createdAt).getTime();
-        // If order was created after plan creation (or if dates invalid, count it)
         if (!isNaN(orderMs) && !isNaN(planCreatedMs) && orderMs < planCreatedMs) return;
 
         if (Array.isArray(order.items)) {
           order.items.forEach((oi: any) => {
-            if (plan.selectedFoodItemIds.includes(oi.foodItemId)) {
-              platesSold += Number(oi.quantity) || 1;
-              const itemProfit = oi.profitAmount !== undefined && oi.profitAmount !== null
-                ? Number(oi.profitAmount)
-                : ((Number(oi.unitPrice) || 0) * 0.4); // reasonable 40% margin fallback if profitAmount not computed
-              realizedProfit += itemProfit;
+            if (plan.selectedFoodItemIds.includes(Number(oi.foodItemId))) {
+              // If plan specified variants, verify variant match if provided
+              let isVariantMatch = true;
+              if (plan.selectedVariantNames && plan.selectedVariantNames.length > 0 && oi.variantName) {
+                isVariantMatch = plan.selectedVariantNames.includes(oi.variantName);
+              }
+
+              if (isVariantMatch) {
+                platesSold += Number(oi.quantity) || 1;
+                const itemProfit = oi.profitAmount !== undefined && oi.profitAmount !== null
+                  ? Number(oi.profitAmount)
+                  : ((Number(oi.unitPrice) || 0) * 0.4);
+                realizedProfit += itemProfit;
+              }
             }
           });
         }
       });
 
-      // Cap plates sold and realized profit at the target
       const targetPlates = plan.targetPlates > 0 ? plan.targetPlates : 1;
       const targetProfit = plan.targetProfit > 0 ? plan.targetProfit : 1;
       const effectivePlates = Math.min(platesSold, targetPlates);
@@ -504,10 +563,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     return map;
   }, [partners, plans, planProfitStats]);
 
-  // ==========================================
-  // VELOCITY & TIME-TO-PROFIT ESTIMATION
-  // ==========================================
-  // Analyzes past order records to calculate daily sales velocity for selected items
+  // Daily velocity estimation
   const calculateDailyVelocity = (targetFoodItemIds: number[]): { velocityPerDay: number; estimatedDays: number } => {
     if (targetFoodItemIds.length === 0 || orders.length === 0) {
       return { velocityPerDay: 5, estimatedDays: Math.ceil(investTargetPlates / 5) };
@@ -523,15 +579,14 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
 
       if (Array.isArray(o.items)) {
         o.items.forEach((oi: any) => {
-          if (targetFoodItemIds.includes(oi.foodItemId)) {
+          if (targetFoodItemIds.includes(Number(oi.foodItemId))) {
             totalSold += Number(oi.quantity) || 1;
           }
         });
       }
     });
 
-    // Time window calculation in days
-    let daySpan = 30; // default 30 days
+    let daySpan = 30;
     if (orderDates.length >= 2) {
       const minDate = Math.min(...orderDates);
       const maxDate = Math.max(...orderDates);
@@ -540,7 +595,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     }
 
     let velocity = totalSold > 0 ? (totalSold / daySpan) : 0;
-    // If no past orders found for this exact item, use kitchen dish baseline velocity
     if (velocity <= 0) {
       const allPlates = orders.reduce((sum, o) => sum + (o.items?.length || 1), 0);
       const totalDishCount = Math.max(foodItems.length, 1);
@@ -557,163 +611,224 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
 
   // ==========================================
   // DYNAMIC INGREDIENT & PACKAGING AGGREGATION
+  // Supports dishes with variants or individual variants
   // ==========================================
-  // Aggregates required ingredients & packaging for the current selected food items
   const currentAggregation = useMemo(() => {
-    const selectedItems = foodItems.filter(item => investSelectedFoodItemIds.includes(item.id));
+    interface EffectiveTarget {
+      foodItemId: number;
+      foodItemName: string;
+      variantId?: number;
+      variantName?: string;
+      displayName: string;
+      sellingPrice: number;
+      ingredients: any[];
+      recipes: any[];
+      packagings: any[];
+    }
+
+    const effectiveTargets: EffectiveTarget[] = [];
+
+    foodItems.forEach(item => {
+      if (!investSelectedFoodItemIds.includes(item.id)) return;
+
+      const hasVariants = Boolean(item.variants && Array.isArray(item.variants) && item.variants.length > 0);
+
+      if (hasVariants) {
+        const itemVariants = item.variants as any[];
+        const selectedForThisItem = itemVariants.filter(v => {
+          const vKey = getVariantKey(item.id, v.id, v.variantName);
+          return investSelectedVariantKeys.includes(vKey);
+        });
+
+        // If user selected parent item but no specific variant keys, take all variants
+        const targets = selectedForThisItem.length > 0 ? selectedForThisItem : itemVariants;
+
+        targets.forEach(v => {
+          const vPrice = getVariantPrice(v, item);
+          const vIngs = (v.ingredients && v.ingredients.length > 0) ? v.ingredients : (v.linkedIngredients || []);
+          const vRecs = (v.linkedRecipes && v.linkedRecipes.length > 0) ? v.linkedRecipes : (v.recipes || []);
+          let vPkgs = (v.packagings && v.packagings.length > 0) ? v.packagings : (v.linkedPackagings || []);
+          if (vPkgs.length === 0 && (v.packagingItemId || v.packagingItemName)) {
+            vPkgs = [{
+              packagingItemId: v.packagingItemId,
+              packagingItemName: v.packagingItemName,
+              quantity: 1,
+              unitType: 'Piece',
+              pricePerPiece: v.packagingCost || 0,
+              cost: v.packagingCost || 0
+            }];
+          }
+
+          effectiveTargets.push({
+            foodItemId: item.id,
+            foodItemName: item.name,
+            variantId: v.id,
+            variantName: v.variantName,
+            displayName: `${item.name} (${v.variantName})`,
+            sellingPrice: vPrice,
+            ingredients: vIngs,
+            recipes: vRecs,
+            packagings: vPkgs
+          });
+        });
+      } else {
+        // Non-variant item
+        const itemPrice = typeof item.price === 'number'
+          ? item.price
+          : (parseFloat(item.price) || (item.channelPrices?.[0]?.price || 120));
+
+        effectiveTargets.push({
+          foodItemId: item.id,
+          foodItemName: item.name,
+          displayName: item.name,
+          sellingPrice: itemPrice,
+          ingredients: item.linkedIngredients || [],
+          recipes: item.linkedRecipes || [],
+          packagings: item.linkedPackagings || []
+        });
+      }
+    });
+
+    // Aggregate required materials
     const ingMap: Record<number, AggregatedIngredient> = {};
     const pkgMap: Record<number, AggregatedPackaging> = {};
-    let totalSellingPricePerSet = 0;
+    let totalRevenue = 0;
 
-    selectedItems.forEach(item => {
-      // Selling price for this item
-      const itemPrice = typeof item.price === 'number'
-        ? item.price
-        : (parseFloat(item.price) || (item.channelPrices?.[0]?.price || 120));
-      totalSellingPricePerSet += itemPrice;
+    effectiveTargets.forEach(target => {
+      totalRevenue += target.sellingPrice * investTargetPlates;
 
-      // Extract ingredients: direct or from variants if direct empty
-      let ings = (item.linkedIngredients && item.linkedIngredients.length > 0) ? item.linkedIngredients : [];
-      if (ings.length === 0 && item.variants && item.variants.length > 0) {
-        ings = item.variants[0].ingredients || item.variants[0].linkedIngredients || [];
-      }
+      // 1. Ingredients
+      target.ingredients.forEach(ing => {
+        const invItemId = Number(ing.inventoryItemId || ing.inventory_item_id || ing.itemId || ing.id);
+        if (!invItemId) return;
 
-      ings.forEach((ing: any) => {
-        const invOpt = inventoryOptions.find(o => o.id === ing.inventoryItemId);
-        const invName = ing.itemName || invOpt?.name || `Item #${ing.inventoryItemId}`;
+        const invOpt = inventoryOptions.find(o => Number(o.id) === invItemId);
+        const invName = ing.itemName || ing.name || invOpt?.name || `Item #${invItemId}`;
         const rawUnit = ing.unitType || ing.unit || invOpt?.unit || 'Kg';
         const unit = normalizeUnit(rawUnit);
 
-        // Accurate volume extraction from unitSize (backend DTO property) or fallback volume
         let rawVol = (ing.unitSize !== undefined && ing.unitSize !== null && ing.unitSize !== '')
           ? Number(ing.unitSize)
           : (typeof ing.volume === 'number' ? ing.volume : (parseFloat(ing.volume) || 0));
 
-        // Safe fallback for discrete count/piece if rawVol is 0
         if (rawVol <= 0 && (unit.toLowerCase() === 'piece' || invOpt?.unit?.toLowerCase() === 'piece')) {
           rawVol = 1;
         }
 
-        const stdRate = invOpt?.costPerUnit || (ing.amount && rawVol > 0 ? (Number(ing.amount) / rawVol) : 50);
+        const stdRate = (invOpt && invOpt.costPerUnit > 0)
+          ? invOpt.costPerUnit
+          : (ing.amount && rawVol > 0 ? (Number(ing.amount) / rawVol) : 50);
         const stdUnit = invOpt?.unit || unit || 'Kg';
         const costForThisDish = calculateVolumeCost(rawVol, unit, stdRate, stdUnit);
 
-        if (ing.inventoryItemId) {
-          if (!ingMap[ing.inventoryItemId]) {
-            ingMap[ing.inventoryItemId] = {
-              inventoryItemId: ing.inventoryItemId,
-              itemName: invName,
-              categoryName: invOpt?.categoryName,
-              inventoryCategoryId: invOpt?.categoryId,
-              volumePerPlate: rawVol,
-              unit,
-              costPerUnit: stdRate,
-              stdUnit,
-              costPerPlate: costForThisDish,
-              totalRequiredVolume: Math.round(rawVol * investTargetPlates * 100) / 100,
-              totalEstimatedCost: Math.round(costForThisDish * investTargetPlates * 100) / 100
-            };
-          } else {
-            ingMap[ing.inventoryItemId].volumePerPlate += rawVol;
-            ingMap[ing.inventoryItemId].costPerPlate += costForThisDish;
-            ingMap[ing.inventoryItemId].totalRequiredVolume = Math.round(ingMap[ing.inventoryItemId].volumePerPlate * investTargetPlates * 100) / 100;
-            ingMap[ing.inventoryItemId].totalEstimatedCost = Math.round(ingMap[ing.inventoryItemId].costPerPlate * investTargetPlates * 100) / 100;
-          }
+        const reqVol = Math.round(rawVol * investTargetPlates * 100) / 100;
+        const estCost = Math.round(costForThisDish * investTargetPlates * 100) / 100;
+
+        if (!ingMap[invItemId]) {
+          ingMap[invItemId] = {
+            inventoryItemId: invItemId,
+            itemName: invName,
+            categoryName: invOpt?.categoryName,
+            inventoryCategoryId: invOpt?.categoryId,
+            volumePerPlate: rawVol,
+            unit,
+            costPerUnit: stdRate,
+            stdUnit,
+            costPerPlate: costForThisDish,
+            totalRequiredVolume: reqVol,
+            totalEstimatedCost: estCost
+          };
+        } else {
+          ingMap[invItemId].volumePerPlate += rawVol;
+          ingMap[invItemId].costPerPlate += costForThisDish;
+          ingMap[invItemId].totalRequiredVolume = Math.round((ingMap[invItemId].totalRequiredVolume + reqVol) * 100) / 100;
+          ingMap[invItemId].totalEstimatedCost = Math.round((ingMap[invItemId].totalEstimatedCost + estCost) * 100) / 100;
         }
       });
 
-      // Extract recipes: direct or from variants
-      let recs = (item.linkedRecipes && item.linkedRecipes.length > 0) ? item.linkedRecipes : [];
-      if (recs.length === 0 && item.variants && item.variants.length > 0) {
-        recs = item.variants[0].recipes || item.variants[0].linkedRecipes || [];
-      }
-
-      recs.forEach((r: any) => {
-        const recipeDef = availableRecipes.find((ar: any) => ar.id === r.recipeId);
+      // 2. Recipes
+      target.recipes.forEach(r => {
+        const recId = Number(r.recipeId || r.id);
+        const recipeDef = availableRecipes.find(ar => Number(ar.id) === recId);
         if (recipeDef && Array.isArray(recipeDef.ingredients)) {
           const portionUnits = typeof r.recipeUnits === 'number' ? r.recipeUnits : (parseFloat(r.recipeUnits) || 1);
           const recipeYield = (recipeDef.yieldVolume && recipeDef.yieldVolume > 0) ? recipeDef.yieldVolume : 1;
           const portionRatio = portionUnits / recipeYield;
 
           recipeDef.ingredients.forEach((ring: any) => {
-            const invOpt = inventoryOptions.find(o => o.id === ring.inventoryItemId);
-            const invName = ring.ingredientName || invOpt?.name || `Item #${ring.inventoryItemId}`;
+            const invItemId = Number(ring.inventoryItemId || ring.id);
+            if (!invItemId) return;
+
+            const invOpt = inventoryOptions.find(o => Number(o.id) === invItemId);
+            const invName = ring.ingredientName || ring.name || invOpt?.name || `Item #${invItemId}`;
             const rUnit = normalizeUnit(ring.unit || invOpt?.unit || 'Kg');
-            let rVol = (ring.consumedUnits || 0) * portionRatio;
+            let rVol = (Number(ring.consumedUnits) || 0) * portionRatio;
             if (rVol <= 0 && (rUnit.toLowerCase() === 'piece' || invOpt?.unit?.toLowerCase() === 'piece')) {
               rVol = 1;
             }
-            const stdRate = invOpt?.costPerUnit || ring.costPerUnit || 50;
+            const stdRate = (invOpt && invOpt.costPerUnit > 0) ? invOpt.costPerUnit : (Number(ring.costPerUnit) || 50);
             const stdUnit = invOpt?.unit || rUnit || 'Kg';
             const costForThisDish = calculateVolumeCost(rVol, rUnit, stdRate, stdUnit);
 
-            if (ring.inventoryItemId) {
-              if (!ingMap[ring.inventoryItemId]) {
-                ingMap[ring.inventoryItemId] = {
-                  inventoryItemId: ring.inventoryItemId,
-                  itemName: invName,
-                  categoryName: invOpt?.categoryName,
-                  inventoryCategoryId: invOpt?.categoryId,
-                  volumePerPlate: Math.round(rVol * 1000) / 1000,
-                  unit: rUnit,
-                  costPerUnit: stdRate,
-                  stdUnit,
-                  costPerPlate: costForThisDish,
-                  totalRequiredVolume: Math.round(rVol * investTargetPlates * 100) / 100,
-                  totalEstimatedCost: Math.round(costForThisDish * investTargetPlates * 100) / 100
-                };
-              } else {
-                ingMap[ring.inventoryItemId].volumePerPlate += rVol;
-                ingMap[ring.inventoryItemId].costPerPlate += costForThisDish;
-                ingMap[ring.inventoryItemId].totalRequiredVolume = Math.round(ingMap[ring.inventoryItemId].volumePerPlate * investTargetPlates * 100) / 100;
-                ingMap[ring.inventoryItemId].totalEstimatedCost = Math.round(ingMap[ring.inventoryItemId].costPerPlate * investTargetPlates * 100) / 100;
-              }
+            const reqVol = Math.round(rVol * investTargetPlates * 100) / 100;
+            const estCost = Math.round(costForThisDish * investTargetPlates * 100) / 100;
+
+            if (!ingMap[invItemId]) {
+              ingMap[invItemId] = {
+                inventoryItemId: invItemId,
+                itemName: invName,
+                categoryName: invOpt?.categoryName,
+                inventoryCategoryId: invOpt?.categoryId,
+                volumePerPlate: Math.round(rVol * 1000) / 1000,
+                unit: rUnit,
+                costPerUnit: stdRate,
+                stdUnit,
+                costPerPlate: costForThisDish,
+                totalRequiredVolume: reqVol,
+                totalEstimatedCost: estCost
+              };
+            } else {
+              ingMap[invItemId].volumePerPlate += rVol;
+              ingMap[invItemId].costPerPlate += costForThisDish;
+              ingMap[invItemId].totalRequiredVolume = Math.round((ingMap[invItemId].totalRequiredVolume + reqVol) * 100) / 100;
+              ingMap[invItemId].totalEstimatedCost = Math.round((ingMap[invItemId].totalEstimatedCost + estCost) * 100) / 100;
             }
           });
         }
       });
 
-      // Extract packaging: direct or from variants
-      let pkgs = (item.linkedPackagings && item.linkedPackagings.length > 0) ? item.linkedPackagings : [];
-      if (pkgs.length === 0 && item.variants && item.variants.length > 0) {
-        pkgs = item.variants[0].packagings || item.variants[0].linkedPackagings || [];
-        if (pkgs.length === 0 && item.variants[0].packagingItemId) {
-          pkgs = [{
-            packagingItemId: item.variants[0].packagingItemId,
-            packagingItemName: item.variants[0].packagingItemName,
-            quantity: 1,
-            unitType: 'Piece',
-            pricePerPiece: item.variants[0].packagingCost || 0,
-            cost: item.variants[0].packagingCost || 0
-          }];
-        }
-      }
+      // 3. Packaging
+      target.packagings.forEach(pkg => {
+        const pkgItemId = Number(pkg.packagingItemId || pkg.id);
+        if (!pkgItemId) return;
 
-      pkgs.forEach((pkg: any) => {
-        const pkgOpt = packagingOptions.find(p => p.id === pkg.packagingItemId);
-        const pkgName = pkgOpt?.name || pkg.packagingItemName || `Box #${pkg.packagingItemId}`;
+        const pkgOpt = packagingOptions.find(p => Number(p.id) === pkgItemId);
+        const pkgName = pkgOpt?.name || pkg.packagingItemName || pkg.name || `Box #${pkgItemId}`;
         const qty = typeof pkg.quantity === 'number' ? pkg.quantity : (parseFloat(pkg.quantity) || 1);
-        const rate = pkgOpt?.pricePerPiece || pkg.pricePerPiece || (typeof pkg.cost === 'number' && qty > 0 ? (pkg.cost / qty) : 5);
+        const rate = (pkgOpt && pkgOpt.pricePerPiece > 0)
+          ? pkgOpt.pricePerPiece
+          : (pkg.pricePerPiece || (typeof pkg.cost === 'number' && qty > 0 ? (pkg.cost / qty) : 5));
         const costForThisDish = Math.round(qty * rate * 100) / 100;
 
-        if (pkg.packagingItemId) {
-          if (!pkgMap[pkg.packagingItemId]) {
-            pkgMap[pkg.packagingItemId] = {
-              packagingItemId: pkg.packagingItemId,
-              name: pkgName,
-              quantityPerPlate: qty,
-              unitType: pkgOpt?.unitType || pkg.unitType || 'Piece',
-              pricePerPiece: rate,
-              costPerPlate: costForThisDish,
-              totalRequiredQuantity: Math.round(qty * investTargetPlates * 100) / 100,
-              totalEstimatedCost: Math.round(costForThisDish * investTargetPlates * 100) / 100
-            };
-          } else {
-            pkgMap[pkg.packagingItemId].quantityPerPlate += qty;
-            pkgMap[pkg.packagingItemId].costPerPlate += costForThisDish;
-            pkgMap[pkg.packagingItemId].totalRequiredQuantity = Math.round(pkgMap[pkg.packagingItemId].quantityPerPlate * investTargetPlates * 100) / 100;
-            pkgMap[pkg.packagingItemId].totalEstimatedCost = Math.round(pkgMap[pkg.packagingItemId].costPerPlate * investTargetPlates * 100) / 100;
-          }
+        const reqQty = Math.round(qty * investTargetPlates * 100) / 100;
+        const estCost = Math.round(costForThisDish * investTargetPlates * 100) / 100;
+
+        if (!pkgMap[pkgItemId]) {
+          pkgMap[pkgItemId] = {
+            packagingItemId: pkgItemId,
+            name: pkgName,
+            quantityPerPlate: qty,
+            unitType: pkgOpt?.unitType || pkg.unitType || 'Piece',
+            pricePerPiece: rate,
+            costPerPlate: costForThisDish,
+            totalRequiredQuantity: reqQty,
+            totalEstimatedCost: estCost
+          };
+        } else {
+          pkgMap[pkgItemId].quantityPerPlate += qty;
+          pkgMap[pkgItemId].costPerPlate += costForThisDish;
+          pkgMap[pkgItemId].totalRequiredQuantity = Math.round((pkgMap[pkgItemId].totalRequiredQuantity + reqQty) * 100) / 100;
+          pkgMap[pkgItemId].totalEstimatedCost = Math.round((pkgMap[pkgItemId].totalEstimatedCost + estCost) * 100) / 100;
         }
       });
     });
@@ -721,21 +836,24 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     const ingredientsList = Object.values(ingMap);
     const packagingList = Object.values(pkgMap);
 
-    const ingTotalCost = ingredientsList.reduce((sum, i) => sum + i.totalEstimatedCost, 0);
-    const pkgTotalCost = packagingList.reduce((sum, p) => sum + p.totalEstimatedCost, 0);
-    const totalInvestment = Math.round((ingTotalCost + pkgTotalCost) * 100) / 100;
+    const ingTotalCost = ingredientsList.reduce((sum, i) => sum + (Number(i.totalEstimatedCost) || 0), 0);
+    const pkgTotalCost = packagingList.reduce((sum, p) => sum + (Number(p.totalEstimatedCost) || 0), 0);
+    let totalInvestment = Math.round((ingTotalCost + pkgTotalCost) * 100) / 100;
 
-    // Projected Revenue
-    // If multiple dishes selected, average dish revenue per plate or sum
-    const avgSellingPrice = selectedItems.length > 0 ? (totalSellingPricePerSet / selectedItems.length) : 150;
-    const projectedRevenue = Math.round(avgSellingPrice * investTargetPlates);
+    // Fallback if dishes have no ingredients or recipes linked in DB yet
+    if (totalInvestment <= 0 && effectiveTargets.length > 0 && totalRevenue > 0) {
+      totalInvestment = Math.round(totalRevenue * 0.35);
+    }
+
+    const projectedRevenue = Math.round(totalRevenue);
     const targetProfit = Math.max(0, Math.round(projectedRevenue - totalInvestment));
     const roiPercentage = totalInvestment > 0 ? Math.round((targetProfit / totalInvestment) * 100) : 0;
 
     const velocityInfo = calculateDailyVelocity(investSelectedFoodItemIds);
 
     return {
-      selectedItems,
+      effectiveTargets,
+      selectedItems: effectiveTargets,
       ingredientsList,
       packagingList,
       totalInvestment,
@@ -745,7 +863,145 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       velocityPerDay: velocityInfo.velocityPerDay,
       estimatedDays: velocityInfo.estimatedDays
     };
-  }, [investSelectedFoodItemIds, foodItems, inventoryOptions, packagingOptions, availableRecipes, investTargetPlates, orders]);
+  }, [
+    investSelectedFoodItemIds,
+    investSelectedVariantKeys,
+    foodItems,
+    inventoryOptions,
+    packagingOptions,
+    availableRecipes,
+    investTargetPlates,
+    orders
+  ]);
+
+  // ==========================================
+  // DB VERIFICATION ENGINE (INVENTORY & PACKAGING)
+  // ==========================================
+  // 1. Inventory DB Verification on selected date
+  const inventoryVerification = useMemo(() => {
+    if (!invAlreadyInDb) return null;
+
+    const txsOnDate = allIncomingTxs.filter(tx => {
+      if (!tx.timestamp) return false;
+      const dateStr = tx.timestamp.split('T')[0];
+      return dateStr === invAddedDate;
+    });
+
+    const availableDates = Array.from(new Set(
+      allIncomingTxs
+        .filter(tx => tx.timestamp)
+        .map(tx => tx.timestamp.split('T')[0])
+    )).sort().reverse().slice(0, 5);
+
+    let verifiedCount = 0;
+    let partialCount = 0;
+    let missingCount = 0;
+
+    const itemResults = currentAggregation.ingredientsList.map(ing => {
+      const itemTxs = txsOnDate.filter(tx => Number(tx.itemId) === Number(ing.inventoryItemId));
+      let foundQuantity = 0;
+      itemTxs.forEach(tx => {
+        const vol = Number(tx.unitSize) || 0;
+        const txUnit = normalizeUnit(tx.unitType);
+        const ingUnit = normalizeUnit(ing.unit);
+        if ((txUnit === 'Kg' || txUnit === 'kg') && (ingUnit === 'gm' || ingUnit === 'g')) {
+          foundQuantity += vol * 1000;
+        } else if ((txUnit === 'gm' || txUnit === 'g') && (ingUnit === 'Kg' || ingUnit === 'kg')) {
+          foundQuantity += vol / 1000;
+        } else {
+          foundQuantity += vol;
+        }
+      });
+
+      foundQuantity = Math.round(foundQuantity * 100) / 100;
+      const isVerified = foundQuantity >= ing.totalRequiredVolume;
+      const isPartial = foundQuantity > 0 && foundQuantity < ing.totalRequiredVolume;
+      const isMissing = foundQuantity === 0;
+
+      if (isVerified) verifiedCount++;
+      else if (isPartial) partialCount++;
+      else missingCount++;
+
+      return {
+        ing,
+        foundQuantity,
+        requiredQuantity: ing.totalRequiredVolume,
+        unit: ing.unit,
+        isVerified,
+        isPartial,
+        isMissing,
+        txCount: itemTxs.length
+      };
+    });
+
+    return {
+      txsOnDateCount: txsOnDate.length,
+      availableDates,
+      verifiedCount,
+      partialCount,
+      missingCount,
+      totalItems: currentAggregation.ingredientsList.length,
+      allVerified: currentAggregation.ingredientsList.length > 0 && verifiedCount === currentAggregation.ingredientsList.length,
+      itemResults
+    };
+  }, [invAlreadyInDb, invAddedDate, allIncomingTxs, currentAggregation.ingredientsList]);
+
+  // 2. Packaging DB Verification on selected date
+  const packagingVerification = useMemo(() => {
+    if (!pkgAlreadyInDb) return null;
+
+    const purchasesOnDate = allPackagingPurchases.filter(p => {
+      const ts = p.timestamp || p.createdAt;
+      if (!ts) return false;
+      const dateStr = ts.split('T')[0];
+      return dateStr === pkgAddedDate;
+    });
+
+    const availableDates = Array.from(new Set(
+      allPackagingPurchases
+        .filter(p => p.timestamp || p.createdAt)
+        .map(p => (p.timestamp || p.createdAt).split('T')[0])
+    )).sort().reverse().slice(0, 5);
+
+    let verifiedCount = 0;
+    let partialCount = 0;
+    let missingCount = 0;
+
+    const itemResults = currentAggregation.packagingList.map(pkg => {
+      const matched = purchasesOnDate.filter(p => Number(p.packagingItemId) === Number(pkg.packagingItemId));
+      const foundQuantity = matched.reduce((sum, p) => sum + (Number(p.unitSize) || 0), 0);
+
+      const isVerified = foundQuantity >= pkg.totalRequiredQuantity;
+      const isPartial = foundQuantity > 0 && foundQuantity < pkg.totalRequiredQuantity;
+      const isMissing = foundQuantity === 0;
+
+      if (isVerified) verifiedCount++;
+      else if (isPartial) partialCount++;
+      else missingCount++;
+
+      return {
+        pkg,
+        foundQuantity,
+        requiredQuantity: pkg.totalRequiredQuantity,
+        unit: pkg.unitType,
+        isVerified,
+        isPartial,
+        isMissing,
+        txCount: matched.length
+      };
+    });
+
+    return {
+      purchasesOnDateCount: purchasesOnDate.length,
+      availableDates,
+      verifiedCount,
+      partialCount,
+      missingCount,
+      totalItems: currentAggregation.packagingList.length,
+      allVerified: currentAggregation.packagingList.length > 0 && verifiedCount === currentAggregation.packagingList.length,
+      itemResults
+    };
+  }, [pkgAlreadyInDb, pkgAddedDate, allPackagingPurchases, currentAggregation.packagingList]);
 
   // ==========================================
   // HANDLERS: PARTNER MANAGEMENT
@@ -787,7 +1043,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     saveStoredPartners(updated);
     triggerToast(`Partner ${newPartner.name} created successfully`);
 
-    // Reset Form & Close Modal
     setNewPartnerName('');
     setNewPartnerPhoto('');
     setNewPartnerPhone('');
@@ -812,42 +1067,114 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   };
 
   // ==========================================
-  // HANDLERS: CHECKBOX SELECTION
+  // HANDLERS: CATEGORY, FOOD ITEM & VARIANT SELECTION
   // ==========================================
   const handleToggleCategory = (catId: number) => {
-    const catItemIds = foodItems
-      .filter(item => (item.categoryIds || []).includes(catId))
-      .map(item => item.id);
-
-    const allCatItemsSelected = catItemIds.every(id => investSelectedFoodItemIds.includes(id));
+    const catItems = foodItems.filter(item => (item.categoryIds || []).includes(catId));
+    const catItemIds = catItems.map(item => item.id);
+    const allCatItemsSelected = catItemIds.length > 0 && catItemIds.every(id => investSelectedFoodItemIds.includes(id));
 
     if (allCatItemsSelected) {
-      // Deselect all items in this category
+      // Deselect all items & their variants in this category
+      const catVariantKeys: string[] = [];
+      catItems.forEach(item => {
+        (item.variants || []).forEach((v: any) => {
+          catVariantKeys.push(getVariantKey(item.id, v.id, v.variantName));
+        });
+      });
+
       setInvestSelectedFoodItemIds(prev => prev.filter(id => !catItemIds.includes(id)));
+      setInvestSelectedVariantKeys(prev => prev.filter(k => !catVariantKeys.includes(k)));
       setInvestSelectedCategoryIds(prev => prev.filter(id => id !== catId));
     } else {
-      // Select all items in this category
+      // Select all items & their variants in this category
+      const newVariantKeys: string[] = [];
+      catItems.forEach(item => {
+        (item.variants || []).forEach((v: any) => {
+          newVariantKeys.push(getVariantKey(item.id, v.id, v.variantName));
+        });
+      });
+
       setInvestSelectedFoodItemIds(prev => Array.from(new Set([...prev, ...catItemIds])));
+      setInvestSelectedVariantKeys(prev => Array.from(new Set([...prev, ...newVariantKeys])));
       setInvestSelectedCategoryIds(prev => Array.from(new Set([...prev, catId])));
     }
   };
 
   const handleToggleFoodItem = (itemId: number, catId?: number) => {
-    setInvestSelectedFoodItemIds(prev => {
-      const next = prev.includes(itemId) ? prev.filter(id => id !== itemId) : [...prev, itemId];
+    const item = foodItems.find(i => Number(i.id) === Number(itemId));
+    const hasVariants = Boolean(item?.variants && Array.isArray(item.variants) && item.variants.length > 0);
 
-      // Update category state
-      if (catId) {
-        const catItemIds = foodItems.filter(item => (item.categoryIds || []).includes(catId)).map(i => i.id);
-        const allSelected = catItemIds.length > 0 && catItemIds.every(id => next.includes(id));
-        if (allSelected) {
-          setInvestSelectedCategoryIds(p => Array.from(new Set([...p, catId])));
-        } else {
-          setInvestSelectedCategoryIds(p => p.filter(id => id !== catId));
-        }
+    if (hasVariants && item) {
+      const allKeys = (item.variants as any[]).map(v => getVariantKey(itemId, v.id, v.variantName));
+      const allSelected = allKeys.length > 0 && allKeys.every(k => investSelectedVariantKeys.includes(k));
+
+      if (allSelected) {
+        // Deselect item and all its variants
+        setInvestSelectedFoodItemIds(prev => prev.filter(id => id !== itemId));
+        setInvestSelectedVariantKeys(prev => prev.filter(k => !allKeys.includes(k)));
+      } else {
+        // Select item and all its variants, auto-expand
+        setInvestSelectedFoodItemIds(prev => Array.from(new Set([...prev, itemId])));
+        setInvestSelectedVariantKeys(prev => Array.from(new Set([...prev, ...allKeys])));
+        setExpandedVariantItemIds(prev => Array.from(new Set([...prev, itemId])));
       }
-      return next;
+    } else {
+      // Non-variant item
+      setInvestSelectedFoodItemIds(prev => {
+        return prev.includes(itemId) ? prev.filter(id => id !== itemId) : [...prev, itemId];
+      });
+    }
+
+    if (catId) {
+      setTimeout(() => {
+        setInvestSelectedCategoryIds(prev => {
+          const catItemIds = foodItems.filter(i => (i.categoryIds || []).includes(catId)).map(i => i.id);
+          const allCatSelected = catItemIds.length > 0 && catItemIds.every(id =>
+            (id === itemId ? !investSelectedFoodItemIds.includes(itemId) : investSelectedFoodItemIds.includes(id))
+          );
+          return allCatSelected ? Array.from(new Set([...prev, catId])) : prev.filter(id => id !== catId);
+        });
+      }, 0);
+    }
+  };
+
+  const handleToggleVariant = (itemId: number, variant: any, catId?: number) => {
+    const vKey = getVariantKey(itemId, variant.id, variant.variantName);
+    const isSelected = investSelectedVariantKeys.includes(vKey);
+
+    setInvestSelectedVariantKeys(prev => {
+      const nextKeys = isSelected ? prev.filter(k => k !== vKey) : [...prev, vKey];
+
+      const item = foodItems.find(i => Number(i.id) === Number(itemId));
+      const itemKeys = (item?.variants || []).map((v: any) => getVariantKey(itemId, v.id, v.variantName));
+      const hasRemaining = itemKeys.some((k: string) => nextKeys.includes(k));
+
+      if (hasRemaining) {
+        setInvestSelectedFoodItemIds(p => Array.from(new Set([...p, itemId])));
+      } else {
+        setInvestSelectedFoodItemIds(p => p.filter(id => id !== itemId));
+      }
+
+      return nextKeys;
     });
+
+    if (catId) {
+      setTimeout(() => {
+        setInvestSelectedCategoryIds(prev => {
+          const catItemIds = foodItems.filter(i => (i.categoryIds || []).includes(catId)).map(i => i.id);
+          const allCatSelected = catItemIds.length > 0 && catItemIds.every(id => investSelectedFoodItemIds.includes(id));
+          return allCatSelected ? Array.from(new Set([...prev, catId])) : prev.filter(id => id !== catId);
+        });
+      }, 0);
+    }
+  };
+
+  const toggleExpandVariant = (itemId: number, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setExpandedVariantItemIds(prev =>
+      prev.includes(itemId) ? prev.filter(id => id !== itemId) : [...prev, itemId]
+    );
   };
 
   // ==========================================
@@ -959,9 +1286,28 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
 
       await addIncomingInventory(payload, invFormImageFile);
       triggerToast(`Inventory item "${invFormItemName}" added to stock successfully!`);
+
+      // Record immediate ownership if partner selected
+      if (selectedPartnerForInvest) {
+        const newOwn: StockOwnershipRecord = {
+          id: `own-manual-${Date.now()}`,
+          partnerId: selectedPartnerForInvest.id,
+          partnerName: selectedPartnerForInvest.name,
+          itemType: 'inventory',
+          itemId: item.id,
+          itemName: item.name,
+          quantity: parseFloat(invFormUnitValue),
+          unit: invFormUnitType,
+          amount: parseFloat(invFormAmount),
+          timestamp: invFormUseCustomDate && invFormCustomDate ? new Date(invFormCustomDate).toISOString() : new Date().toISOString()
+        };
+        const updated = [newOwn, ...ownershipRecords];
+        setOwnershipRecords(updated);
+        saveStoredOwnership(updated);
+      }
+
       await loadCoreData();
 
-      // Reset & close
       setIsAddInventoryModalOpen(false);
       setInvFormCategory('');
       setInvFormItemName('');
@@ -1025,9 +1371,27 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
 
       await addPackaging(payload, pkgFormImageFile);
       triggerToast(`Packaging container "${containerName}" added to stock successfully!`);
+
+      if (selectedPartnerForInvest) {
+        const newOwn: StockOwnershipRecord = {
+          id: `own-pkg-manual-${Date.now()}`,
+          partnerId: selectedPartnerForInvest.id,
+          partnerName: selectedPartnerForInvest.name,
+          itemType: 'packaging',
+          itemId: Date.now(),
+          itemName: containerName,
+          quantity: unitSizeNum,
+          unit: pkgFormUnitType,
+          amount: totalPriceNum,
+          timestamp: pkgFormUseCustomDate && pkgFormCustomDate ? new Date(pkgFormCustomDate).toISOString() : new Date().toISOString()
+        };
+        const updated = [newOwn, ...ownershipRecords];
+        setOwnershipRecords(updated);
+        saveStoredOwnership(updated);
+      }
+
       await loadCoreData();
 
-      // Reset & close
       setIsAddPackagingModalOpen(false);
       setPkgFormContainer('');
       setPkgIsAddingCustomContainer(false);
@@ -1059,8 +1423,15 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     setInvestStep(1);
     setInvestSelectedCategoryIds([]);
     setInvestSelectedFoodItemIds([]);
+    setInvestSelectedVariantKeys([]);
+    setExpandedVariantItemIds([]);
     setInvestTargetPlates(20);
-    setAutoAddStockToDb(true);
+    setInvAlreadyInDb(false);
+    setInvAddedDate(new Date().toISOString().split('T')[0]);
+    setAutoAddInventoryIfMissing(true);
+    setPkgAlreadyInDb(false);
+    setPkgAddedDate(new Date().toISOString().split('T')[0]);
+    setAutoAddPackagingIfMissing(true);
     setIsInvestModalOpen(true);
   };
 
@@ -1070,7 +1441,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       return;
     }
     if (investSelectedFoodItemIds.length === 0) {
-      triggerToast('Please select at least one food item or category');
+      triggerToast('Please select at least one food item or variant');
       return;
     }
     if (investTargetPlates <= 0) {
@@ -1088,21 +1459,34 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
 
     try {
       const planId = `plan-${Date.now()}`;
-      const itemNames = currentAggregation.selectedItems.map(i => i.name);
-      const planTitle = itemNames.length === 1
-        ? `${itemNames[0]} (${investTargetPlates} Plates)`
-        : `${itemNames[0]} + ${itemNames.length - 1} more (${investTargetPlates} Plates)`;
+      const targetNames = currentAggregation.effectiveTargets.map(t => t.displayName);
+      const planTitle = targetNames.length === 1
+        ? `${targetNames[0]} (${investTargetPlates} Plates)`
+        : `${targetNames[0]} + ${targetNames.length - 1} more (${investTargetPlates} Plates)`;
 
-      let stockFundedSuccess = false;
       const newOwnershipRecords: StockOwnershipRecord[] = [];
 
-      // If user selected "Auto add stock to DB inventory & packaging"
-      if (autoAddStockToDb) {
-        // 1. Replenish Ingredients in DB
+      // 1. Handle Inventory Stock
+      if (invAlreadyInDb) {
+        currentAggregation.ingredientsList.forEach(ing => {
+          newOwnershipRecords.push({
+            id: `own-inv-${Date.now()}-${ing.inventoryItemId}`,
+            partnerId: partner.id,
+            partnerName: partner.name,
+            planId,
+            itemType: 'inventory',
+            itemId: ing.inventoryItemId,
+            itemName: ing.itemName,
+            quantity: ing.totalRequiredVolume,
+            unit: ing.unit,
+            amount: ing.totalEstimatedCost,
+            timestamp: new Date(invAddedDate).toISOString()
+          });
+        });
+      } else if (autoAddInventoryIfMissing) {
         for (const ing of currentAggregation.ingredientsList) {
           try {
-            // Find matched inventory category and item
-            const cat = rawDbCategories.find(c => c.items?.some((i: any) => i.id === ing.inventoryItemId));
+            const cat = rawDbCategories.find(c => c.items?.some((i: any) => Number(i.id) === Number(ing.inventoryItemId)));
             if (cat) {
               const payload = {
                 is_customDate: 'False',
@@ -1113,14 +1497,14 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 unit_type: (ing.unit || 'Kg').toUpperCase(),
                 amount: ing.totalEstimatedCost,
                 has_expiry: false,
-                expiry_date: null
+                expiry_date: null,
+                supplierName: `Partner - ${partner.name}`
               };
               await addIncomingInventory(payload, null).catch(e => console.warn('Ing add warn:', e));
             }
 
-            // Record ownership
             newOwnershipRecords.push({
-              id: `own-${Date.now()}-${ing.inventoryItemId}`,
+              id: `own-inv-${Date.now()}-${ing.inventoryItemId}`,
               partnerId: partner.id,
               partnerName: partner.name,
               planId,
@@ -1136,8 +1520,26 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
             console.error('Failed to add inventory stock:', e);
           }
         }
+      }
 
-        // 2. Replenish Packaging in DB
+      // 2. Handle Packaging Stock
+      if (pkgAlreadyInDb) {
+        currentAggregation.packagingList.forEach(pkg => {
+          newOwnershipRecords.push({
+            id: `own-pkg-${Date.now()}-${pkg.packagingItemId}`,
+            partnerId: partner.id,
+            partnerName: partner.name,
+            planId,
+            itemType: 'packaging',
+            itemId: pkg.packagingItemId,
+            itemName: pkg.name,
+            quantity: pkg.totalRequiredQuantity,
+            unit: pkg.unitType,
+            amount: pkg.totalEstimatedCost,
+            timestamp: new Date(pkgAddedDate).toISOString()
+          });
+        });
+      } else if (autoAddPackagingIfMissing) {
         for (const pkg of currentAggregation.packagingList) {
           try {
             const payload = {
@@ -1147,11 +1549,11 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
               totalPrice: pkg.totalEstimatedCost,
               pricePerPiece: pkg.pricePerPiece,
               isCustomDate: 'false',
-              timestamp: undefined
+              timestamp: undefined,
+              supplierName: `Partner - ${partner.name}`
             };
             await addPackaging(payload, null).catch(e => console.warn('Pkg add warn:', e));
 
-            // Record ownership
             newOwnershipRecords.push({
               id: `own-pkg-${Date.now()}-${pkg.packagingItemId}`,
               partnerId: partner.id,
@@ -1169,8 +1571,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
             console.error('Failed to add packaging stock:', e);
           }
         }
-
-        stockFundedSuccess = true;
       }
 
       // Save Plan
@@ -1182,7 +1582,9 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         planTitle,
         selectedCategoryIds: investSelectedCategoryIds,
         selectedFoodItemIds: investSelectedFoodItemIds,
-        selectedItemNames: itemNames,
+        selectedVariantKeys: investSelectedVariantKeys,
+        selectedVariantNames: currentAggregation.effectiveTargets.map(t => t.variantName).filter(Boolean) as string[],
+        selectedItemNames: targetNames,
         targetPlates: investTargetPlates,
         totalInvestment: currentAggregation.totalInvestment,
         projectedRevenue: currentAggregation.projectedRevenue,
@@ -1192,8 +1594,12 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         dailySalesVelocity: currentAggregation.velocityPerDay,
         ingredients: currentAggregation.ingredientsList,
         packagings: currentAggregation.packagingList,
-        stockFunded: stockFundedSuccess,
-        stockFundedAt: stockFundedSuccess ? new Date().toISOString() : undefined,
+        stockFunded: invAlreadyInDb || autoAddInventoryIfMissing || pkgAlreadyInDb || autoAddPackagingIfMissing,
+        stockFundedAt: new Date().toISOString(),
+        inventoryAlreadyInDb: invAlreadyInDb,
+        inventoryAddedDate: invAlreadyInDb ? invAddedDate : undefined,
+        packagingAlreadyInDb: pkgAlreadyInDb,
+        packagingAddedDate: pkgAlreadyInDb ? pkgAddedDate : undefined,
         status: 'ACTIVE',
         createdAt: new Date().toISOString()
       };
@@ -1208,7 +1614,8 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         saveStoredOwnership(updatedOwnership);
       }
 
-      triggerToast(`Investment plan created for ${partner.name}! Stock updated with partner ownership.`);
+      await loadCoreData();
+      triggerToast(`Investment plan created for ${partner.name}! Stock verified and recorded.`);
       setIsInvestModalOpen(false);
     } catch (err: any) {
       console.error('Failed to create investment plan', err);
@@ -1229,10 +1636,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     p.partnerName.toLowerCase().includes(planSearchQuery.toLowerCase())
   );
 
-  // ==========================================
-  // RENDER HELPERS
-  // ==========================================
-  // Circular SVG Progress Component with subtle animation
+  // Circular SVG Progress Component
   const renderProgressCircle = (percent: number, size = 70, strokeWidth = 6) => {
     const radius = (size - strokeWidth) / 2;
     const circumference = 2 * Math.PI * radius;
@@ -1241,7 +1645,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     return (
       <div className="relative inline-flex items-center justify-center flex-shrink-0" style={{ width: size, height: size }}>
         <svg className="w-full h-full -rotate-90" viewBox={`0 0 ${size} ${size}`}>
-          {/* Background Track */}
           <circle
             cx={size / 2}
             cy={size / 2}
@@ -1251,7 +1654,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
             className="text-zinc-800"
             fill="transparent"
           />
-          {/* Foreground Progress */}
           <circle
             cx={size / 2}
             cy={size / 2}
@@ -1547,7 +1949,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                           type="button"
                           onClick={() => handleDeletePartner(partner.id, partner.name)}
                           title="Delete Partner"
-                          className="p-1.5 text-zinc-600 hover:text-red-400 rounded-lg transition"
+                          className="p-1.5 text-zinc-600 hover:text-red-400 rounded-lg transition cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -1579,7 +1981,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                           </div>
                         </div>
 
-                        {/* Circular Progress Gauge / Loader */}
                         <div className="flex flex-col items-center">
                           {renderProgressCircle(stat.percentReached, 72, 6)}
                         </div>
@@ -1729,7 +2130,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                           {plan.stockFunded ? (
                             <span className="flex items-center gap-1 text-emerald-400 font-semibold text-[11px]">
                               <ShieldCheck className="w-3.5 h-3.5" />
-                              Stock Added to DB (Partner Owned)
+                              Stock Linked & Recorded in DB
                             </span>
                           ) : (
                             <span className="flex items-center gap-1 text-zinc-500 text-[11px]">
@@ -1882,7 +2283,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
             </div>
 
             <form onSubmit={handleCreatePartner} className="space-y-4 text-xs">
-              {/* Photo Upload / URL */}
               <div>
                 <label className="block font-semibold text-zinc-400 mb-1.5 uppercase tracking-wider text-[11px]">
                   Partner Photo
@@ -1924,7 +2324,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 </div>
               </div>
 
-              {/* Name */}
               <div>
                 <label className="block font-semibold text-zinc-400 mb-1 uppercase tracking-wider text-[11px]">
                   Partner Full Name *
@@ -1939,7 +2338,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 />
               </div>
 
-              {/* Phone & Email */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-zinc-400 mb-1 uppercase tracking-wider text-[11px]">
@@ -1967,7 +2365,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 </div>
               </div>
 
-              {/* Notes */}
               <div>
                 <label className="block font-semibold text-zinc-400 mb-1 uppercase tracking-wider text-[11px]">
                   Notes / Terms
@@ -1981,7 +2378,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 />
               </div>
 
-              {/* Buttons */}
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-zinc-900">
                 <button
                   type="button"
@@ -2016,13 +2412,13 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                   <span>Configure Investment Plan</span>
                 </h2>
                 <p className="text-xs text-zinc-400 mt-0.5">
-                  Select partner, check dishes, scale plates, and preview required materials & ROI
+                  Select partner, choose dishes and variants, verify quantities, and fund materials
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setIsInvestModalOpen(false)}
-                className="text-zinc-500 hover:text-white p-1 rounded-lg transition"
+                className="text-zinc-500 hover:text-white p-1 rounded-lg transition cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2034,7 +2430,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 1. Select Partner
               </div>
               <div className={`p-2 rounded-xl border ${investStep >= 2 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-zinc-900/50 border-zinc-900 text-zinc-500'}`}>
-                2. Select Items
+                2. Select Items & Variants
               </div>
               <div className={`p-2 rounded-xl border ${investStep >= 3 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-zinc-900/50 border-zinc-900 text-zinc-500'}`}>
                 3. Materials Breakdown
@@ -2086,16 +2482,16 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 </div>
               )}
 
-              {/* STEP 2: CATEGORY & FOOD ITEM CHECKBOX SELECTION */}
+              {/* STEP 2: CATEGORY, FOOD ITEM & VARIANT CHECKBOX SELECTION */}
               {investStep === 2 && (
                 <div className="space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                       <span className="text-sm font-bold text-white block">
-                        Select Categories or Food Items (Checkboxes)
+                        Select Food Items & Particular Variants
                       </span>
                       <span className="text-xs text-zinc-400">
-                        {investSelectedFoodItemIds.length} dishes currently selected
+                        {currentAggregation.effectiveTargets.length} dish/variant targets selected ({investSelectedFoodItemIds.length} food items)
                       </span>
                     </div>
 
@@ -2103,7 +2499,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                       <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
                       <input
                         type="text"
-                        placeholder="Filter dishes..."
+                        placeholder="Filter dishes & variants..."
                         value={investSearchTerm}
                         onChange={e => setInvestSearchTerm(e.target.value)}
                         className="w-full bg-zinc-900 border border-zinc-800 rounded-lg pl-8 pr-2.5 py-1.5 text-xs text-white focus:outline-none"
@@ -2115,9 +2511,13 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                   <div className="space-y-4">
                     {categories.map(cat => {
                       const catItems = foodItems.filter(i => (i.categoryIds || []).includes(cat.id));
-                      const filteredCatItems = catItems.filter(i =>
-                        i.name.toLowerCase().includes(investSearchTerm.toLowerCase())
-                      );
+                      const filteredCatItems = catItems.filter(i => {
+                        const matchItem = i.name.toLowerCase().includes(investSearchTerm.toLowerCase());
+                        const matchVar = (i.variants || []).some((v: any) =>
+                          (v.variantName || '').toLowerCase().includes(investSearchTerm.toLowerCase())
+                        );
+                        return matchItem || matchVar;
+                      });
                       if (filteredCatItems.length === 0 && investSearchTerm) return null;
 
                       const selectedCount = catItems.filter(i => investSelectedFoodItemIds.includes(i.id)).length;
@@ -2151,32 +2551,124 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                           </div>
 
                           {/* Items Grid for this Category */}
-                          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             {filteredCatItems.map(item => {
                               const isChecked = investSelectedFoodItemIds.includes(item.id);
-                              const price = item.price || (item.channelPrices?.[0]?.price || 120);
+                              const hasVariants = Boolean(item.variants && Array.isArray(item.variants) && item.variants.length > 0);
+                              const isExpanded = expandedVariantItemIds.includes(item.id) || (hasVariants && isChecked);
+                              const defaultPrice = item.price || (item.channelPrices?.[0]?.price || 120);
+
+                              // Variants info
+                              const itemVariants = (item.variants || []) as any[];
+                              const selectedVarCount = itemVariants.filter(v => {
+                                const vKey = getVariantKey(item.id, v.id, v.variantName);
+                                return investSelectedVariantKeys.includes(vKey);
+                              }).length;
 
                               return (
                                 <div
                                   key={item.id}
-                                  onClick={() => handleToggleFoodItem(item.id, cat.id)}
-                                  className={`p-2.5 rounded-lg border cursor-pointer transition flex items-center gap-2.5 ${
+                                  className={`rounded-xl border transition flex flex-col justify-between overflow-hidden ${
                                     isChecked
-                                      ? 'bg-yellow-400/10 border-yellow-400/40 text-yellow-400 shadow-sm'
-                                      : 'bg-zinc-900/70 border-zinc-800/80 text-zinc-300 hover:border-zinc-700'
+                                      ? 'bg-yellow-400/5 border-yellow-400/40 shadow-sm'
+                                      : 'bg-zinc-900/70 border-zinc-800/80 hover:border-zinc-700'
                                   }`}
                                 >
-                                  {isChecked ? (
-                                    <CheckSquare className="w-4 h-4 text-yellow-400 flex-shrink-0" />
-                                  ) : (
-                                    <Square className="w-4 h-4 text-zinc-600 flex-shrink-0" />
-                                  )}
-                                  <div className="truncate flex-1">
-                                    <span className="font-bold block truncate text-white">{item.name}</span>
-                                    <span className="text-[10px] text-zinc-400 font-mono">
-                                      ₹{price} / plate
-                                    </span>
+                                  {/* Main Dish Row */}
+                                  <div className="p-3 flex items-center justify-between gap-3">
+                                    <div
+                                      onClick={() => handleToggleFoodItem(item.id, cat.id)}
+                                      className="flex items-center gap-2.5 cursor-pointer flex-1 min-w-0"
+                                    >
+                                      {isChecked ? (
+                                        <CheckSquare className="w-4 h-4 text-yellow-400 flex-shrink-0" />
+                                      ) : (
+                                        <Square className="w-4 h-4 text-zinc-600 flex-shrink-0" />
+                                      )}
+                                      <div className="truncate flex-1">
+                                        <span className="font-bold block truncate text-white">{item.name}</span>
+                                        {!hasVariants ? (
+                                          <span className="text-[10px] text-zinc-400 font-mono">
+                                            ₹{defaultPrice} / plate
+                                          </span>
+                                        ) : (
+                                          <div className="flex items-center gap-1.5 mt-0.5">
+                                            <span className="text-[10px] bg-yellow-400/10 text-yellow-400 border border-yellow-400/20 px-1.5 py-0.2 rounded font-semibold">
+                                              {itemVariants.length} Variants
+                                            </span>
+                                            {selectedVarCount > 0 && (
+                                              <span className="text-[10px] text-emerald-400 font-mono">
+                                                ({selectedVarCount} selected)
+                                              </span>
+                                            )}
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    {/* Expand/Collapse Variants Chevron */}
+                                    {hasVariants && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => toggleExpandVariant(item.id, e)}
+                                        className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800/60 transition cursor-pointer flex items-center gap-1"
+                                        title={isExpanded ? 'Collapse variants' : 'Expand variants'}
+                                      >
+                                        <span className="text-[10px] font-medium text-zinc-500">Variants</span>
+                                        {isExpanded ? (
+                                          <ChevronUp className="w-4 h-4 text-yellow-400" />
+                                        ) : (
+                                          <ChevronDown className="w-4 h-4 text-zinc-400" />
+                                        )}
+                                      </button>
+                                    )}
                                   </div>
+
+                                  {/* Expandable Variants Sub-List */}
+                                  {hasVariants && isExpanded && (
+                                    <div className="border-t border-zinc-800/80 bg-zinc-950/70 p-2.5 space-y-2">
+                                      <div className="flex items-center justify-between text-[10px] font-semibold text-zinc-400 uppercase tracking-wider px-1">
+                                        <span>Select Particular Variant(s):</span>
+                                        <span className="text-zinc-500 font-mono">
+                                          {selectedVarCount} of {itemVariants.length} active
+                                        </span>
+                                      </div>
+
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                        {itemVariants.map((v: any) => {
+                                          const vKey = getVariantKey(item.id, v.id, v.variantName);
+                                          const isVarChecked = investSelectedVariantKeys.includes(vKey);
+                                          const vPrice = getVariantPrice(v, item);
+
+                                          return (
+                                            <div
+                                              key={vKey}
+                                              onClick={() => handleToggleVariant(item.id, v, cat.id)}
+                                              className={`p-2 rounded-lg border cursor-pointer transition flex items-center justify-between gap-2 ${
+                                                isVarChecked
+                                                  ? 'bg-yellow-400/10 border-yellow-400/50 text-yellow-400'
+                                                  : 'bg-zinc-900/60 border-zinc-800/60 text-zinc-300 hover:border-zinc-700'
+                                              }`}
+                                            >
+                                              <div className="flex items-center gap-2 truncate">
+                                                {isVarChecked ? (
+                                                  <CheckSquare className="w-3.5 h-3.5 text-yellow-400 flex-shrink-0" />
+                                                ) : (
+                                                  <Square className="w-3.5 h-3.5 text-zinc-600 flex-shrink-0" />
+                                                )}
+                                                <span className="font-semibold text-xs text-white truncate">
+                                                  {v.variantName}
+                                                </span>
+                                              </div>
+                                              <span className="font-mono text-xs font-bold text-yellow-400 flex-shrink-0">
+                                                ₹{vPrice}
+                                              </span>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  )}
                                 </div>
                               );
                             })}
@@ -2191,6 +2683,24 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
               {/* STEP 3: AGGREGATED INGREDIENT & PACKAGING MATERIALS */}
               {investStep === 3 && (
                 <div className="space-y-5">
+                  {/* Selected Targets Badge Bar */}
+                  <div className="p-3 bg-zinc-900/50 border border-zinc-800 rounded-xl space-y-2">
+                    <span className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider block">
+                      Target Dishes & Variants Included ({currentAggregation.effectiveTargets.length}):
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {currentAggregation.effectiveTargets.map(t => (
+                        <span
+                          key={`${t.foodItemId}_${t.variantId || t.variantName}`}
+                          className="px-2.5 py-1 rounded-lg bg-yellow-400/10 border border-yellow-400/20 text-yellow-400 text-xs font-semibold flex items-center gap-1.5"
+                        >
+                          <span>{t.displayName}</span>
+                          <span className="text-[10px] text-zinc-400 font-mono">₹{t.sellingPrice}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
                   {/* Plate Multiplier Bar */}
                   <div className="p-4 bg-zinc-900/70 border border-zinc-800 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
@@ -2240,30 +2750,36 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                       </span>
                     </div>
 
-                    <div className="border border-zinc-900 rounded-xl overflow-hidden bg-zinc-950">
-                      <table className="w-full text-left text-xs">
-                        <thead className="bg-zinc-900/60 text-zinc-400 font-semibold border-b border-zinc-900">
-                          <tr>
-                            <th className="py-2.5 px-3">Ingredient</th>
-                            <th className="py-2.5 px-3">1 Plate Volume</th>
-                            <th className="py-2.5 px-3">{investTargetPlates} Plates Total</th>
-                            <th className="py-2.5 px-3">Standard Rate</th>
-                            <th className="py-2.5 px-3 text-right">Estimated Cost</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-zinc-900">
-                          {currentAggregation.ingredientsList.map(ing => (
-                            <tr key={ing.inventoryItemId} className="hover:bg-zinc-900/30">
-                              <td className="py-2.5 px-3 font-semibold text-white">{ing.itemName}</td>
-                              <td className="py-2.5 px-3 font-mono text-zinc-400">{ing.volumePerPlate} {ing.unit}</td>
-                              <td className="py-2.5 px-3 font-mono text-yellow-400 font-bold">{ing.totalRequiredVolume} {ing.unit}</td>
-                              <td className="py-2.5 px-3 font-mono text-zinc-500">₹{Number(ing.costPerUnit).toFixed(2)} / {ing.stdUnit}</td>
-                              <td className="py-2.5 px-3 font-mono text-emerald-400 font-bold text-right">₹{ing.totalEstimatedCost.toLocaleString('en-IN')}</td>
+                    {currentAggregation.ingredientsList.length === 0 ? (
+                      <div className="p-6 text-center bg-zinc-950/60 border border-zinc-900 rounded-xl text-zinc-500">
+                        No recipe ingredients linked to selected dishes. You can add incoming inventory stock below.
+                      </div>
+                    ) : (
+                      <div className="border border-zinc-900 rounded-xl overflow-hidden bg-zinc-950">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-zinc-900/60 text-zinc-400 font-semibold border-b border-zinc-900">
+                            <tr>
+                              <th className="py-2.5 px-3">Ingredient</th>
+                              <th className="py-2.5 px-3">1 Plate Volume</th>
+                              <th className="py-2.5 px-3">{investTargetPlates} Plates Total</th>
+                              <th className="py-2.5 px-3">Standard Rate</th>
+                              <th className="py-2.5 px-3 text-right">Estimated Cost</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                          </thead>
+                          <tbody className="divide-y divide-zinc-900">
+                            {currentAggregation.ingredientsList.map(ing => (
+                              <tr key={ing.inventoryItemId} className="hover:bg-zinc-900/30">
+                                <td className="py-2.5 px-3 font-semibold text-white">{ing.itemName}</td>
+                                <td className="py-2.5 px-3 font-mono text-zinc-400">{ing.volumePerPlate} {ing.unit}</td>
+                                <td className="py-2.5 px-3 font-mono text-yellow-400 font-bold">{ing.totalRequiredVolume} {ing.unit}</td>
+                                <td className="py-2.5 px-3 font-mono text-zinc-500">₹{Number(ing.costPerUnit).toFixed(2)} / {ing.stdUnit}</td>
+                                <td className="py-2.5 px-3 font-mono text-emerald-400 font-bold text-right">₹{ing.totalEstimatedCost.toLocaleString('en-IN')}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                   </div>
 
                   {/* Packaging Table */}
@@ -2278,35 +2794,41 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                       </span>
                     </div>
 
-                    <div className="border border-zinc-900 rounded-xl overflow-hidden bg-zinc-950">
-                      <table className="w-full text-left text-xs">
-                        <thead className="bg-zinc-900/60 text-zinc-400 font-semibold border-b border-zinc-900">
-                          <tr>
-                            <th className="py-2.5 px-3">Packaging Container</th>
-                            <th className="py-2.5 px-3">1 Plate Qty</th>
-                            <th className="py-2.5 px-3">{investTargetPlates} Plates Total</th>
-                            <th className="py-2.5 px-3">Rate / Pc</th>
-                            <th className="py-2.5 px-3 text-right">Estimated Cost</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-zinc-900">
-                          {currentAggregation.packagingList.map(pkg => (
-                            <tr key={pkg.packagingItemId} className="hover:bg-zinc-900/30">
-                              <td className="py-2.5 px-3 font-semibold text-white">{pkg.name}</td>
-                              <td className="py-2.5 px-3 font-mono text-zinc-400">{pkg.quantityPerPlate} {pkg.unitType}</td>
-                              <td className="py-2.5 px-3 font-mono text-yellow-400 font-bold">{pkg.totalRequiredQuantity} {pkg.unitType}</td>
-                              <td className="py-2.5 px-3 font-mono text-zinc-500">₹{Number(pkg.pricePerPiece).toFixed(2)} / Pc</td>
-                              <td className="py-2.5 px-3 font-mono text-emerald-400 font-bold text-right">₹{pkg.totalEstimatedCost.toLocaleString('en-IN')}</td>
+                    {currentAggregation.packagingList.length === 0 ? (
+                      <div className="p-6 text-center bg-zinc-950/60 border border-zinc-900 rounded-xl text-zinc-500">
+                        No packaging containers linked to selected dishes. You can add packaging containers below.
+                      </div>
+                    ) : (
+                      <div className="border border-zinc-900 rounded-xl overflow-hidden bg-zinc-950">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-zinc-900/60 text-zinc-400 font-semibold border-b border-zinc-900">
+                            <tr>
+                              <th className="py-2.5 px-3">Packaging Container</th>
+                              <th className="py-2.5 px-3">1 Plate Qty</th>
+                              <th className="py-2.5 px-3">{investTargetPlates} Plates Total</th>
+                              <th className="py-2.5 px-3">Rate / Pc</th>
+                              <th className="py-2.5 px-3 text-right">Estimated Cost</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                          </thead>
+                          <tbody className="divide-y divide-zinc-900">
+                            {currentAggregation.packagingList.map(pkg => (
+                              <tr key={pkg.packagingItemId} className="hover:bg-zinc-900/30">
+                                <td className="py-2.5 px-3 font-semibold text-white">{pkg.name}</td>
+                                <td className="py-2.5 px-3 font-mono text-zinc-400">{pkg.quantityPerPlate} {pkg.unitType}</td>
+                                <td className="py-2.5 px-3 font-mono text-yellow-400 font-bold">{pkg.totalRequiredQuantity} {pkg.unitType}</td>
+                                <td className="py-2.5 px-3 font-mono text-zinc-500">₹{Number(pkg.pricePerPiece).toFixed(2)} / Pc</td>
+                                <td className="py-2.5 px-3 font-mono text-emerald-400 font-bold text-right">₹{pkg.totalEstimatedCost.toLocaleString('en-IN')}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
 
-              {/* STEP 4: PROJECTION, DAYS TO PROFIT & STOCK INFLOW */}
+              {/* STEP 4: PROJECTION, DB CHECKBOXES, DATE VERIFICATION & STOCK INFLOW */}
               {investStep === 4 && (
                 <div className="space-y-4">
                   {/* Top Cards: Total Invested & Total Profit prominently featured */}
@@ -2319,7 +2841,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                           Total Invested
                         </span>
                         <span className="px-2 py-0.5 rounded-full bg-yellow-400/10 text-yellow-400 text-[10px] font-mono font-bold border border-yellow-400/20">
-                          {investTargetPlates} Plates Plan
+                          {currentAggregation.effectiveTargets.length} Dishes • {investTargetPlates} Plates
                         </span>
                       </div>
                       <div className="flex items-baseline gap-2">
@@ -2328,7 +2850,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                         </span>
                       </div>
                       <p className="text-[11px] text-zinc-400 leading-snug">
-                        Stock capital for {currentAggregation.ingredientsList.length} ingredients + {currentAggregation.packagingList.length} packaging materials.
+                        Capital for {currentAggregation.ingredientsList.length} ingredients + {currentAggregation.packagingList.length} packaging materials.
                       </p>
                     </div>
 
@@ -2354,26 +2876,158 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                     </div>
                   </div>
 
-                  {/* Supporting Actions & Timeline Bar */}
-                  <div className="p-4 bg-zinc-900/80 border border-zinc-800 rounded-2xl space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-zinc-800">
-                      <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-xl bg-yellow-400/10 border border-yellow-400/20 flex items-center justify-center text-yellow-400 flex-shrink-0">
-                          <Clock className="w-4 h-4" />
-                        </div>
+                  {/* Velocity and Timeline */}
+                  <div className="p-3 bg-zinc-900/60 border border-zinc-800 rounded-xl flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-lg bg-yellow-400/10 border border-yellow-400/20 flex items-center justify-center text-yellow-400 flex-shrink-0">
+                      <Clock className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <span className="text-xs font-bold text-white">Estimated Profit Timeline: </span>
+                      <span className="text-xs font-mono font-black text-yellow-400">~{currentAggregation.estimatedDays} Days</span>
+                      <span className="text-[11px] text-zinc-400 block">
+                        Based on dish sales velocity of ~{currentAggregation.velocityPerDay} plates/day
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* ====================================================
+                      SECTION 1: INVENTORY DB CHECKBOX & DATE VERIFICATION
+                  ==================================================== */}
+                  <div className="p-4 bg-zinc-950/80 border border-zinc-800 rounded-2xl space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <input
+                          type="checkbox"
+                          id="invAlreadyInDb"
+                          checked={invAlreadyInDb}
+                          onChange={e => setInvAlreadyInDb(e.target.checked)}
+                          className="w-4 h-4 mt-0.5 rounded accent-yellow-400 bg-zinc-900 cursor-pointer"
+                        />
                         <div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-white">Estimated Profit Timeline:</span>
-                            <span className="text-xs font-mono font-black text-yellow-400">~{currentAggregation.estimatedDays} Days</span>
-                          </div>
-                          <p className="text-[11px] text-zinc-400">
-                            Based on historical order velocity of ~{currentAggregation.velocityPerDay} plates/day
+                          <label htmlFor="invAlreadyInDb" className="font-bold text-white text-xs cursor-pointer block">
+                            Inventory Already Added in Database
+                          </label>
+                          <p className="text-[11px] text-zinc-400 mt-0.5">
+                            Check this if ingredients were already purchased & added in DB. Select the date and the system will verify quantities against DB records.
                           </p>
                         </div>
                       </div>
 
-                      {/* Add Inventory & Add Packaging Buttons Right in Last Step */}
-                      <div className="flex items-center gap-2 flex-wrap">
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase whitespace-nowrap ${
+                        invAlreadyInDb
+                          ? (inventoryVerification?.allVerified ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-amber-500/10 text-amber-400 border border-amber-500/20')
+                          : 'bg-zinc-900 text-zinc-500'
+                      }`}>
+                        {invAlreadyInDb
+                          ? (inventoryVerification?.allVerified ? '✓ Stock Verified' : '⚠️ Verification Pending')
+                          : 'Not in DB'}
+                      </span>
+                    </div>
+
+                    {invAlreadyInDb ? (
+                      <div className="mt-3 p-3 bg-zinc-900/60 border border-zinc-800/80 rounded-xl space-y-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <label className="text-xs font-semibold text-zinc-300 flex items-center gap-1.5">
+                            <Calendar className="w-3.5 h-3.5 text-yellow-400" />
+                            <span>Date when Inventory was added in DB:</span>
+                          </label>
+                          <input
+                            type="date"
+                            value={invAddedDate}
+                            onChange={e => setInvAddedDate(e.target.value)}
+                            className="bg-zinc-950 border border-zinc-700 text-white font-mono text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-yellow-400"
+                          />
+                        </div>
+
+                        {inventoryVerification?.availableDates && inventoryVerification.availableDates.length > 0 && (
+                          <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                            <span className="text-zinc-500">Recent purchase dates in DB:</span>
+                            {inventoryVerification.availableDates.map(d => (
+                              <button
+                                key={d}
+                                type="button"
+                                onClick={() => setInvAddedDate(d)}
+                                className={`px-2 py-0.5 rounded font-mono text-[10px] transition cursor-pointer ${
+                                  invAddedDate === d
+                                    ? 'bg-yellow-400 text-black font-bold'
+                                    : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                                }`}
+                              >
+                                {d}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Verification Results Table / Badges */}
+                        <div className="pt-2 border-t border-zinc-800/60 space-y-2">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-bold text-white flex items-center gap-1.5">
+                              <Package className="w-3.5 h-3.5 text-blue-400" />
+                              <span>Quantity Verification ({inventoryVerification?.verifiedCount || 0} / {inventoryVerification?.totalItems || 0} Ingredients Verified)</span>
+                            </span>
+                            <span className="text-[11px] font-mono text-zinc-400">
+                              {inventoryVerification?.txsOnDateCount || 0} transactions on {invAddedDate}
+                            </span>
+                          </div>
+
+                          <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+                            {inventoryVerification?.itemResults.map(res => (
+                              <div
+                                key={res.ing.inventoryItemId}
+                                className={`p-2 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+                                  res.isVerified
+                                    ? 'bg-emerald-950/20 border-emerald-500/30 text-zinc-200'
+                                    : res.isPartial
+                                    ? 'bg-amber-950/20 border-amber-500/30 text-zinc-200'
+                                    : 'bg-zinc-900/60 border-zinc-800 text-zinc-400'
+                                }`}
+                              >
+                                <div className="truncate flex-1">
+                                  <span className="font-semibold block truncate text-white">{res.ing.itemName}</span>
+                                  <span className="text-[10px] text-zinc-400 font-mono">
+                                    Required: {res.requiredQuantity} {res.unit}
+                                  </span>
+                                </div>
+
+                                <div className="text-right flex-shrink-0">
+                                  <span className="font-mono text-xs font-bold block text-white">
+                                    Found: {res.foundQuantity} {res.unit}
+                                  </span>
+                                  {res.isVerified ? (
+                                    <span className="text-[10px] font-semibold text-emerald-400 flex items-center gap-1 justify-end">
+                                      <CheckCircle2 className="w-3 h-3" /> Sufficient
+                                    </span>
+                                  ) : res.isPartial ? (
+                                    <span className="text-[10px] font-semibold text-amber-400 flex items-center gap-1 justify-end">
+                                      <AlertTriangle className="w-3 h-3" /> Shortage: {Math.round((res.requiredQuantity - res.foundQuantity) * 100) / 100} {res.unit}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] text-zinc-500 flex items-center gap-1 justify-end">
+                                      No DB record on this date
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-3 bg-zinc-900/40 border border-zinc-800/60 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            id="autoAddInvMissing"
+                            checked={autoAddInventoryIfMissing}
+                            onChange={e => setAutoAddInventoryIfMissing(e.target.checked)}
+                            className="w-3.5 h-3.5 rounded accent-yellow-400 bg-zinc-900 cursor-pointer"
+                          />
+                          <label htmlFor="autoAddInvMissing" className="text-xs text-zinc-300 cursor-pointer">
+                            Auto-add required ingredients ({currentAggregation.ingredientsList.length} items) to DB on plan launch (credited to {selectedPartnerForInvest?.name || 'Partner'})
+                          </label>
+                        </div>
+
                         <button
                           type="button"
                           onClick={() => {
@@ -2383,11 +3037,153 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                             setInvFormUnitValue('');
                             setInvFormAmount('');
                           }}
-                          className="px-3 py-2 bg-zinc-900 hover:bg-zinc-800 border border-yellow-400/40 hover:border-yellow-400 text-yellow-400 hover:text-yellow-300 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-sm"
+                          className="px-3 py-1.5 bg-yellow-400/10 hover:bg-yellow-400/20 text-yellow-400 border border-yellow-400/30 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer self-start sm:self-auto flex-shrink-0"
                         >
                           <Plus className="w-3.5 h-3.5" />
-                          <span>Add Inventory</span>
+                          <span>Add Inventory Form</span>
                         </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* ====================================================
+                      SECTION 2: PACKAGING DB CHECKBOX & DATE VERIFICATION
+                  ==================================================== */}
+                  <div className="p-4 bg-zinc-950/80 border border-zinc-800 rounded-2xl space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <input
+                          type="checkbox"
+                          id="pkgAlreadyInDb"
+                          checked={pkgAlreadyInDb}
+                          onChange={e => setPkgAlreadyInDb(e.target.checked)}
+                          className="w-4 h-4 mt-0.5 rounded accent-purple-400 bg-zinc-900 cursor-pointer"
+                        />
+                        <div>
+                          <label htmlFor="pkgAlreadyInDb" className="font-bold text-white text-xs cursor-pointer block">
+                            Packaging Already Added in Database
+                          </label>
+                          <p className="text-[11px] text-zinc-400 mt-0.5">
+                            Check this if packaging containers were already purchased & added in DB. Select the date and the system will verify quantities against DB records.
+                          </p>
+                        </div>
+                      </div>
+
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase whitespace-nowrap ${
+                        pkgAlreadyInDb
+                          ? (packagingVerification?.allVerified ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-amber-500/10 text-amber-400 border border-amber-500/20')
+                          : 'bg-zinc-900 text-zinc-500'
+                      }`}>
+                        {pkgAlreadyInDb
+                          ? (packagingVerification?.allVerified ? '✓ Containers Verified' : '⚠️ Verification Pending')
+                          : 'Not in DB'}
+                      </span>
+                    </div>
+
+                    {pkgAlreadyInDb ? (
+                      <div className="mt-3 p-3 bg-zinc-900/60 border border-zinc-800/80 rounded-xl space-y-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <label className="text-xs font-semibold text-zinc-300 flex items-center gap-1.5">
+                            <Calendar className="w-3.5 h-3.5 text-purple-400" />
+                            <span>Date when Packaging was added in DB:</span>
+                          </label>
+                          <input
+                            type="date"
+                            value={pkgAddedDate}
+                            onChange={e => setPkgAddedDate(e.target.value)}
+                            className="bg-zinc-950 border border-zinc-700 text-white font-mono text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-purple-400"
+                          />
+                        </div>
+
+                        {packagingVerification?.availableDates && packagingVerification.availableDates.length > 0 && (
+                          <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                            <span className="text-zinc-500">Recent purchase dates in DB:</span>
+                            {packagingVerification.availableDates.map(d => (
+                              <button
+                                key={d}
+                                type="button"
+                                onClick={() => setPkgAddedDate(d)}
+                                className={`px-2 py-0.5 rounded font-mono text-[10px] transition cursor-pointer ${
+                                  pkgAddedDate === d
+                                    ? 'bg-purple-500 text-white font-bold'
+                                    : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                                }`}
+                              >
+                                {d}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Verification Results Table / Badges */}
+                        <div className="pt-2 border-t border-zinc-800/60 space-y-2">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-bold text-white flex items-center gap-1.5">
+                              <Boxes className="w-3.5 h-3.5 text-purple-400" />
+                              <span>Quantity Verification ({packagingVerification?.verifiedCount || 0} / {packagingVerification?.totalItems || 0} Containers Verified)</span>
+                            </span>
+                            <span className="text-[11px] font-mono text-zinc-400">
+                              {packagingVerification?.purchasesOnDateCount || 0} purchases on {pkgAddedDate}
+                            </span>
+                          </div>
+
+                          <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+                            {packagingVerification?.itemResults.map(res => (
+                              <div
+                                key={res.pkg.packagingItemId}
+                                className={`p-2 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+                                  res.isVerified
+                                    ? 'bg-emerald-950/20 border-emerald-500/30 text-zinc-200'
+                                    : res.isPartial
+                                    ? 'bg-amber-950/20 border-amber-500/30 text-zinc-200'
+                                    : 'bg-zinc-900/60 border-zinc-800 text-zinc-400'
+                                }`}
+                              >
+                                <div className="truncate flex-1">
+                                  <span className="font-semibold block truncate text-white">{res.pkg.name}</span>
+                                  <span className="text-[10px] text-zinc-400 font-mono">
+                                    Required: {res.requiredQuantity} {res.unit}
+                                  </span>
+                                </div>
+
+                                <div className="text-right flex-shrink-0">
+                                  <span className="font-mono text-xs font-bold block text-white">
+                                    Found: {res.foundQuantity} {res.unit}
+                                  </span>
+                                  {res.isVerified ? (
+                                    <span className="text-[10px] font-semibold text-emerald-400 flex items-center gap-1 justify-end">
+                                      <CheckCircle2 className="w-3 h-3" /> Sufficient
+                                    </span>
+                                  ) : res.isPartial ? (
+                                    <span className="text-[10px] font-semibold text-amber-400 flex items-center gap-1 justify-end">
+                                      <AlertTriangle className="w-3 h-3" /> Shortage: {Math.round((res.requiredQuantity - res.foundQuantity) * 100) / 100} {res.unit}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] text-zinc-500 flex items-center gap-1 justify-end">
+                                      No DB record on this date
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-3 bg-zinc-900/40 border border-zinc-800/60 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            id="autoAddPkgMissing"
+                            checked={autoAddPackagingIfMissing}
+                            onChange={e => setAutoAddPackagingIfMissing(e.target.checked)}
+                            className="w-3.5 h-3.5 rounded accent-purple-400 bg-zinc-900 cursor-pointer"
+                          />
+                          <label htmlFor="autoAddPkgMissing" className="text-xs text-zinc-300 cursor-pointer">
+                            Auto-add required packaging ({currentAggregation.packagingList.length} items) to DB on plan launch (credited to {selectedPartnerForInvest?.name || 'Partner'})
+                          </label>
+                        </div>
+
                         <button
                           type="button"
                           onClick={() => {
@@ -2396,32 +3192,13 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                             setPkgFormUnitSize('');
                             setPkgFormTotalPrice('');
                           }}
-                          className="px-3 py-2 bg-zinc-900 hover:bg-zinc-800 border border-purple-400/40 hover:border-purple-400 text-purple-400 hover:text-purple-300 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-sm"
+                          className="px-3 py-1.5 bg-purple-500/10 hover:bg-purple-500/20 text-purple-400 border border-purple-500/30 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer self-start sm:self-auto flex-shrink-0"
                         >
                           <Plus className="w-3.5 h-3.5" />
-                          <span>Add Packaging</span>
+                          <span>Add Packaging Form</span>
                         </button>
                       </div>
-                    </div>
-
-                    {/* Stock Inflow Checkbox (Direct DB stock update) */}
-                    <div className="p-3 bg-zinc-950/70 border border-zinc-800/80 rounded-xl flex items-start gap-3 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        id="autoAddStock"
-                        checked={autoAddStockToDb}
-                        onChange={e => setAutoAddStockToDb(e.target.checked)}
-                        className="w-4 h-4 mt-0.5 rounded accent-yellow-400 bg-zinc-900 cursor-pointer"
-                      />
-                      <label htmlFor="autoAddStock" className="cursor-pointer space-y-0.5">
-                        <span className="font-bold text-white text-xs block">
-                          Fund & Add Stock Directly to Database Inventory & Packaging
-                        </span>
-                        <span className="text-zinc-400 block text-[11px]">
-                          When confirmed, the system instantly increments stock levels in your database tables, recording {selectedPartnerForInvest?.name || 'the partner'} as the legal owner of this material lot.
-                        </span>
-                      </label>
-                    </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -2500,7 +3277,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
               <button
                 type="button"
                 onClick={() => setViewingPlanDetails(null)}
-                className="text-zinc-500 hover:text-white p-1 rounded-lg transition"
+                className="text-zinc-500 hover:text-white p-1 rounded-lg transition cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2524,6 +3301,40 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                   <span className="text-zinc-500 block text-[10px] uppercase">Days to Goal</span>
                   <span className="font-bold text-emerald-400 font-mono text-sm">
                     ~{viewingPlanDetails.estimatedDays} Days
+                  </span>
+                </div>
+              </div>
+
+              {/* Dishes & Variants Included */}
+              {viewingPlanDetails.selectedItemNames && viewingPlanDetails.selectedItemNames.length > 0 && (
+                <div className="p-3 bg-zinc-900/50 border border-zinc-800 rounded-xl space-y-1.5">
+                  <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">
+                    Funded Items & Variants:
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {viewingPlanDetails.selectedItemNames.map(name => (
+                      <span key={name} className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-200 text-xs font-medium">
+                        {name}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* DB Status */}
+              <div className="p-3 bg-zinc-900/40 border border-zinc-800 rounded-xl grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <span className="text-zinc-500 text-[10px] uppercase block font-semibold">Inventory DB Status</span>
+                  <span className="font-medium text-white flex items-center gap-1 mt-0.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                    {viewingPlanDetails.inventoryAlreadyInDb ? `Verified in DB (${viewingPlanDetails.inventoryAddedDate})` : 'Stock Added directly'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-zinc-500 text-[10px] uppercase block font-semibold">Packaging DB Status</span>
+                  <span className="font-medium text-white flex items-center gap-1 mt-0.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-purple-400" />
+                    {viewingPlanDetails.packagingAlreadyInDb ? `Verified in DB (${viewingPlanDetails.packagingAddedDate})` : 'Packaging Added directly'}
                   </span>
                 </div>
               </div>
@@ -2607,7 +3418,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 <Plus className="w-5 h-5 text-yellow-400" />
                 Add New Inventory Item
               </h3>
-              <button 
+              <button
                 type="button"
                 onClick={() => {
                   setIsAddInventoryModalOpen(false);
@@ -2875,7 +3686,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                           setInvFormImage('');
                           setInvFormImageFile(null);
                         }}
-                        className="absolute top-0 right-0 bg-red-600 hover:bg-red-700 text-white p-0.5 rounded-bl transition"
+                        className="absolute top-0 right-0 bg-red-600 hover:bg-red-700 text-white p-0.5 rounded-bl transition cursor-pointer"
                       >
                         <X className="w-2.5 h-2.5" />
                       </button>
@@ -2918,7 +3729,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       {isAddPackagingModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
           <div className="relative w-full max-w-lg bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl p-6 space-y-5 max-h-[90vh] overflow-y-auto">
-            {/* Header */}
             <div className="flex items-center justify-between pb-3 border-b border-zinc-900">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-purple-400/10 border border-purple-400/20 flex items-center justify-center text-purple-400">
@@ -2939,7 +3749,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
             </div>
 
             <form onSubmit={handleAddPackagingSubmit} className="space-y-4 text-xs">
-              {/* Custom Date Checkbox */}
               <div className="p-3 bg-zinc-900/60 border border-zinc-900 rounded-xl space-y-2">
                 <label className="flex items-center gap-2 cursor-pointer select-none">
                   <input
@@ -2962,7 +3771,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 )}
               </div>
 
-              {/* Select Container Dropdown */}
               <div className="space-y-1.5">
                 <label className="block font-bold text-zinc-300 uppercase tracking-wider">
                   Select Container <span className="text-yellow-400">*</span>
@@ -3023,7 +3831,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 )}
               </div>
 
-              {/* Unit Size & Unit Type Grid */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <label className="block font-bold text-zinc-300 uppercase tracking-wider">
@@ -3060,7 +3867,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 </div>
               </div>
 
-              {/* Total Price & Calculated Price per piece */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <label className="block font-bold text-zinc-300 uppercase tracking-wider">
@@ -3090,7 +3896,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 </div>
               </div>
 
-              {/* Upload Bill (Optional) */}
               <div className="space-y-1.5">
                 <label className="block font-bold text-zinc-300 uppercase tracking-wider">
                   Upload Bill (Optional)
@@ -3119,7 +3924,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                           setPkgFormImageFile(null);
                           setPkgFormImagePreview('');
                         }}
-                        className="absolute top-0.5 right-0.5 bg-black/80 text-white rounded-full p-0.5 hover:bg-red-500 transition"
+                        className="absolute top-0.5 right-0.5 bg-black/80 text-white rounded-full p-0.5 hover:bg-red-500 transition cursor-pointer"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -3128,7 +3933,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 </div>
               </div>
 
-              {/* Actions */}
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-zinc-900">
                 <button
                   type="button"
