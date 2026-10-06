@@ -95,24 +95,50 @@ export interface PerformancePoint {
   orderCount: number;
 }
 
+export interface DishBreakdownItem {
+  id: number;
+  name: string;
+  foodType: string;
+  plates: number;
+  sales: number;
+  kitchenRevenue: number;
+  expenses: number;
+  profit: number;
+  marginPct: number;
+}
+
 // Currency formatters
 const formatINR = (val: number): string => {
   return `₹${Math.round(val).toLocaleString('en-IN')}`;
-};
-
-const formatShortINR = (val: number): string => {
-  const abs = Math.abs(val);
-  const sign = val < 0 ? '-' : '';
-  if (abs >= 10000000) return `${sign}₹${(abs / 10000000).toFixed(1)}Cr`;
-  if (abs >= 100000) return `${sign}₹${(abs / 100000).toFixed(1)}L`;
-  if (abs >= 1000) return `${sign}₹${(abs / 1000).toFixed(1)}k`;
-  return `${sign}₹${Math.round(abs)}`;
 };
 
 const safeLower = (val: any): string => {
   if (typeof val === 'string') return val.trim().toLowerCase();
   if (val !== null && val !== undefined) return String(val).trim().toLowerCase();
   return '';
+};
+
+const getItemCategories = (rawItem?: FoodItem): string[] => {
+  if (!rawItem) return [];
+  const result: string[] = [];
+  if (Array.isArray(rawItem.categoryNames)) {
+    rawItem.categoryNames.forEach((c) => {
+      if (c && typeof c === 'string' && c.trim()) result.push(c.trim());
+    });
+  }
+  if (Array.isArray((rawItem as any).categories)) {
+    (rawItem as any).categories.forEach((c: any) => {
+      const name = c?.name || c?.categoryName;
+      if (name && typeof name === 'string' && name.trim()) result.push(name.trim());
+    });
+  }
+  if (typeof (rawItem as any).categoryName === 'string' && (rawItem as any).categoryName.trim()) {
+    result.push((rawItem as any).categoryName.trim());
+  }
+  if (typeof (rawItem as any).category === 'string' && (rawItem as any).category.trim()) {
+    result.push((rawItem as any).category.trim());
+  }
+  return Array.from(new Set(result));
 };
 
 // ==========================================
@@ -130,7 +156,14 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
   const allAvailableItems = useMemo(() => {
     const map = new Map<
       string,
-      { id: number; name: string; foodType?: string; basePrice?: number; rawItem?: FoodItem }
+      {
+        id: number;
+        name: string;
+        foodType?: string;
+        basePrice?: number;
+        categories: string[];
+        rawItem?: FoodItem;
+      }
     >();
 
     // Catalog items
@@ -142,6 +175,7 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
         name: item.name,
         foodType: item.foodType,
         basePrice: typeof item.price === 'number' ? item.price : parseFloat(String(item.price || 0)) || 0,
+        categories: getItemCategories(item),
         rawItem: item
       });
     });
@@ -156,7 +190,8 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
             id: it.foodItemId || 0,
             name: it.foodItemName,
             foodType: it.foodType,
-            basePrice: it.unitPrice || 0
+            basePrice: it.unitPrice || 0,
+            categories: []
           });
         }
       });
@@ -165,22 +200,55 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
   }, [foodItems, orders]);
 
-  // Selected Food Item State
-  const [selectedItemName, setSelectedItemName] = useState<string>(() => {
-    return allAvailableItems.length > 0 ? allAvailableItems[0].name : '';
-  });
+  // 2. Extract All Unique Categories
+  const availableCategories = useMemo(() => {
+    const catSet = new Set<string>();
+    allAvailableItems.forEach((it) => {
+      it.categories.forEach((c) => catSet.add(c));
+    });
+    return Array.from(catSet).sort((a, b) => a.localeCompare(b));
+  }, [allAvailableItems]);
+
+  // Selected Category ('ALL' or category name)
+  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+
+  // Items filtered by the selected category
+  const categoryFilteredItems = useMemo(() => {
+    if (selectedCategory === 'ALL') {
+      return allAvailableItems;
+    }
+    const catLower = safeLower(selectedCategory);
+    return allAvailableItems.filter((it) =>
+      it.categories.some((c) => safeLower(c) === catLower)
+    );
+  }, [allAvailableItems, selectedCategory]);
+
+  // Selected Food Item State: 'ALL' means all items in current category; or specific dish name
+  const [selectedItemName, setSelectedItemName] = useState<string>('ALL');
   const [itemSearchQuery, setItemSearchQuery] = useState<string>('');
   const [isItemDropdownOpen, setIsItemDropdownOpen] = useState<boolean>(false);
 
-  // Active item object
-  const activeItemObj = useMemo(() => {
-    if (!selectedItemName) return null;
-    return allAvailableItems.find(
-      (it) => safeLower(it.name) === safeLower(selectedItemName)
-    ) || null;
-  }, [allAvailableItems, selectedItemName]);
+  // Is "All Items" currently selected?
+  const isAllItemsMode = selectedItemName === 'ALL' || selectedItemName === '';
 
-  // Variants list for the selected item
+  // Active item object when a specific food item is selected
+  const activeItemObj = useMemo(() => {
+    if (isAllItemsMode) return null;
+    return (
+      allAvailableItems.find((it) => safeLower(it.name) === safeLower(selectedItemName)) || null
+    );
+  }, [allAvailableItems, selectedItemName, isAllItemsMode]);
+
+  // Set of scoped item names when in "All Items" mode
+  const scopedItemsMap = useMemo(() => {
+    const map = new Map<string, { id: number; name: string; foodType?: string; rawItem?: FoodItem }>();
+    categoryFilteredItems.forEach((it) => {
+      map.set(safeLower(it.name), it);
+    });
+    return map;
+  }, [categoryFilteredItems]);
+
+  // Variants list for the selected single item
   const availableVariants = useMemo(() => {
     if (!activeItemObj) return [];
 
@@ -221,8 +289,10 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
   // Selected Variant ('ALL' or specific variant name)
   const [selectedVariant, setSelectedVariant] = useState<string>('ALL');
 
-  // Time Filters ('all' | 'this_month' | 'last_month' | 'this_week' | 'last_week' | 'custom')
-  const [timeFilter, setTimeFilter] = useState<'all' | 'this_month' | 'last_month' | 'this_week' | 'last_week' | 'custom'>('this_month');
+  // Time Filters ('all' | 'this_month' | 'last_month' | 'this_week' | 'last_week' | 'today' | 'yesterday' | 'custom')
+  const [timeFilter, setTimeFilter] = useState<
+    'all' | 'this_month' | 'last_month' | 'this_week' | 'last_week' | 'today' | 'yesterday' | 'custom'
+  >('this_month');
 
   const todayStr = useMemo(() => {
     const d = new Date();
@@ -253,6 +323,20 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
   // Date range resolution
   const resolvedDateRange = useMemo(() => {
     const now = new Date();
+
+    if (timeFilter === 'today') {
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+      const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+      return { start, end, label: 'Today' };
+    }
+
+    if (timeFilter === 'yesterday') {
+      const y = new Date(now);
+      y.setDate(y.getDate() - 1);
+      const start = new Date(y.getFullYear(), y.getMonth(), y.getDate(), 0, 0, 0, 0);
+      const end = new Date(y.getFullYear(), y.getMonth(), y.getDate(), 23, 59, 59, 999);
+      return { start, end, label: 'Yesterday' };
+    }
 
     if (timeFilter === 'this_week') {
       const start = new Date(now);
@@ -306,7 +390,8 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
   // CORE CALCULATION: TIME-SERIES & TOTALS
   // ==========================================
   const performanceData = useMemo(() => {
-    if (!activeItemObj) {
+    // If specific item selected but not found
+    if (!isAllItemsMode && !activeItemObj) {
       return {
         points: [] as PerformancePoint[],
         totals: {
@@ -319,19 +404,21 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
           avgSellingPrice: 0,
           orderCount: 0
         },
+        dishBreakdown: [] as DishBreakdownItem[],
         variantBreakdown: [] as any[],
         platformBreakdown: {} as Record<string, { plates: number; sales: number; profit: number }>
       };
     }
 
     const { start, end } = resolvedDateRange;
-    const targetFood = activeItemObj.rawItem;
+    const targetFood = activeItemObj?.rawItem;
 
-    // Filter matching orders
+    // Filter matching order lines
     const matchedOrderLines: Array<{
       orderDate: Date;
       dateKey: string;
       platform: string;
+      dishName: string;
       variantName: string;
       qty: number;
       sales: number;
@@ -341,6 +428,7 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
     }> = [];
 
     const varMap: Record<string, { plates: number; sales: number; kitchenRevenue: number; expenses: number; profit: number }> = {};
+    const dishMap: Record<string, { id: number; name: string; foodType: string; plates: number; sales: number; kitchenRevenue: number; expenses: number; profit: number }> = {};
     const platMap: Record<string, { plates: number; sales: number; profit: number }> = {};
 
     orders.forEach((o) => {
@@ -359,16 +447,31 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
       const commPct = app ? Number(app.commission) || 0 : 0;
 
       (o.items || []).forEach((it) => {
-        // Match food item
-        const isDishMatch =
-          (it.foodItemId && it.foodItemId === activeItemObj.id) ||
-          safeLower(it.foodItemName) === safeLower(activeItemObj.name);
+        const itFoodName = it.foodItemName || '';
+        const itFoodKey = safeLower(itFoodName);
 
-        if (!isDishMatch) return;
+        let effectiveRawItem: FoodItem | undefined = targetFood;
+        let isMatch = false;
 
-        // Match variant if specified
+        if (isAllItemsMode) {
+          // Check if this item is in the scoped category items
+          if (scopedItemsMap.has(itFoodKey)) {
+            isMatch = true;
+            effectiveRawItem = scopedItemsMap.get(itFoodKey)?.rawItem;
+          }
+        } else {
+          // Specific item match
+          isMatch = Boolean(
+            (it.foodItemId && activeItemObj && it.foodItemId === activeItemObj.id) ||
+            (activeItemObj && itFoodKey === safeLower(activeItemObj.name))
+          );
+        }
+
+        if (!isMatch) return;
+
+        // Match variant if single item and specified
         const itVarName = it.variantName || 'Standard / Base';
-        if (selectedVariant !== 'ALL' && safeLower(itVarName) !== safeLower(selectedVariant)) {
+        if (!isAllItemsMode && selectedVariant !== 'ALL' && safeLower(itVarName) !== safeLower(selectedVariant)) {
           return;
         }
 
@@ -382,14 +485,14 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
 
         // Find linked recipe ingredients / packaging for expenses
         let matchedVariant: any = null;
-        if (targetFood?.variants && Array.isArray(targetFood.variants)) {
-          matchedVariant = targetFood.variants.find(
+        if (effectiveRawItem?.variants && Array.isArray(effectiveRawItem.variants)) {
+          matchedVariant = effectiveRawItem.variants.find(
             (v) => safeLower(v.variantName || v.name) === safeLower(itVarName) || (it.variantId && v.id === it.variantId)
           );
         }
 
-        const rawIngs = matchedVariant?.ingredients || targetFood?.linkedIngredients || [];
-        const rawPkgs = matchedVariant?.packagings || targetFood?.linkedPackagings || [];
+        const rawIngs = matchedVariant?.ingredients || effectiveRawItem?.linkedIngredients || [];
+        const rawPkgs = matchedVariant?.packagings || effectiveRawItem?.linkedPackagings || [];
 
         let unitIngCost = 0;
         rawIngs.forEach((ing: any) => {
@@ -406,7 +509,7 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
           unitPkgCost = Number(matchedVariant.packagingCost) || 0;
         }
 
-        const condPercent = (targetFood?.conditions || []).reduce((sum, c) => sum + (Number(c?.percentage) || 0), 0);
+        const condPercent = (effectiveRawItem?.conditions || []).reduce((sum, c) => sum + (Number(c?.percentage) || 0), 0);
         const condCost = (unitIngCost + unitPkgCost) * (condPercent / 100);
 
         let unitTotalCost = unitIngCost + unitPkgCost + condCost;
@@ -437,6 +540,7 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
           orderDate: oDate,
           dateKey,
           platform: o.orderMode || 'Direct',
+          dishName: itFoodName,
           variantName: itVarName,
           qty,
           sales: lineSales,
@@ -445,7 +549,7 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
           profit: lineProfit
         });
 
-        // Variant aggregation
+        // Variant aggregation (when single dish)
         if (!varMap[itVarName]) {
           varMap[itVarName] = { plates: 0, sales: 0, kitchenRevenue: 0, expenses: 0, profit: 0 };
         }
@@ -455,135 +559,187 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
         varMap[itVarName].expenses += lineExpenses;
         varMap[itVarName].profit += lineProfit;
 
-        // Platform aggregation
-        const pKey = o.orderMode || 'Direct';
-        if (!platMap[pKey]) {
-          platMap[pKey] = { plates: 0, sales: 0, profit: 0 };
+        // Dish aggregation (when all items mode)
+        const dishKey = itFoodKey || 'unknown';
+        const effectiveFoodType = it.foodType || effectiveRawItem?.foodType || 'non-veg';
+        if (!dishMap[dishKey]) {
+          dishMap[dishKey] = {
+            id: it.foodItemId || effectiveRawItem?.id || 0,
+            name: itFoodName,
+            foodType: effectiveFoodType,
+            plates: 0,
+            sales: 0,
+            kitchenRevenue: 0,
+            expenses: 0,
+            profit: 0
+          };
         }
-        platMap[pKey].plates += qty;
-        platMap[pKey].sales += lineSales;
-        platMap[pKey].profit += lineProfit;
+        dishMap[dishKey].plates += qty;
+        dishMap[dishKey].sales += lineSales;
+        dishMap[dishKey].kitchenRevenue += lineKitchenRevenue;
+        dishMap[dishKey].expenses += lineExpenses;
+        dishMap[dishKey].profit += lineProfit;
+
+        // Platform aggregation
+        const platName = o.orderMode || 'Direct';
+        if (!platMap[platName]) {
+          platMap[platName] = { plates: 0, sales: 0, profit: 0 };
+        }
+        platMap[platName].plates += qty;
+        platMap[platName].sales += lineSales;
+        platMap[platName].profit += lineProfit;
       });
     });
 
-    // Grouping into points
-    const pointsMap: Record<string, PerformancePoint> = {};
+    // Determine Grouping Strategy for Time Series Line Graph
+    const timeSpanDays = Math.max(1, (end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
+    let bucketType: 'day' | 'week' | 'month' = 'day';
 
-    // If date range is bounded (not all-time), pre-populate days for smooth continuous timeline
-    if (timeFilter !== 'all' && matchedOrderLines.length > 0) {
-      const cur = new Date(start);
-      const capEnd = end > new Date() ? new Date() : end;
-
-      while (cur <= capEnd) {
-        const y = cur.getFullYear();
-        const m = String(cur.getMonth() + 1).padStart(2, '0');
-        const d = String(cur.getDate()).padStart(2, '0');
-        const k = `${y}-${m}-${d}`;
-
-        const monthName = cur.toLocaleDateString('en-US', { month: 'short' });
-        const dayNum = cur.getDate();
-        const dayWeek = cur.toLocaleDateString('en-US', { weekday: 'short' });
-
-        pointsMap[k] = {
-          key: k,
-          label: `${monthName} ${dayNum}`,
-          fullDateStr: `${dayWeek}, ${monthName} ${dayNum}, ${y}`,
-          timestamp: cur.getTime(),
-          platesSold: 0,
-          sales: 0,
-          kitchenRevenue: 0,
-          expenses: 0,
-          profit: 0,
-          orderCount: 0
-        };
-
-        cur.setDate(cur.getDate() + 1);
-      }
+    if (timeSpanDays > 90) {
+      bucketType = 'month';
+    } else if (timeSpanDays > 31) {
+      bucketType = 'week';
     }
 
-    // Populate lines into points
-    matchedOrderLines.forEach((line) => {
-      const k = line.dateKey;
-      if (!pointsMap[k]) {
-        const od = line.orderDate;
-        const monthName = od.toLocaleDateString('en-US', { month: 'short' });
-        const dayNum = od.getDate();
-        const dayWeek = od.toLocaleDateString('en-US', { weekday: 'short' });
-        pointsMap[k] = {
-          key: k,
-          label: `${monthName} ${dayNum}`,
-          fullDateStr: `${dayWeek}, ${monthName} ${dayNum}, ${od.getFullYear()}`,
-          timestamp: od.getTime(),
+    // Aggregate into Points
+    const pointsMap = new Map<string, PerformancePoint>();
+
+    matchedOrderLines.forEach((ol) => {
+      let bKey = '';
+      let bLabel = '';
+      let bFull = '';
+      let bTs = ol.orderDate.getTime();
+
+      const y = ol.orderDate.getFullYear();
+      const m = ol.orderDate.getMonth() + 1;
+      const d = ol.orderDate.getDate();
+
+      if (bucketType === 'month') {
+        bKey = `${y}-${String(m).padStart(2, '0')}`;
+        bLabel = ol.orderDate.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+        bFull = ol.orderDate.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+        bTs = new Date(y, m - 1, 1).getTime();
+      } else if (bucketType === 'week') {
+        const startOfYear = new Date(y, 0, 1);
+        const pastDays = Math.floor((ol.orderDate.getTime() - startOfYear.getTime()) / 86400000);
+        const weekNum = Math.ceil((pastDays + startOfYear.getDay() + 1) / 7);
+        bKey = `${y}-W${weekNum}`;
+        bLabel = `Wk ${weekNum}`;
+        bFull = `Week ${weekNum}, ${y}`;
+        bTs = ol.orderDate.getTime();
+      } else {
+        bKey = ol.dateKey;
+        bLabel = `${d} ${ol.orderDate.toLocaleDateString('en-IN', { month: 'short' })}`;
+        bFull = ol.orderDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+        bTs = new Date(y, m - 1, d).getTime();
+      }
+
+      if (!pointsMap.has(bKey)) {
+        pointsMap.set(bKey, {
+          key: bKey,
+          label: bLabel,
+          fullDateStr: bFull,
+          timestamp: bTs,
           platesSold: 0,
           sales: 0,
           kitchenRevenue: 0,
           expenses: 0,
           profit: 0,
           orderCount: 0
-        };
+        });
       }
 
-      pointsMap[k].platesSold += line.qty;
-      pointsMap[k].sales += line.sales;
-      pointsMap[k].kitchenRevenue += line.kitchenRevenue;
-      pointsMap[k].expenses += line.expenses;
-      pointsMap[k].profit += line.profit;
-      pointsMap[k].orderCount += 1;
+      const p = pointsMap.get(bKey)!;
+      p.platesSold += ol.qty;
+      p.sales += ol.sales;
+      p.kitchenRevenue += ol.kitchenRevenue;
+      p.expenses += ol.expenses;
+      p.profit += ol.profit;
+      p.orderCount += 1;
     });
 
-    const pointsList = Object.values(pointsMap).sort((a, b) => a.key.localeCompare(b.key));
+    // Chronologically sort points
+    const points = Array.from(pointsMap.values()).sort((a, b) => a.timestamp - b.timestamp);
 
-    // Summary totals
+    // Compute Overall Totals
     let totalPlates = 0;
     let totalSales = 0;
-    let totalKitchenRev = 0;
+    let totalKitchenRevenue = 0;
     let totalExpenses = 0;
     let totalProfit = 0;
-    let totalOrders = matchedOrderLines.length;
+    let totalOrders = 0;
 
-    pointsList.forEach((pt) => {
-      totalPlates += pt.platesSold;
-      totalSales += pt.sales;
-      totalKitchenRev += pt.kitchenRevenue;
-      totalExpenses += pt.expenses;
-      totalProfit += pt.profit;
+    matchedOrderLines.forEach((ol) => {
+      totalPlates += ol.qty;
+      totalSales += ol.sales;
+      totalKitchenRevenue += ol.kitchenRevenue;
+      totalExpenses += ol.expenses;
+      totalProfit += ol.profit;
+      totalOrders += 1;
     });
 
     const marginPct = totalSales > 0 ? Math.round((totalProfit / totalSales) * 100) : 0;
-    const avgSellingPrice = totalPlates > 0 ? Math.round((totalSales / totalPlates) * 100) / 100 : 0;
+    const avgSellingPrice = totalPlates > 0 ? Math.round(totalSales / totalPlates) : 0;
 
+    // Convert variant breakdown
     const variantBreakdown = Object.entries(varMap).map(([name, data]) => ({
       name,
-      ...data,
+      plates: data.plates,
+      sales: Math.round(data.sales),
+      kitchenRevenue: Math.round(data.kitchenRevenue),
+      expenses: Math.round(data.expenses),
+      profit: Math.round(data.profit),
       marginPct: data.sales > 0 ? Math.round((data.profit / data.sales) * 100) : 0
-    }));
+    })).sort((a, b) => b.plates - a.plates);
+
+    // Convert dish breakdown (when all items mode)
+    const dishBreakdown: DishBreakdownItem[] = Object.values(dishMap).map((d) => ({
+      id: d.id,
+      name: d.name,
+      foodType: d.foodType,
+      plates: d.plates,
+      sales: Math.round(d.sales),
+      kitchenRevenue: Math.round(d.kitchenRevenue),
+      expenses: Math.round(d.expenses),
+      profit: Math.round(d.profit),
+      marginPct: d.sales > 0 ? Math.round((d.profit / d.sales) * 100) : 0
+    })).sort((a, b) => b.sales - a.sales);
 
     return {
-      points: pointsList,
+      points,
       totals: {
         platesSold: totalPlates,
-        sales: Math.round(totalSales * 100) / 100,
-        kitchenRevenue: Math.round(totalKitchenRev * 100) / 100,
-        expenses: Math.round(totalExpenses * 100) / 100,
-        profit: Math.round(totalProfit * 100) / 100,
+        sales: Math.round(totalSales),
+        kitchenRevenue: Math.round(totalKitchenRevenue),
+        expenses: Math.round(totalExpenses),
+        profit: Math.round(totalProfit),
         marginPct,
         avgSellingPrice,
         orderCount: totalOrders
       },
+      dishBreakdown,
       variantBreakdown,
       platformBreakdown: platMap
     };
-  }, [activeItemObj, selectedVariant, resolvedDateRange, selectedPlatform, orders, deliveryAppsList]);
+  }, [
+    orders,
+    activeItemObj,
+    isAllItemsMode,
+    scopedItemsMap,
+    selectedVariant,
+    resolvedDateRange,
+    selectedPlatform,
+    deliveryAppsList
+  ]);
 
-  // ==========================================
-  // SVG GRAPH COORDINATES & BEZIER PATH GENERATION
-  // ==========================================
+  // SVG Chart Geometry Constants
   const svgW = 1000;
-  const svgH = 360;
+  const svgH = 380;
   const padLeft = 70;
-  const padRight = 35;
+  const padRight = 30;
   const padTop = 30;
-  const padBottom = 50;
+  const padBottom = 45;
+
   const chartW = svgW - padLeft - padRight;
   const chartH = svgH - padTop - padBottom;
 
@@ -591,7 +747,7 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
 
   // Maximum and Minimum values across the 4 lines
   const { minVal, chartRange } = useMemo(() => {
-    if (points.length === 0) return { maxVal: 1000, minVal: 0, chartRange: 1000 };
+    if (points.length === 0) return { minVal: 0, chartRange: 1000 };
 
     let highest = 0;
     let lowest = 0;
@@ -606,7 +762,7 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
     const floor = lowest < 0 ? Math.floor((lowest * 1.1) / 100) * 100 : 0;
     const range = ceiling - floor || 1;
 
-    return { maxVal: ceiling, minVal: floor, chartRange: range };
+    return { minVal: floor, chartRange: range };
   }, [points]);
 
   const getCoord = (idx: number, val: number) => {
@@ -635,48 +791,108 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
     return d;
   };
 
+  // Pre-calculated coordinates for the 4 lines
   const salesPoints = useMemo(() => points.map((p, i) => getCoord(i, p.sales)), [points, minVal, chartRange]);
-  const kitchenRevPoints = useMemo(() => points.map((p, i) => getCoord(i, p.kitchenRevenue)), [points, minVal, chartRange]);
+  const kitchenPoints = useMemo(() => points.map((p, i) => getCoord(i, p.kitchenRevenue)), [points, minVal, chartRange]);
   const expensesPoints = useMemo(() => points.map((p, i) => getCoord(i, p.expenses)), [points, minVal, chartRange]);
   const profitPoints = useMemo(() => points.map((p, i) => getCoord(i, p.profit)), [points, minVal, chartRange]);
 
-  const salesLinePath = useMemo(() => buildSmoothPath(salesPoints), [salesPoints]);
-  const kitchenRevLinePath = useMemo(() => buildSmoothPath(kitchenRevPoints), [kitchenRevPoints]);
-  const expensesLinePath = useMemo(() => buildSmoothPath(expensesPoints), [expensesPoints]);
-  const profitLinePath = useMemo(() => buildSmoothPath(profitPoints), [profitPoints]);
+  const salesPath = useMemo(() => buildSmoothPath(salesPoints), [salesPoints]);
+  const kitchenPath = useMemo(() => buildSmoothPath(kitchenPoints), [kitchenPoints]);
+  const expensesPath = useMemo(() => buildSmoothPath(expensesPoints), [expensesPoints]);
+  const profitPath = useMemo(() => buildSmoothPath(profitPoints), [profitPoints]);
+
+  // Y-axis grid ticks (5 steps)
+  const yTicks = useMemo(() => {
+    const ticks: { val: number; y: number }[] = [];
+    const steps = 5;
+    for (let i = 0; i <= steps; i++) {
+      const v = minVal + (chartRange / steps) * i;
+      const y = padTop + chartH - (i / steps) * chartH;
+      ticks.push({ val: Math.round(v), y });
+    }
+    return ticks;
+  }, [minVal, chartRange]);
+
+  // Food type styling helper
+  const getFoodTypeBadge = (foodType?: string) => {
+    const t = safeLower(foodType);
+    if (t === 'veg') {
+      return {
+        label: 'VEG',
+        dotColor: 'bg-emerald-500',
+        textColor: 'text-emerald-400',
+        borderColor: 'border-emerald-500/40',
+        bgColor: 'bg-emerald-950/30'
+      };
+    }
+    if (t === 'egg') {
+      return {
+        label: 'EGG',
+        dotColor: 'bg-amber-500',
+        textColor: 'text-amber-400',
+        borderColor: 'border-amber-500/40',
+        bgColor: 'bg-amber-950/30'
+      };
+    }
+    return {
+      label: 'NON-VEG',
+      dotColor: 'bg-rose-500',
+      textColor: 'text-rose-400',
+      borderColor: 'border-rose-500/40',
+      bgColor: 'bg-rose-950/30'
+    };
+  };
+
+  const itemBadge = getFoodTypeBadge(activeItemObj?.foodType);
+
+  // Active Display Name for Header
+  const activeHeaderTitle = isAllItemsMode
+    ? (selectedCategory === 'ALL' ? 'All Food Items (Overall Menu)' : `All Items in ${selectedCategory}`)
+    : selectedItemName;
 
   return (
-    <div className="bg-zinc-950 border border-zinc-900 rounded-3xl p-5 md:p-6 shadow-2xl space-y-6 animate-fade-in">
-      
+    <div className="bg-zinc-950 border border-zinc-900 rounded-3xl p-4 md:p-6 shadow-2xl space-y-6 text-zinc-100">
       {/* =========================================================================
-          HEADER & FILTERS BAR
+          HEADER & FILTERS SECTION
           ========================================================================= */}
       <div className="space-y-4 pb-5 border-b border-zinc-900">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-yellow-400/10 border border-yellow-400/20 flex items-center justify-center text-yellow-400 shadow-inner">
-              <TrendingUp className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-lg md:text-xl font-black text-white tracking-tight flex items-center gap-2">
-                Food Performance Analytics
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-yellow-400/20 text-yellow-400 border border-yellow-400/30">
-                  4-Line Graph
-                </span>
-              </h2>
-              <p className="text-xs text-zinc-400">
-                Track Profit, Gross Sales, Kitchen Net Revenue, and Dish Expenses simultaneously across time
-              </p>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2.5">
+              <span className="p-2 rounded-xl bg-yellow-400/10 border border-yellow-400/20 text-yellow-400">
+                <Activity className="w-5 h-5" />
+              </span>
+              <div>
+                <h3 className="text-xl md:text-2xl font-black text-white tracking-tight flex items-center gap-2">
+                  <span>{activeHeaderTitle}</span>
+                  {isAllItemsMode ? (
+                    <span className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border border-yellow-400/30 bg-yellow-400/10 text-yellow-300">
+                      Category: {selectedCategory === 'ALL' ? 'All Categories' : selectedCategory} ({categoryFilteredItems.length} Dishes)
+                    </span>
+                  ) : (
+                    <span
+                      className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${itemBadge.borderColor} ${itemBadge.bgColor} ${itemBadge.textColor} flex items-center gap-1`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full ${itemBadge.dotColor}`} />
+                      <span>{itemBadge.label}</span>
+                    </span>
+                  )}
+                </h3>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Performance tracking across Sales, Kitchen Revenue, Material Expenses, and Net Profit on a unified multi-line graph.
+                </p>
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {onRefresh && (
               <button
                 type="button"
                 onClick={onRefresh}
-                className="flex items-center gap-2 px-3 py-2 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white rounded-xl text-xs font-semibold border border-zinc-800 transition cursor-pointer"
-                title="Reload data"
+                disabled={isLoading}
+                className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-800 text-xs font-bold transition shadow-sm cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-yellow-400' : ''}`} />
                 <span>Refresh</span>
@@ -685,13 +901,51 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
           </div>
         </div>
 
-        {/* Filters Grid: Food Item + Variant + Time Filter + Platform */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
+        {/* =========================================================================
+            FILTERS GRID: 1. CATEGORY -> 2. FOOD ITEM (WITH "ALL ITEMS") -> 3. VARIANT -> 4. DATE -> 5. PLATFORM
+            ========================================================================= */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2">
           
-          {/* 1. Food Item Selector */}
+          {/* 1. Category Selector (FIRST) */}
+          <div>
+            <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">
+              Category:
+            </label>
+            <div className="relative">
+              <select
+                value={selectedCategory}
+                onChange={(e) => {
+                  const newCat = e.target.value;
+                  setSelectedCategory(newCat);
+                  // If current item is not in new category, reset to 'ALL'
+                  if (selectedItemName !== 'ALL') {
+                    const itemStillValid = allAvailableItems
+                      .filter((it) => newCat === 'ALL' || it.categories.some((c) => safeLower(c) === safeLower(newCat)))
+                      .some((it) => safeLower(it.name) === safeLower(selectedItemName));
+                    if (!itemStillValid) {
+                      setSelectedItemName('ALL');
+                    }
+                  }
+                }}
+                className="w-full bg-zinc-900/90 border border-zinc-800 hover:border-yellow-400/50 rounded-xl px-3.5 py-2.5 text-xs text-white font-bold outline-none cursor-pointer appearance-none truncate pr-8"
+              >
+                <option value="ALL" className="bg-zinc-900 text-white font-bold">
+                  All Categories ({availableCategories.length > 0 ? `${availableCategories.length}` : 'Menu'})
+                </option>
+                {availableCategories.map((cat) => (
+                  <option key={cat} value={cat} className="bg-zinc-900 text-white">
+                    {cat}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="w-4 h-4 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+          </div>
+
+          {/* 2. Food Item Selector (SECOND - with "All Items" option at first) */}
           <div className="relative">
             <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">
-              Select Food Item:
+              Food Item:
             </label>
             <button
               type="button"
@@ -700,7 +954,11 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
             >
               <div className="flex items-center gap-2 truncate">
                 <Tag className="w-4 h-4 text-yellow-400 flex-shrink-0" />
-                <span className="truncate">{selectedItemName || 'Select a food item...'}</span>
+                <span className="truncate">
+                  {selectedItemName === 'ALL'
+                    ? (selectedCategory === 'ALL' ? 'All Items (Entire Menu)' : `All Items in ${selectedCategory}`)
+                    : selectedItemName}
+                </span>
               </div>
               <ChevronDown className="w-4 h-4 text-zinc-400 flex-shrink-0" />
             </button>
@@ -721,10 +979,35 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
                 </div>
 
                 <div className="space-y-0.5">
-                  {allAvailableItems
+                  {/* FIRST OPTION: "All Items" */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedItemName('ALL');
+                      setSelectedVariant('ALL');
+                      setIsItemDropdownOpen(false);
+                      setItemSearchQuery('');
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs text-left transition cursor-pointer font-bold ${
+                      selectedItemName === 'ALL'
+                        ? 'bg-yellow-400 text-black font-extrabold shadow-sm'
+                        : 'text-yellow-400 hover:bg-zinc-800 bg-yellow-400/5'
+                    }`}
+                  >
+                    <span className="truncate flex items-center gap-1.5">
+                      <Sparkles className="w-3 h-3 text-yellow-400 shrink-0" />
+                      <span>{selectedCategory === 'ALL' ? 'All Items (Entire Menu)' : `All Items in ${selectedCategory}`}</span>
+                    </span>
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-zinc-900/60 font-bold shrink-0">
+                      {categoryFilteredItems.length} items
+                    </span>
+                  </button>
+
+                  {/* Food items belonging to selected category */}
+                  {categoryFilteredItems
                     .filter((it) => it.name.toLowerCase().includes(itemSearchQuery.toLowerCase()))
                     .map((it) => {
-                      const isSelected = safeLower(it.name) === safeLower(selectedItemName);
+                      const isSelected = selectedItemName !== 'ALL' && safeLower(it.name) === safeLower(selectedItemName);
                       return (
                         <button
                           key={it.id || it.name}
@@ -753,7 +1036,7 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
             )}
           </div>
 
-          {/* 2. Variant Selector */}
+          {/* 3. Variant Selector (THIRD) */}
           <div>
             <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">
               Portion / Variant:
@@ -761,37 +1044,69 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
             <div className="relative">
               <select
                 value={selectedVariant}
-                disabled={availableVariants.length === 0}
+                disabled={isAllItemsMode || availableVariants.length === 0}
                 onChange={(e) => setSelectedVariant(e.target.value)}
-                className="w-full bg-zinc-900/90 border border-zinc-800 hover:border-yellow-400/50 rounded-xl px-3.5 py-2.5 text-xs text-white font-bold outline-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed appearance-none"
+                className="w-full bg-zinc-900/90 border border-zinc-800 hover:border-yellow-400/50 rounded-xl px-3.5 py-2.5 text-xs text-white font-bold outline-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed appearance-none truncate pr-8"
               >
-                <option value="ALL" className="bg-zinc-900 text-white font-bold">
-                  All Variants {availableVariants.length > 0 ? `(${availableVariants.length})` : '(Standard)'}
-                </option>
-                {availableVariants.map((v) => (
-                  <option key={v.name} value={v.name} className="bg-zinc-900 text-white">
-                    {v.name} {v.price ? `(₹${v.price})` : ''}
+                {isAllItemsMode ? (
+                  <option value="ALL" className="bg-zinc-900 text-white font-bold">
+                    All Portions Combined
                   </option>
-                ))}
+                ) : (
+                  <>
+                    <option value="ALL" className="bg-zinc-900 text-white font-bold">
+                      All Variants {availableVariants.length > 0 ? `(${availableVariants.length})` : '(Standard)'}
+                    </option>
+                    {availableVariants.map((v) => (
+                      <option key={v.name} value={v.name} className="bg-zinc-900 text-white">
+                        {v.name} {v.price ? `(₹${v.price})` : ''}
+                      </option>
+                    ))}
+                  </>
+                )}
               </select>
               <ChevronDown className="w-4 h-4 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
           </div>
 
-          {/* 3. Platform Filter Dropdown */}
+          {/* 4. Date Range Filter (FOURTH) */}
           <div>
             <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">
-              Sales Platform:
+              Date Filter:
+            </label>
+            <div className="relative">
+              <select
+                value={timeFilter}
+                onChange={(e) => setTimeFilter(e.target.value as any)}
+                className="w-full bg-zinc-900/90 border border-zinc-800 hover:border-yellow-400/50 rounded-xl px-3.5 py-2.5 text-xs text-white font-bold outline-none cursor-pointer appearance-none truncate pr-8"
+              >
+                <option value="this_month">This Month</option>
+                <option value="last_month">Last Month</option>
+                <option value="this_week">This Week</option>
+                <option value="last_week">Last Week</option>
+                <option value="today">Today</option>
+                <option value="yesterday">Yesterday</option>
+                <option value="all">All Time</option>
+                <option value="custom">Custom Date Range...</option>
+              </select>
+              <Calendar className="w-4 h-4 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+          </div>
+
+          {/* 5. Platform Filter (FIFTH) */}
+          <div>
+            <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">
+              Platform Channel:
             </label>
             <div className="relative">
               <select
                 value={selectedPlatform}
                 onChange={(e) => setSelectedPlatform(e.target.value)}
-                className="w-full bg-zinc-900/90 border border-zinc-800 hover:border-yellow-400/50 rounded-xl px-3.5 py-2.5 text-xs text-white font-bold outline-none cursor-pointer appearance-none"
+                className="w-full bg-zinc-900/90 border border-zinc-800 hover:border-yellow-400/50 rounded-xl px-3.5 py-2.5 text-xs text-white font-bold outline-none cursor-pointer appearance-none truncate pr-8"
               >
-                <option value="ALL" className="bg-zinc-900 text-white">All Platforms</option>
+                <option value="ALL">All Platforms & Channels</option>
                 {availablePlatforms.map((plat) => (
-                  <option key={plat} value={plat} className="bg-zinc-900 text-white">
+                  <option key={plat} value={plat}>
                     {plat}
                   </option>
                 ))}
@@ -800,52 +1115,28 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
             </div>
           </div>
 
-          {/* 4. Time Range Filter */}
-          <div>
-            <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">
-              Timeframe:
-            </label>
-            <div className="relative">
-              <select
-                value={timeFilter}
-                onChange={(e) => setTimeFilter(e.target.value as any)}
-                className="w-full bg-zinc-900/90 border border-zinc-800 hover:border-yellow-400/50 rounded-xl px-3.5 py-2.5 text-xs text-white font-bold outline-none cursor-pointer appearance-none"
-              >
-                <option value="this_month" className="bg-zinc-900 text-white">This Month</option>
-                <option value="last_month" className="bg-zinc-900 text-white">Last Month</option>
-                <option value="this_week" className="bg-zinc-900 text-white">This Week</option>
-                <option value="last_week" className="bg-zinc-900 text-white">Last Week</option>
-                <option value="all" className="bg-zinc-900 text-white">All Time</option>
-                <option value="custom" className="bg-zinc-900 text-white">Custom Date Range...</option>
-              </select>
-              <ChevronDown className="w-4 h-4 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
-          </div>
         </div>
 
-        {/* Custom Date Pickers (if Custom is chosen) */}
+        {/* Custom Date Range Pickers (conditional) */}
         {timeFilter === 'custom' && (
-          <div className="flex flex-wrap items-center gap-3 p-3 bg-zinc-900/50 border border-zinc-800 rounded-xl animate-fade-in text-xs">
-            <span className="font-semibold text-zinc-400 flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-yellow-400" />
-              <span>Date Range:</span>
-            </span>
+          <div className="flex flex-wrap items-center gap-3 p-3 bg-zinc-900/60 rounded-xl border border-zinc-800/80">
+            <span className="text-xs font-bold text-zinc-400">Custom Date Range:</span>
             <div className="flex items-center gap-2">
-              <span className="text-zinc-500">From:</span>
+              <span className="text-xs text-zinc-500">From:</span>
               <input
                 type="date"
                 value={customFromDate}
                 onChange={(e) => setCustomFromDate(e.target.value)}
-                className="bg-zinc-950 border border-zinc-800 text-white font-mono px-2.5 py-1 rounded-lg outline-none focus:border-yellow-400"
+                className="bg-zinc-800 border border-zinc-700 text-white rounded-lg px-2.5 py-1 text-xs outline-none focus:border-yellow-400"
               />
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-zinc-500">To:</span>
+              <span className="text-xs text-zinc-500">To:</span>
               <input
                 type="date"
                 value={customToDate}
                 onChange={(e) => setCustomToDate(e.target.value)}
-                className="bg-zinc-950 border border-zinc-800 text-white font-mono px-2.5 py-1 rounded-lg outline-none focus:border-yellow-400"
+                className="bg-zinc-800 border border-zinc-700 text-white rounded-lg px-2.5 py-1 text-xs outline-none focus:border-yellow-400"
               />
             </div>
           </div>
@@ -853,11 +1144,11 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
       </div>
 
       {/* =========================================================================
-          TOP METRIC KPI CARDS
+          KEY SUMMARY METRICS CARDS (TOTALS ACROSS ACTIVE PERIOD)
           ========================================================================= */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         
-        {/* Card 1: Gross Sales (Yellow) */}
+        {/* Card 1: Gross Sales (Gold) */}
         <div className="p-4 rounded-2xl bg-zinc-950/80 border border-zinc-900 hover:border-yellow-400/40 transition relative overflow-hidden group">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider flex items-center gap-1.5">
@@ -868,7 +1159,7 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
               type="button"
               onClick={() => setShowSales(!showSales)}
               className="p-1 rounded text-zinc-500 hover:text-white transition"
-              title="Toggle Sales line on chart"
+              title="Toggle Gross Sales line on chart"
             >
               {showSales ? <Eye className="w-3.5 h-3.5 text-yellow-400" /> : <EyeOff className="w-3.5 h-3.5" />}
             </button>
@@ -969,219 +1260,196 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
       {/* =========================================================================
           THE UNIFIED 4-LINE MULTI-METRIC GRAPH
           ========================================================================= */}
-      <div className="bg-zinc-900/50 border border-zinc-800/80 rounded-2xl p-5 space-y-4">
-        
-        {/* Chart Header & Interactive Legend Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-800">
+      <div className="bg-zinc-950/60 border border-zinc-900 rounded-3xl p-5 md:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-zinc-900">
           <div>
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <Activity className="w-4 h-4 text-yellow-400" />
-              <span>Multi-Line Trend Performance for {selectedItemName}</span>
-              {selectedVariant !== 'ALL' && (
-                <span className="text-[11px] px-2 py-0.5 rounded-full bg-zinc-800 text-yellow-400 border border-zinc-700">
-                  {selectedVariant}
-                </span>
-              )}
-            </h3>
-            <p className="text-[11px] text-zinc-400 mt-0.5">
-              Click any legend pill below to toggle lines on/off in the graph
+            <h4 className="text-sm font-bold text-white flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-yellow-400" />
+              <span>4-Line Unified Performance Trajectory</span>
+            </h4>
+            <p className="text-xs text-zinc-500">
+              Comparing Gross Sales, Kitchen Revenue, BOM Expenses, and Net Profit across time
             </p>
           </div>
 
-          {/* Interactive Line Toggles */}
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            {/* Line 1: Sales */}
+          {/* Line Pill Toggles */}
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setShowSales(!showSales)}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer border ${
                 showSales
-                  ? 'bg-yellow-400/10 border-yellow-400/40 text-yellow-400 font-bold'
-                  : 'bg-zinc-900/60 border-zinc-800 text-zinc-500 line-through'
+                  ? 'bg-yellow-400/10 text-yellow-400 border-yellow-400/30'
+                  : 'bg-zinc-900 text-zinc-500 border-zinc-800'
               }`}
             >
-              <span className="w-2.5 h-1 rounded-full bg-yellow-400" />
+              <span className={`w-2 h-2 rounded-full ${showSales ? 'bg-yellow-400' : 'bg-zinc-600'}`} />
               <span>Sales</span>
             </button>
 
-            {/* Line 2: Kitchen Revenue */}
             <button
               type="button"
               onClick={() => setShowKitchenRevenue(!showKitchenRevenue)}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer border ${
                 showKitchenRevenue
-                  ? 'bg-sky-400/10 border-sky-400/40 text-sky-400 font-bold'
-                  : 'bg-zinc-900/60 border-zinc-800 text-zinc-500 line-through'
+                  ? 'bg-sky-400/10 text-sky-400 border-sky-400/30'
+                  : 'bg-zinc-900 text-zinc-500 border-zinc-800'
               }`}
             >
-              <span className="w-2.5 h-1 rounded-full bg-sky-400" />
-              <span>Kitchen Revenue</span>
+              <span className={`w-2 h-2 rounded-full ${showKitchenRevenue ? 'bg-sky-400' : 'bg-zinc-600'}`} />
+              <span>Kitchen Rev</span>
             </button>
 
-            {/* Line 3: Expenses */}
             <button
               type="button"
               onClick={() => setShowExpenses(!showExpenses)}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer border ${
                 showExpenses
-                  ? 'bg-rose-400/10 border-rose-400/40 text-rose-400 font-bold'
-                  : 'bg-zinc-900/60 border-zinc-800 text-zinc-500 line-through'
+                  ? 'bg-rose-400/10 text-rose-400 border-rose-400/30'
+                  : 'bg-zinc-900 text-zinc-500 border-zinc-800'
               }`}
             >
-              <span className="w-2.5 h-1 rounded-full bg-rose-400" />
+              <span className={`w-2 h-2 rounded-full ${showExpenses ? 'bg-rose-400' : 'bg-zinc-600'}`} />
               <span>Expenses</span>
             </button>
 
-            {/* Line 4: Profit */}
             <button
               type="button"
               onClick={() => setShowProfit(!showProfit)}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer border ${
                 showProfit
-                  ? 'bg-emerald-400/10 border-emerald-400/40 text-emerald-400 font-bold'
-                  : 'bg-zinc-900/60 border-zinc-800 text-zinc-500 line-through'
+                  ? 'bg-emerald-400/10 text-emerald-400 border-emerald-400/30'
+                  : 'bg-zinc-900 text-zinc-500 border-zinc-800'
               }`}
             >
-              <span className="w-2.5 h-1 rounded-full bg-emerald-400" />
+              <span className={`w-2 h-2 rounded-full ${showProfit ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
               <span>Profit</span>
             </button>
           </div>
         </div>
 
-        {/* Viewport for SVG Graph */}
         {points.length === 0 ? (
-          <div className="py-16 text-center text-zinc-500 space-y-2">
-            <ShoppingBag className="w-10 h-10 mx-auto opacity-30 text-zinc-400" />
-            <div className="text-sm font-semibold">No order data found for {selectedItemName}</div>
-            <div className="text-xs text-zinc-600 max-w-sm mx-auto">
-              Try selecting another timeframe such as &quot;All Time&quot; or selecting another food item.
-            </div>
+          <div className="py-20 text-center space-y-2">
+            <ShoppingBag className="w-10 h-10 text-zinc-600 mx-auto" />
+            <p className="text-zinc-400 text-sm font-semibold">No sales recorded for this selection</p>
+            <p className="text-zinc-600 text-xs">
+              Try selecting "All Time" or picking a different date range or platform.
+            </p>
           </div>
         ) : (
-          <div className="relative w-full overflow-x-auto">
+          <div className="relative w-full overflow-hidden select-none">
             <svg
               viewBox={`0 0 ${svgW} ${svgH}`}
-              className="w-full h-80 overflow-visible select-none"
-              onMouseLeave={() => setHoveredPointIndex(null)}
+              className="w-full h-auto overflow-visible font-mono"
             >
-              {/* Horizontal Gridlines & Y-Axis Labels */}
-              {[0, 0.25, 0.5, 0.75, 1].map((pct, idx) => {
-                const y = padTop + chartH - pct * chartH;
-                const val = minVal + pct * chartRange;
-                return (
-                  <g key={idx}>
-                    <line
-                      x1={padLeft}
-                      y1={y}
-                      x2={svgW - padRight}
-                      y2={y}
-                      stroke="#27272a"
-                      strokeDasharray="4 4"
-                      strokeWidth="1"
-                    />
-                    <text
-                      x={padLeft - 10}
-                      y={y + 4}
-                      textAnchor="end"
-                      fill="#71717a"
-                      fontSize="9.5"
-                      fontFamily="monospace"
-                      fontWeight="600"
-                    >
-                      {formatShortINR(val)}
-                    </text>
-                  </g>
-                );
-              })}
+              <defs>
+                {/* Gradients for Lines */}
+                <linearGradient id="foodSalesGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#facc15" stopOpacity="0.25" />
+                  <stop offset="100%" stopColor="#facc15" stopOpacity="0.0" />
+                </linearGradient>
+                <linearGradient id="foodProfitGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#34d399" stopOpacity="0.25" />
+                  <stop offset="100%" stopColor="#34d399" stopOpacity="0.0" />
+                </linearGradient>
+              </defs>
 
-              {/* Break-even ₹0 baseline if minVal < 0 */}
-              {minVal < 0 && (
-                <g>
+              {/* Horizontal Grid lines and Y-axis labels */}
+              {yTicks.map((t, idx) => (
+                <g key={idx}>
                   <line
                     x1={padLeft}
-                    y1={padTop + chartH - ((0 - minVal) / chartRange) * chartH}
-                    x2={svgW - padRight}
-                    y2={padTop + chartH - ((0 - minVal) / chartRange) * chartH}
-                    stroke="#e11d48"
-                    strokeDasharray="6 3"
-                    strokeWidth="1.5"
-                    opacity="0.6"
+                    y1={t.y}
+                    x2={padLeft + chartW}
+                    y2={t.y}
+                    stroke="#27272a"
+                    strokeWidth="1"
+                    strokeDasharray={t.val === 0 ? undefined : '4 4'}
                   />
                   <text
-                    x={svgW - padRight + 4}
-                    y={padTop + chartH - ((0 - minVal) / chartRange) * chartH + 3}
-                    fill="#f43f5e"
-                    fontSize="8.5"
-                    fontWeight="bold"
+                    x={padLeft - 10}
+                    y={t.y + 4}
+                    fill="#71717a"
+                    fontSize="10"
+                    textAnchor="end"
                   >
-                    ₹0
+                    {formatINR(t.val)}
                   </text>
                 </g>
-              )}
+              ))}
 
-              {/* 1. SALES LINE (Yellow #facc15) */}
-              {showSales && salesLinePath && (
+              {/* Shaded Area under Sales (if enabled) */}
+              {showSales && salesPoints.length > 1 && (
                 <path
-                  d={salesLinePath}
-                  fill="none"
-                  stroke="#facc15"
-                  strokeWidth="3.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  style={{ filter: 'drop-shadow(0 2px 8px rgba(250,204,21,0.45))' }}
+                  d={`${salesPath} L ${salesPoints[salesPoints.length - 1].x} ${padTop + chartH} L ${salesPoints[0].x} ${padTop + chartH} Z`}
+                  fill="url(#foodSalesGrad)"
                 />
               )}
 
-              {/* 2. KITCHEN REVENUE LINE (Sky Blue #38bdf8) */}
-              {showKitchenRevenue && kitchenRevLinePath && (
+              {/* Shaded Area under Net Profit (if enabled) */}
+              {showProfit && profitPoints.length > 1 && (
                 <path
-                  d={kitchenRevLinePath}
+                  d={`${profitPath} L ${profitPoints[profitPoints.length - 1].x} ${padTop + chartH} L ${profitPoints[0].x} ${padTop + chartH} Z`}
+                  fill="url(#foodProfitGrad)"
+                />
+              )}
+
+              {/* The 4 Curves */}
+              {showSales && (
+                <path
+                  d={salesPath}
                   fill="none"
-                  stroke="#38bdf8"
+                  stroke="#facc15"
                   strokeWidth="3"
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  style={{ filter: 'drop-shadow(0 2px 8px rgba(56,189,248,0.45))' }}
                 />
               )}
 
-              {/* 3. EXPENSES LINE (Coral Rose #f43f5e) */}
-              {showExpenses && expensesLinePath && (
+              {showKitchenRevenue && (
                 <path
-                  d={expensesLinePath}
+                  d={kitchenPath}
                   fill="none"
-                  stroke="#f43f5e"
+                  stroke="#38bdf8"
                   strokeWidth="2.5"
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  style={{ filter: 'drop-shadow(0 2px 6px rgba(244,63,94,0.4))' }}
                 />
               )}
 
-              {/* 4. NET PROFIT LINE (Emerald Green #10b981) */}
-              {showProfit && profitLinePath && (
+              {showExpenses && (
                 <path
-                  d={profitLinePath}
+                  d={expensesPath}
                   fill="none"
-                  stroke="#10b981"
-                  strokeWidth="3"
+                  stroke="#fb7185"
+                  strokeWidth="2.5"
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  style={{ filter: 'drop-shadow(0 2px 8px rgba(16,185,129,0.5))' }}
                 />
               )}
 
-              {/* Data Points & Interactive Hover Columns */}
+              {showProfit && (
+                <path
+                  d={profitPath}
+                  fill="none"
+                  stroke="#34d399"
+                  strokeWidth="3.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
+
+              {/* Data Node Dots & Hover Guideline */}
               {points.map((pt, i) => {
-                const isHovered = hoveredPointIndex === i;
                 const cSales = salesPoints[i];
-                const cKitchen = kitchenRevPoints[i];
-                const cExp = expensesPoints[i];
+                const cKitchen = kitchenPoints[i];
+                const cExpenses = expensesPoints[i];
                 const cProfit = profitPoints[i];
+                const isHovered = hoveredPointIndex === i;
 
                 return (
                   <g key={pt.key}>
-                    {/* Vertical guideline on hover */}
+                    {/* Hover Vertical Line */}
                     {isHovered && (
                       <line
                         x1={cSales.x}
@@ -1189,34 +1457,72 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
                         x2={cSales.x}
                         y2={padTop + chartH}
                         stroke="#e4e4e7"
-                        strokeDasharray="3 3"
                         strokeWidth="1.5"
-                        opacity="0.5"
+                        strokeDasharray="3 3"
+                        opacity="0.7"
                       />
                     )}
 
-                    {/* Node Dots on active lines when hovered */}
-                    {isHovered && showSales && (
-                      <circle cx={cSales.x} cy={cSales.y} r="5" fill="#facc15" stroke="#18181b" strokeWidth="2" />
-                    )}
-                    {isHovered && showKitchenRevenue && (
-                      <circle cx={cKitchen.x} cy={cKitchen.y} r="5" fill="#38bdf8" stroke="#18181b" strokeWidth="2" />
-                    )}
-                    {isHovered && showExpenses && (
-                      <circle cx={cExp.x} cy={cExp.y} r="5" fill="#f43f5e" stroke="#18181b" strokeWidth="2" />
-                    )}
-                    {isHovered && showProfit && (
-                      <circle cx={cProfit.x} cy={cProfit.y} r="5" fill="#10b981" stroke="#18181b" strokeWidth="2" />
+                    {/* Sales Dot */}
+                    {showSales && (
+                      <circle
+                        cx={cSales.x}
+                        cy={cSales.y}
+                        r={isHovered ? 6 : 3.5}
+                        fill="#facc15"
+                        stroke="#09090b"
+                        strokeWidth="2"
+                        className="transition-all"
+                      />
                     )}
 
-                    {/* Bottom Date Labels */}
-                    {(points.length <= 14 || i % Math.ceil(points.length / 10) === 0 || i === points.length - 1) && (
+                    {/* Kitchen Revenue Dot */}
+                    {showKitchenRevenue && (
+                      <circle
+                        cx={cKitchen.x}
+                        cy={cKitchen.y}
+                        r={isHovered ? 5.5 : 3}
+                        fill="#38bdf8"
+                        stroke="#09090b"
+                        strokeWidth="2"
+                        className="transition-all"
+                      />
+                    )}
+
+                    {/* Expenses Dot */}
+                    {showExpenses && (
+                      <circle
+                        cx={cExpenses.x}
+                        cy={cExpenses.y}
+                        r={isHovered ? 5.5 : 3}
+                        fill="#fb7185"
+                        stroke="#09090b"
+                        strokeWidth="2"
+                        className="transition-all"
+                      />
+                    )}
+
+                    {/* Profit Dot */}
+                    {showProfit && (
+                      <circle
+                        cx={cProfit.x}
+                        cy={cProfit.y}
+                        r={isHovered ? 7 : 4}
+                        fill="#34d399"
+                        stroke="#09090b"
+                        strokeWidth="2"
+                        className="transition-all"
+                      />
+                    )}
+
+                    {/* X-axis Tick Label (every step or every 2nd/3rd step if dense) */}
+                    {(points.length <= 15 || i % Math.ceil(points.length / 12) === 0 || i === points.length - 1) && (
                       <text
                         x={cSales.x}
                         y={padTop + chartH + 20}
+                        fill={isHovered ? '#ffffff' : '#71717a'}
+                        fontSize="10"
                         textAnchor="middle"
-                        fill={isHovered ? '#facc15' : '#71717a'}
-                        fontSize="9.5"
                         fontWeight={isHovered ? 'bold' : 'normal'}
                       >
                         {pt.label}
@@ -1308,14 +1614,93 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
       </div>
 
       {/* =========================================================================
-          VARIANT PERFORMANCE BREAKDOWN (IF MULTIPLE VARIANTS EXIST)
+          SECTION A: DISH-WISE BREAKDOWN (WHEN "ALL ITEMS" IS SELECTED)
           ========================================================================= */}
-      {performanceData.variantBreakdown.length > 0 && (
+      {isAllItemsMode && performanceData.dishBreakdown.length > 0 && (
+        <div className="bg-zinc-900/40 border border-zinc-900 rounded-2xl p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-zinc-900">
+            <div>
+              <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-yellow-400" />
+                <span>
+                  Dishes Performance Breakdown ({performanceData.dishBreakdown.length} Items in {selectedCategory === 'ALL' ? 'Entire Menu' : selectedCategory})
+                </span>
+              </h4>
+              <p className="text-[11px] text-zinc-500">
+                Click any dish to immediately zoom into its individual 4-line chart and portion variants.
+              </p>
+            </div>
+            <span className="text-[11px] text-zinc-500 font-mono">
+              Sorted by Sales Volume
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {performanceData.dishBreakdown.map((db, idx) => {
+              const badge = getFoodTypeBadge(db.foodType);
+              return (
+                <div
+                  key={db.name || idx}
+                  onClick={() => {
+                    setSelectedItemName(db.name);
+                    setSelectedVariant('ALL');
+                  }}
+                  className="p-3.5 rounded-xl border bg-zinc-950/60 border-zinc-800/80 hover:border-yellow-400/50 hover:bg-zinc-900/60 transition cursor-pointer space-y-2 group"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 truncate">
+                      <span className={`w-2 h-2 rounded-full ${badge.dotColor} shrink-0`} />
+                      <span className="font-bold text-white text-xs truncate group-hover:text-yellow-400 transition">
+                        {db.name}
+                      </span>
+                    </div>
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-zinc-900 text-yellow-400 font-bold shrink-0">
+                      {db.plates} Sold
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs pt-1 font-mono">
+                    <div>
+                      <span className="text-[10px] text-zinc-500 block uppercase">Sales</span>
+                      <span className="font-bold text-yellow-400">{formatINR(db.sales)}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-zinc-500 block uppercase">Kitchen Rev</span>
+                      <span className="font-bold text-sky-400">{formatINR(db.kitchenRevenue)}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-zinc-500 block uppercase">Cost</span>
+                      <span className="font-bold text-rose-400">{formatINR(db.expenses)}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-zinc-500 block uppercase">Profit</span>
+                      <span className="font-bold text-emerald-400">
+                        {formatINR(db.profit)} <span className="text-[10px]">({db.marginPct}%)</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="pt-1 border-t border-zinc-900 flex justify-end">
+                    <span className="text-[10px] font-bold text-zinc-400 group-hover:text-yellow-400 transition flex items-center gap-1">
+                      Inspect Dish &rarr;
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          SECTION B: VARIANT PERFORMANCE BREAKDOWN (WHEN A SINGLE ITEM WITH VARIANTS IS SELECTED)
+          ========================================================================= */}
+      {!isAllItemsMode && performanceData.variantBreakdown.length > 0 && (
         <div className="bg-zinc-900/40 border border-zinc-900 rounded-2xl p-5 space-y-3">
           <div className="flex items-center justify-between pb-2 border-b border-zinc-900">
             <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-yellow-400" />
-              <span>Variant-Wise Performance Comparison</span>
+              <span>Variant-Wise Performance Comparison for {selectedItemName}</span>
             </h4>
             <span className="text-[11px] text-zinc-500 font-mono">
               {performanceData.variantBreakdown.length} Portions
@@ -1374,7 +1759,7 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
           <div>
             <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
               <Clock className="w-4 h-4 text-zinc-400" />
-              <span>Interval Financial Ledger for {selectedItemName}</span>
+              <span>Interval Financial Ledger ({activeHeaderTitle})</span>
             </h4>
             <p className="text-[11px] text-zinc-500 mt-0.5">
               Detailed chronological record of Sales, Kitchen Revenue, Cost, and Profit
@@ -1428,16 +1813,8 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
                       <td className="py-2 px-3 text-right text-emerald-400 font-bold">
                         {formatINR(pt.profit)}
                       </td>
-                      <td className="py-2 px-3 text-right font-sans">
-                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                          dayMargin >= 40
-                            ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                            : dayMargin > 0
-                            ? 'bg-yellow-400/10 text-yellow-400 border border-yellow-400/20'
-                            : 'bg-zinc-800 text-zinc-400'
-                        }`}>
-                          {dayMargin}%
-                        </span>
+                      <td className="py-2 px-3 text-right text-zinc-300">
+                        {dayMargin}%
                       </td>
                     </tr>
                   );
@@ -1445,15 +1822,27 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
               )}
             </tbody>
             {points.length > 0 && (
-              <tfoot className="bg-zinc-900 text-white font-bold border-t-2 border-zinc-700 text-xs font-mono">
+              <tfoot className="border-t border-zinc-700 bg-zinc-950 font-mono font-bold">
                 <tr>
-                  <td className="py-2.5 px-3 font-sans">Grand Total</td>
-                  <td className="py-2.5 px-3 text-center">{performanceData.totals.platesSold}</td>
-                  <td className="py-2.5 px-3 text-right text-yellow-400">{formatINR(performanceData.totals.sales)}</td>
-                  <td className="py-2.5 px-3 text-right text-sky-400">{formatINR(performanceData.totals.kitchenRevenue)}</td>
-                  <td className="py-2.5 px-3 text-right text-rose-400">{formatINR(performanceData.totals.expenses)}</td>
-                  <td className="py-2.5 px-3 text-right text-emerald-400">{formatINR(performanceData.totals.profit)}</td>
-                  <td className="py-2.5 px-3 text-right font-sans text-emerald-400">
+                  <td className="py-3 px-3 text-white uppercase text-[11px] font-sans">
+                    Aggregated Period Total
+                  </td>
+                  <td className="py-3 px-3 text-center text-zinc-200">
+                    {performanceData.totals.platesSold}
+                  </td>
+                  <td className="py-3 px-3 text-right text-yellow-400">
+                    {formatINR(performanceData.totals.sales)}
+                  </td>
+                  <td className="py-3 px-3 text-right text-sky-400">
+                    {formatINR(performanceData.totals.kitchenRevenue)}
+                  </td>
+                  <td className="py-3 px-3 text-right text-rose-400">
+                    {formatINR(performanceData.totals.expenses)}
+                  </td>
+                  <td className="py-3 px-3 text-right text-emerald-400">
+                    {formatINR(performanceData.totals.profit)}
+                  </td>
+                  <td className="py-3 px-3 text-right text-emerald-400">
                     {performanceData.totals.marginPct}%
                   </td>
                 </tr>
@@ -1462,7 +1851,6 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
           </table>
         </div>
       </div>
-
     </div>
   );
 };
