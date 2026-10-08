@@ -28,4 +28,7 @@ public class PackagingResponse {
     private Double priceDiff;
     private Double pricePercentChange;
     private String priceTrend;
+    private Double stockReminder;
+    private Boolean alarmDismissed;
+    private Boolean isCover;
 }

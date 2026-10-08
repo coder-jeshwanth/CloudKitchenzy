@@ -28,6 +28,9 @@ public class OrderResponse {
     private String customerAddress;
     private Double deliveryCharge;
     private Double restaurantDeliveryCharge;
+    private Long coverPackagingId;
+    private String coverPackagingName;
+    private Double coverPackagingPrice;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     private List<OrderItemDto> items;

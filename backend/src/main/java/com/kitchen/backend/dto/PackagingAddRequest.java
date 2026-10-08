@@ -17,4 +17,6 @@ public class PackagingAddRequest {
     private Double pricePerPiece;
     private String isCustomDate;
     private String timestamp;
+    private Double stockReminder;
+    private Boolean isCover;
 }

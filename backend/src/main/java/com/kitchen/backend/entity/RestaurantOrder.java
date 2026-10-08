@@ -66,6 +66,15 @@ public class RestaurantOrder {
     @Builder.Default
     private Double restaurantDeliveryCharge = 0.0;
 
+    @Column(name = "cover_packaging_id")
+    private Long coverPackagingId;
+
+    @Column(name = "cover_packaging_name")
+    private String coverPackagingName;
+
+    @Column(name = "cover_packaging_price")
+    private Double coverPackagingPrice;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 

@@ -39,6 +39,9 @@ public class PackagingServiceImpl implements PackagingService {
     @Autowired
     private com.kitchen.backend.service.KitchenContextService kitchenContextService;
 
+    @Autowired
+    private com.kitchen.backend.repository.PackagingAlarmSettingRepository packagingAlarmSettingRepository;
+
     @Override
     @Transactional
     public ApiResponse addPackaging(PackagingAddRequest request, MultipartFile image) {
@@ -79,6 +82,7 @@ public class PackagingServiceImpl implements PackagingService {
                     .totalPurchased(0.0)
                     .totalUsed(0.0)
                     .isActive(true)
+                    .isCover(request.getIsCover() != null ? request.getIsCover() : false)
                     .imageUrl(imageUrl)
                     .build();
 
@@ -111,6 +115,16 @@ public class PackagingServiceImpl implements PackagingService {
         savedItem.setPricePerPiece(pricePerPiece);
         savedItem.setTotalPurchased(totalPurchasedUnits);
         savedItem.setCurrentStock(Math.max(0.0, totalPurchasedUnits - totalUsedUnits));
+        if (request.getIsCover() != null) {
+            savedItem.setIsCover(request.getIsCover());
+        }
+        if (request.getStockReminder() != null) {
+            savedItem.setStockReminder(request.getStockReminder());
+        }
+        if (savedItem.getCurrentStock() != null && savedItem.getStockReminder() != null
+                && savedItem.getCurrentStock() > savedItem.getStockReminder()) {
+            savedItem.setAlarmDismissed(false);
+        }
         if (imageUrl != null) {
             savedItem.setImageUrl(imageUrl);
         }
@@ -149,6 +163,18 @@ public class PackagingServiceImpl implements PackagingService {
         }
         if (request.getIsActive() != null) {
             item.setIsActive(request.getIsActive());
+        }
+        if (request.getStockReminder() != null) {
+            item.setStockReminder(request.getStockReminder());
+            if (item.getCurrentStock() != null && item.getCurrentStock() > request.getStockReminder()) {
+                item.setAlarmDismissed(false);
+            }
+        }
+        if (request.getAlarmDismissed() != null) {
+            item.setAlarmDismissed(request.getAlarmDismissed());
+        }
+        if (request.getIsCover() != null) {
+            item.setIsCover(request.getIsCover());
         }
 
         if (image != null && !image.isEmpty()) {
@@ -274,6 +300,9 @@ public class PackagingServiceImpl implements PackagingService {
                     .priceDiff(priceDiff)
                     .pricePercentChange(pricePercentChange)
                     .priceTrend(priceTrend)
+                    .stockReminder(item.getStockReminder())
+                    .alarmDismissed(item.getAlarmDismissed())
+                    .isCover(item.getIsCover() != null ? item.getIsCover() : false)
                     .build();
         }).collect(Collectors.toList());
     }
@@ -438,5 +467,125 @@ public class PackagingServiceImpl implements PackagingService {
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to save packaging image: " + e.getMessage());
         }
+    }
+
+    @Override
+    @Transactional
+    public ApiResponse uploadAlarmAudio(MultipartFile audioFile) {
+        if (audioFile == null || audioFile.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Audio file is required");
+        }
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        try {
+            File uploadDirFile = new File("../frontend/public/uploads/audio/").getAbsoluteFile();
+            if (!uploadDirFile.exists()) {
+                uploadDirFile.mkdirs();
+            }
+
+            String originalFilename = audioFile.getOriginalFilename();
+            String fileExtension = "";
+            if (originalFilename != null && originalFilename.contains(".")) {
+                fileExtension = originalFilename.substring(originalFilename.lastIndexOf("."));
+            }
+            String filename = "alarm-" + UUID.randomUUID().toString() + fileExtension;
+            File destinationFile = new File(uploadDirFile, filename).getAbsoluteFile();
+
+            try (InputStream in = audioFile.getInputStream()) {
+                Files.copy(in, destinationFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+
+            // Also copy to root frontend/public/uploads/audio if exists
+            File rootUploads = new File("frontend/public/uploads/audio/").getAbsoluteFile();
+            if (rootUploads.exists() && !rootUploads.equals(uploadDirFile)) {
+                try (InputStream in2 = audioFile.getInputStream()) {
+                    File rootDestFile = new File(rootUploads, filename).getAbsoluteFile();
+                    Files.copy(in2, rootDestFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                } catch (Exception ignored) {}
+            }
+
+            String audioUrl = "/uploads/audio/" + filename;
+
+            // Save / Update in DB
+            com.kitchen.backend.entity.PackagingAlarmSetting setting = packagingAlarmSettingRepository.findByKitchenId(kitchenId)
+                    .orElse(com.kitchen.backend.entity.PackagingAlarmSetting.builder().kitchenId(kitchenId).build());
+
+            setting.setAudioUrl(audioUrl);
+            setting.setAudioOriginalName(originalFilename != null ? originalFilename : filename);
+            setting.setIsEnabled(true);
+            setting.setUpdatedAt(LocalDateTime.now());
+            packagingAlarmSettingRepository.save(setting);
+
+            return new ApiResponse(200, audioUrl);
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to save alarm music: " + e.getMessage());
+        }
+    }
+
+    @Override
+    public PackagingAlarmActiveResponse getActiveAlarms() {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        com.kitchen.backend.entity.PackagingAlarmSetting setting = packagingAlarmSettingRepository.findByKitchenId(kitchenId).orElse(null);
+
+        // If setting is disabled, no alarm
+        if (setting != null && Boolean.FALSE.equals(setting.getIsEnabled())) {
+            return PackagingAlarmActiveResponse.builder()
+                    .hasAlarm(false)
+                    .audioUrl(setting.getAudioUrl())
+                    .audioOriginalName(setting.getAudioOriginalName())
+                    .alertItems(List.of())
+                    .build();
+        }
+
+        List<PackagingItem> items = packagingItemRepository.findByKitchenIdOrderByCreatedAtDesc(kitchenId);
+
+        List<PackagingAlarmItemDto> alertItems = items.stream()
+                .filter(it -> Boolean.TRUE.equals(it.getIsActive()))
+                .filter(it -> it.getStockReminder() != null && it.getStockReminder() > 0)
+                .filter(it -> it.getCurrentStock() != null && it.getCurrentStock() <= it.getStockReminder())
+                .filter(it -> it.getAlarmDismissed() == null || !it.getAlarmDismissed())
+                .map(it -> PackagingAlarmItemDto.builder()
+                        .id(it.getId())
+                        .name(it.getName())
+                        .currentStock(it.getCurrentStock())
+                        .stockReminder(it.getStockReminder())
+                        .unitType(it.getUnitType())
+                        .imageUrl(it.getImageUrl())
+                        .build())
+                .collect(Collectors.toList());
+
+        boolean hasAlarm = !alertItems.isEmpty();
+        String audioUrl = setting != null ? setting.getAudioUrl() : null;
+        String origName = setting != null ? setting.getAudioOriginalName() : null;
+
+        return PackagingAlarmActiveResponse.builder()
+                .hasAlarm(hasAlarm)
+                .audioUrl(audioUrl)
+                .audioOriginalName(origName)
+                .alertItems(alertItems)
+                .build();
+    }
+
+    @Override
+    @Transactional
+    public ApiResponse acknowledgeAlarm(PackagingAlarmAcknowledgeRequest request) {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        List<PackagingItem> items = packagingItemRepository.findByKitchenIdOrderByCreatedAtDesc(kitchenId);
+
+        List<Long> targetIds = (request != null && request.getItemIds() != null && !request.getItemIds().isEmpty())
+                ? request.getItemIds()
+                : items.stream()
+                        .filter(it -> it.getStockReminder() != null && it.getCurrentStock() != null && it.getCurrentStock() <= it.getStockReminder())
+                        .map(PackagingItem::getId)
+                        .collect(Collectors.toList());
+
+        for (PackagingItem it : items) {
+            if (targetIds.contains(it.getId())) {
+                it.setAlarmDismissed(true);
+                it.setUpdatedAt(LocalDateTime.now());
+                packagingItemRepository.save(it);
+            }
+        }
+
+        return new ApiResponse(200, "Packaging stock alarm acknowledged successfully");
     }
 }

@@ -96,4 +96,19 @@ public class PackagingController {
     public ResponseEntity<ApiResponse> deletePackaging(@PathVariable("id") Long id) {
         return ResponseEntity.ok(packagingService.deletePackaging(id));
     }
+
+    @PostMapping(value = "/alarm/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse> uploadAlarmAudio(@RequestPart("file") MultipartFile file) {
+        return ResponseEntity.ok(packagingService.uploadAlarmAudio(file));
+    }
+
+    @GetMapping("/alarm/active")
+    public ResponseEntity<PackagingAlarmActiveResponse> getActiveAlarms() {
+        return ResponseEntity.ok(packagingService.getActiveAlarms());
+    }
+
+    @PostMapping("/alarm/acknowledge")
+    public ResponseEntity<ApiResponse> acknowledgeAlarm(@RequestBody(required = false) PackagingAlarmAcknowledgeRequest request) {
+        return ResponseEntity.ok(packagingService.acknowledgeAlarm(request));
+    }
 }

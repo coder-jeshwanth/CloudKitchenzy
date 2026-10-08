@@ -42,6 +42,7 @@ import ReportingComponent from './component/Reporting';
 import InvestMoreComponent from './component/InvestMore';
 import FoodPayStreakComponent from './component/FoodPayStreak';
 import DailyExpensesComponent from './component/DailyExpenses';
+import PackagingAlarmNotificationModal from './component/PackagingAlarmNotificationModal';
 import { sendOtp, verifyOtp, completeOnboarding, fetchCurrentKitchen } from './apiConfig';
 
 // Type definitions
@@ -1039,6 +1040,9 @@ function App() {
           </div>
         </div>
       )}
+
+      {/* Global Packaging Low Stock Alarm Modal */}
+      {isLoggedIn && <PackagingAlarmNotificationModal />}
 
     </div>
   );

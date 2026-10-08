@@ -15,4 +15,7 @@ public interface PackagingService {
     PackagingContainerHistoryResponse getContainerHistory(Long id);
     List<PackagingPurchaseResponse> getAllPurchases();
     ApiResponse reportDamage(PackagingDamageRequest request);
+    ApiResponse uploadAlarmAudio(MultipartFile audioFile);
+    PackagingAlarmActiveResponse getActiveAlarms();
+    ApiResponse acknowledgeAlarm(PackagingAlarmAcknowledgeRequest request);
 }

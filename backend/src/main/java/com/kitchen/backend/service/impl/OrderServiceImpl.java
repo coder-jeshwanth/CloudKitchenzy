@@ -117,12 +117,28 @@ public class OrderServiceImpl implements OrderService {
                 .customerAddress(request.getCustomerAddress())
                 .deliveryCharge(request.getDeliveryCharge() != null ? request.getDeliveryCharge() : 0.0)
                 .restaurantDeliveryCharge(request.getRestaurantDeliveryCharge() != null ? request.getRestaurantDeliveryCharge() : 0.0)
+                .coverPackagingId(request.getCoverPackagingId())
+                .coverPackagingName(request.getCoverPackagingName())
+                .coverPackagingPrice(request.getCoverPackagingPrice())
                 .createdAt(orderDateTime)
                 .updatedAt(orderDateTime)
                 .orderItems(new ArrayList<>())
                 .build();
 
         RestaurantOrder savedOrder = orderRepository.save(order);
+
+        // Deduct cover packaging stock if a cover is selected
+        if (request.getCoverPackagingId() != null) {
+            PackagingItem coverItem = packagingItemRepository.findById(request.getCoverPackagingId()).orElse(null);
+            if (coverItem != null) {
+                double currentStock = coverItem.getCurrentStock() != null ? coverItem.getCurrentStock() : 0.0;
+                double totalUsed = coverItem.getTotalUsed() != null ? coverItem.getTotalUsed() : 0.0;
+                coverItem.setCurrentStock(Math.max(0.0, currentStock - 1.0));
+                coverItem.setTotalUsed(totalUsed + 1.0);
+                coverItem.setUpdatedAt(orderDateTime);
+                packagingItemRepository.save(coverItem);
+            }
+        }
 
         if (request.getItems() != null && !request.getItems().isEmpty()) {
             for (OrderItemDto itemDto : request.getItems()) {
@@ -511,6 +527,16 @@ public class OrderServiceImpl implements OrderService {
                 restorePackaging(item);
             }
         }
+        if (order.getCoverPackagingId() != null) {
+            PackagingItem coverItem = packagingItemRepository.findById(order.getCoverPackagingId()).orElse(null);
+            if (coverItem != null) {
+                double currentStock = coverItem.getCurrentStock() != null ? coverItem.getCurrentStock() : 0.0;
+                double totalUsed = coverItem.getTotalUsed() != null ? coverItem.getTotalUsed() : 0.0;
+                coverItem.setCurrentStock(currentStock + 1.0);
+                coverItem.setTotalUsed(Math.max(0.0, totalUsed - 1.0));
+                packagingItemRepository.save(coverItem);
+            }
+        }
 
         // 2. Delete outgoing inventory records linked to this order to restore inventory stock without logging transaction
         List<OutGoingInventory> linkedOutgoing = outGoingInventoryRepository.findByOrderId(order.getId());
@@ -570,6 +596,9 @@ public class OrderServiceImpl implements OrderService {
                 .customerAddress(order.getCustomerAddress())
                 .deliveryCharge(order.getDeliveryCharge() != null ? order.getDeliveryCharge() : 0.0)
                 .restaurantDeliveryCharge(order.getRestaurantDeliveryCharge() != null ? order.getRestaurantDeliveryCharge() : 0.0)
+                .coverPackagingId(order.getCoverPackagingId())
+                .coverPackagingName(order.getCoverPackagingName())
+                .coverPackagingPrice(order.getCoverPackagingPrice())
                 .createdAt(order.getCreatedAt())
                 .updatedAt(order.getUpdatedAt())
                 .items(itemDtos)

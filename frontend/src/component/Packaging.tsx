@@ -19,7 +19,12 @@ import {
   Calendar,
   AlertTriangle,
   SlidersHorizontal,
-  RotateCcw
+  RotateCcw,
+  Bell,
+  Volume2,
+  Play,
+  Pause,
+  Music
 } from 'lucide-react';
 import {
   fetchPackagingAll,
@@ -29,7 +34,9 @@ import {
   updatePackaging,
   togglePackagingStatus,
   deletePackaging,
-  reportPackagingDamage
+  reportPackagingDamage,
+  uploadPackagingAlarmAudio,
+  fetchActivePackagingAlarms
 } from '../apiConfig';
 
 export interface PackagingItem {
@@ -49,6 +56,9 @@ export interface PackagingItem {
   priceDiff?: number | null;
   pricePercentChange?: number | null;
   priceTrend?: 'increased' | 'decreased' | 'unchanged' | 'none';
+  stockReminder?: number | null;
+  alarmDismissed?: boolean;
+  isCover?: boolean;
 }
 
 export interface PackagingStats {
@@ -121,6 +131,7 @@ const PackagingComponent: React.FC = () => {
   const [formTotalPrice, setFormTotalPrice] = useState<string>('');
   const [formImageFile, setFormImageFile] = useState<File | null>(null);
   const [formImagePreview, setFormImagePreview] = useState<string>('');
+  const [formIsCover, setFormIsCover] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   // Report Damage Modal States
@@ -137,8 +148,20 @@ const PackagingComponent: React.FC = () => {
   const [editingItem, setEditingItem] = useState<PackagingItem | null>(null);
   const [editName, setEditName] = useState<string>('');
   const [editIsActive, setEditIsActive] = useState<boolean>(true);
+  const [editIsCover, setEditIsCover] = useState<boolean>(false);
   const [editImageFile, setEditImageFile] = useState<File | null>(null);
   const [editImagePreview, setEditImagePreview] = useState<string>('');
+  const [editStockReminder, setEditStockReminder] = useState<string>('');
+
+  // Set Alarm Modal States
+  const [isAlarmModalOpen, setIsAlarmModalOpen] = useState<boolean>(false);
+  const [alarmAudioFile, setAlarmAudioFile] = useState<File | null>(null);
+  const [alarmAudioPreviewUrl, setAlarmAudioPreviewUrl] = useState<string>('');
+  const [currentSavedAudioUrl, setCurrentSavedAudioUrl] = useState<string>('');
+  const [currentSavedAudioName, setCurrentSavedAudioName] = useState<string>('');
+  const [isPlayingPreview, setIsPlayingPreview] = useState<boolean>(false);
+  const [isUploadingAlarm, setIsUploadingAlarm] = useState<boolean>(false);
+  const audioPreviewRef = useRef<HTMLAudioElement | null>(null);
 
   // History Modal States
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState<boolean>(false);
@@ -203,6 +226,7 @@ const PackagingComponent: React.FC = () => {
 
   useEffect(() => {
     loadData();
+    loadAlarmSettings();
   }, []);
 
   // Auto-rotate selected item in Card 2 carousel
@@ -344,7 +368,8 @@ const PackagingComponent: React.FC = () => {
       totalPrice: parsedTotalPrice,
       pricePerPiece: calculatedPricePerPiece,
       isCustomDate: formUseCustomDate ? 'true' : 'false',
-      timestamp: formUseCustomDate ? formCustomDate : undefined
+      timestamp: formUseCustomDate ? formCustomDate : undefined,
+      isCover: formIsCover
     };
 
     setIsSubmitting(true);
@@ -364,6 +389,7 @@ const PackagingComponent: React.FC = () => {
       setFormCustomDate(new Date().toISOString().split('T')[0]);
       setFormImageFile(null);
       setFormImagePreview('');
+      setFormIsCover(false);
       setIsAddModalOpen(false);
 
       await loadData();
@@ -435,8 +461,12 @@ const PackagingComponent: React.FC = () => {
     setEditingItem(item);
     setEditName(item.name);
     setEditIsActive(item.isActive);
+    setEditIsCover(item.isCover || false);
     setEditImageFile(null);
     setEditImagePreview(item.imageUrl || '');
+    setEditStockReminder(
+      item.stockReminder !== undefined && item.stockReminder !== null ? String(item.stockReminder) : ''
+    );
     setIsEditModalOpen(true);
   };
 
@@ -450,9 +480,12 @@ const PackagingComponent: React.FC = () => {
       return;
     }
 
+    const parsedReminder = editStockReminder.trim() !== '' ? parseFloat(editStockReminder) : null;
     const payload = {
       name: editName.trim(),
-      isActive: editIsActive
+      isActive: editIsActive,
+      isCover: editIsCover,
+      stockReminder: parsedReminder !== null && !isNaN(parsedReminder) ? parsedReminder : null
     };
 
     setIsSubmitting(true);
@@ -462,10 +495,76 @@ const PackagingComponent: React.FC = () => {
       setIsEditModalOpen(false);
       setEditingItem(null);
       await loadData();
+      window.dispatchEvent(new Event('packaging-stock-updated'));
     } catch (err: any) {
       triggerToast(err.message || 'Failed to update packaging');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  // Load Saved Alarm Settings
+  const loadAlarmSettings = async () => {
+    try {
+      const data = await fetchActivePackagingAlarms();
+      if (data && data.audioUrl) {
+        setCurrentSavedAudioUrl(data.audioUrl);
+        setCurrentSavedAudioName(data.audioOriginalName || 'Custom Alarm Audio');
+      }
+    } catch (e) {
+      // Ignore
+    }
+  };
+
+  const handleAlarmFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      if (audioPreviewRef.current) {
+        audioPreviewRef.current.pause();
+        setIsPlayingPreview(false);
+      }
+      setAlarmAudioFile(file);
+      const url = URL.createObjectURL(file);
+      setAlarmAudioPreviewUrl(url);
+    }
+  };
+
+  const togglePlayAudioPreview = () => {
+    if (!audioPreviewRef.current) return;
+    if (isPlayingPreview) {
+      audioPreviewRef.current.pause();
+      setIsPlayingPreview(false);
+    } else {
+      audioPreviewRef.current.play().then(() => {
+        setIsPlayingPreview(true);
+      }).catch((err) => {
+        console.error('Audio play error:', err);
+      });
+    }
+  };
+
+  const handleSaveAlarmAudio = async () => {
+    if (!alarmAudioFile) {
+      triggerToast('Please select an audio file to upload first!');
+      return;
+    }
+    setIsUploadingAlarm(true);
+    try {
+      const res = await uploadPackagingAlarmAudio(alarmAudioFile);
+      triggerToast('Alarm sound uploaded and saved to DB successfully!');
+      setCurrentSavedAudioUrl(res.message || '');
+      setCurrentSavedAudioName(alarmAudioFile.name);
+      setIsAlarmModalOpen(false);
+      if (audioPreviewRef.current) {
+        audioPreviewRef.current.pause();
+        setIsPlayingPreview(false);
+      }
+      setAlarmAudioFile(null);
+      setAlarmAudioPreviewUrl('');
+    } catch (err: any) {
+      triggerToast(err.message || 'Failed to upload alarm audio');
+    } finally {
+      setIsUploadingAlarm(false);
     }
   };
 
@@ -819,6 +918,27 @@ const PackagingComponent: React.FC = () => {
             )}
           </button>
 
+          {/* Set Alarm Trigger Button */}
+          <button
+            type="button"
+            onClick={() => {
+              setIsAlarmModalOpen(true);
+              loadAlarmSettings();
+            }}
+            className={`px-4 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 border transition cursor-pointer shadow-sm ${
+              currentSavedAudioUrl
+                ? 'bg-amber-400/10 border-amber-500/50 text-amber-400 hover:bg-amber-400/20'
+                : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-800'
+            }`}
+            title="Set Packaging Low Stock Alarm Tone"
+          >
+            <Bell className="w-4 h-4 text-amber-400" />
+            <span>Set Alarm</span>
+            {currentSavedAudioUrl && (
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" title="Custom alarm audio active in DB" />
+            )}
+          </button>
+
           {/* Active Filter Quick Badges / Reset button */}
           {activeFiltersCount > 0 && (
             <div className="flex items-center gap-2">
@@ -919,7 +1039,8 @@ const PackagingComponent: React.FC = () => {
               <tbody className="divide-y divide-zinc-900 text-sm font-medium">
                 {sortedFilteredItems.length > 0 ? (
                   sortedFilteredItems.map((item, idx) => {
-                    const isLowStock = item.currentStock <= 30;
+                    const reminderLimit = item.stockReminder !== undefined && item.stockReminder !== null ? item.stockReminder : 30;
+                    const isLowStock = item.currentStock <= reminderLimit;
                     return (
                       <tr key={item.id} className="hover:bg-zinc-900/30 transition-colors">
                         
@@ -955,7 +1076,14 @@ const PackagingComponent: React.FC = () => {
 
                         {/* Container Name */}
                         <td className="px-6 py-4">
-                          <div className="font-bold text-white tracking-wide">{item.name}</div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-white tracking-wide">{item.name}</span>
+                            {item.isCover && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-cyan-400/15 text-cyan-300 border border-cyan-400/30 shadow-sm" title="Cover Packaging Item">
+                                Cover
+                              </span>
+                            )}
+                          </div>
                           <div className="text-xs text-zinc-400 font-mono mt-0.5">
                             Batch: {item.unitSize} {item.unitType} (₹{item.totalPrice})
                           </div>
@@ -1016,14 +1144,21 @@ const PackagingComponent: React.FC = () => {
 
                         {/* Current Stock */}
                         <td className="px-6 py-4 text-center font-mono">
-                          <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${
-                            isLowStock
-                              ? 'bg-red-500/10 text-red-400 border border-red-500/30 animate-pulse'
-                              : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
-                          }`}>
-                            {isLowStock && <AlertCircle className="w-3.5 h-3.5" />}
-                            <span>{item.currentStock} {item.unitType}</span>
-                          </span>
+                          <div className="flex flex-col items-center gap-1">
+                            <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${
+                              isLowStock
+                                ? 'bg-red-500/10 text-red-400 border border-red-500/30 animate-pulse'
+                                : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
+                            }`}>
+                              {isLowStock && <AlertCircle className="w-3.5 h-3.5" />}
+                              <span>{item.currentStock} {item.unitType}</span>
+                            </span>
+                            {item.stockReminder !== undefined && item.stockReminder !== null && (
+                              <span className="text-[10px] text-zinc-400 font-medium">
+                                Alert ≤ {item.stockReminder}
+                              </span>
+                            )}
+                          </div>
                         </td>
 
                         {/* Is Active Toggle Switch */}
@@ -1593,6 +1728,29 @@ const PackagingComponent: React.FC = () => {
                 </div>
               </div>
 
+              {/* Is This Cover? Toggle Switch */}
+              <div className="p-3.5 bg-zinc-900/60 border border-zinc-800/80 rounded-xl flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-bold text-white block">is this cover ?</span>
+                  <span className="text-[11px] text-zinc-400">Mark if this packaging container serves as a cover/lid</span>
+                </div>
+                
+                <button
+                  type="button"
+                  onClick={() => setFormIsCover(!formIsCover)}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none cursor-pointer ${
+                    formIsCover ? 'bg-cyan-400' : 'bg-zinc-800'
+                  }`}
+                  title={formIsCover ? 'Cover container: YES' : 'Cover container: NO'}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-black transition-transform ${
+                      formIsCover ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
               {/* Actions */}
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-zinc-900">
                 <button
@@ -1809,6 +1967,31 @@ const PackagingComponent: React.FC = () => {
                 />
               </div>
 
+              {/* Stock Remainder */}
+              <div>
+                <label className="block text-xs font-bold text-zinc-300 uppercase tracking-wider mb-2 flex items-center justify-between">
+                  <span>Stock Remainder</span>
+                  <span className="text-[10px] text-amber-400 font-mono">Alarm Threshold</span>
+                </label>
+                <div className="relative">
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    placeholder="Enter stock remainder threshold..."
+                    value={editStockReminder}
+                    onChange={(e) => setEditStockReminder(e.target.value)}
+                    className="w-full bg-zinc-900 border border-zinc-800 focus:border-yellow-400 text-white rounded-xl pl-4 pr-16 py-2.5 text-sm focus:outline-none focus:ring-1 focus:ring-yellow-400 font-medium placeholder-zinc-600"
+                  />
+                  <span className="absolute right-3.5 top-2.5 text-xs text-zinc-500 font-mono">
+                    {editingItem?.unitType || 'Units'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-500 mt-1">
+                  Triggers alarm music & notification modal when stock &le; this number.
+                </p>
+              </div>
+
               {/* Update Container Image */}
               <div>
                 <label className="block text-xs font-bold text-zinc-300 uppercase tracking-wider mb-2">
@@ -1864,6 +2047,29 @@ const PackagingComponent: React.FC = () => {
                   <span
                     className={`inline-block h-4 w-4 transform rounded-full bg-black transition-transform ${
                       editIsActive ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* Is This Cover? Toggle Switch */}
+              <div className="p-3 bg-zinc-900/60 border border-zinc-800/80 rounded-xl flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-bold text-white block">is this cover ?</span>
+                  <span className="text-[11px] text-zinc-400">Mark if this packaging container serves as a cover/lid</span>
+                </div>
+                
+                <button
+                  type="button"
+                  onClick={() => setEditIsCover(!editIsCover)}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none cursor-pointer ${
+                    editIsCover ? 'bg-cyan-400' : 'bg-zinc-800'
+                  }`}
+                  title={editIsCover ? 'Cover container: YES' : 'Cover container: NO'}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-black transition-transform ${
+                      editIsCover ? 'translate-x-6' : 'translate-x-1'
                     }`}
                   />
                 </button>
@@ -2052,7 +2258,181 @@ const PackagingComponent: React.FC = () => {
         </div>
       )}
 
-      {/* ================= 9. FULL IMAGE PREVIEW LIGHTBOX ================= */}
+      {/* ================= 9. SET ALARM MODAL ================= */}
+      {isAlarmModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
+          <div className="relative w-full max-w-lg bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl p-6 space-y-6 max-h-[90vh] overflow-y-auto">
+            
+            {/* Header */}
+            <div className="flex items-center justify-between pb-4 border-b border-zinc-900">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-400/10 border border-amber-400/20 flex items-center justify-center text-amber-400">
+                  <Bell className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-xl font-bold text-white tracking-wide">Set Alarm Music</h3>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Upload audio played when packaging stock drops &le; stock reminder
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (audioPreviewRef.current) {
+                    audioPreviewRef.current.pause();
+                    setIsPlayingPreview(false);
+                  }
+                  setIsAlarmModalOpen(false);
+                }}
+                className="text-zinc-400 hover:text-white p-1.5 hover:bg-zinc-900 rounded-lg transition focus:outline-none cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Currently Active Alarm Audio in DB (if any) */}
+            {currentSavedAudioUrl && (
+              <div className="p-4 bg-zinc-900/60 border border-zinc-800 rounded-xl space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-zinc-400 uppercase tracking-wider">
+                    Current Saved Alarm Tone
+                  </span>
+                  <span className="text-xs text-emerald-400 font-semibold flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block animate-pulse" /> Active in DB
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 bg-zinc-950 p-2.5 rounded-lg border border-zinc-800/80">
+                  <Music className="w-4 h-4 text-amber-400 flex-shrink-0" />
+                  <span className="text-xs text-zinc-300 font-mono truncate flex-1" title={currentSavedAudioName || currentSavedAudioUrl}>
+                    {currentSavedAudioName || currentSavedAudioUrl}
+                  </span>
+                  <audio
+                    src={currentSavedAudioUrl}
+                    controls
+                    className="h-8 max-w-[200px]"
+                    preload="none"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Upload New Music Area */}
+            <div className="space-y-4">
+              <label className="block text-xs font-bold text-zinc-300 uppercase tracking-wider">
+                Upload New Alarm Music / Sound
+              </label>
+
+              <label className="border-2 border-dashed border-zinc-800 hover:border-amber-400/50 rounded-2xl p-6 flex flex-col items-center justify-center text-center gap-3 bg-zinc-900/40 hover:bg-zinc-900/80 transition relative cursor-pointer block">
+                <input
+                  type="file"
+                  accept="audio/*"
+                  onChange={handleAlarmFileChange}
+                  className="hidden"
+                />
+                <div className="w-12 h-12 rounded-xl bg-amber-400/10 border border-amber-400/20 flex items-center justify-center text-amber-400 mx-auto">
+                  <Music className="w-6 h-6" />
+                </div>
+                <div>
+                  <p className="text-sm font-bold text-white">
+                    {alarmAudioFile ? alarmAudioFile.name : 'Click or browse to choose an audio file'}
+                  </p>
+                  <p className="text-xs text-zinc-500 mt-1">
+                    Supports MP3, WAV, OGG, M4A, AAC (Max 15MB)
+                  </p>
+                </div>
+                {alarmAudioFile && (
+                  <span className="text-xs font-mono text-amber-400 bg-amber-400/10 px-2.5 py-1 rounded-lg">
+                    {(alarmAudioFile.size / (1024 * 1024)).toFixed(2)} MB
+                  </span>
+                )}
+              </label>
+
+              {/* Live Audio Preview */}
+              {alarmAudioPreviewUrl && (
+                <div className="p-4 bg-amber-400/5 border border-amber-400/20 rounded-xl space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
+                      <Volume2 className="w-4 h-4" /> Live Audio Preview
+                    </span>
+                    <span className="text-[11px] text-zinc-400 font-mono">
+                      {isPlayingPreview ? 'Playing...' : 'Ready to test'}
+                    </span>
+                  </div>
+
+                  <audio
+                    ref={audioPreviewRef}
+                    src={alarmAudioPreviewUrl}
+                    onEnded={() => setIsPlayingPreview(false)}
+                    preload="auto"
+                  />
+
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={togglePlayAudioPreview}
+                      className="px-4 py-2 bg-amber-400 hover:bg-amber-500 text-black font-bold rounded-xl text-xs flex items-center gap-2 transition cursor-pointer shadow-md"
+                    >
+                      {isPlayingPreview ? (
+                        <>
+                          <Pause className="w-4 h-4" />
+                          <span>Pause Preview</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-4 h-4" />
+                          <span>Play Preview</span>
+                        </>
+                      )}
+                    </button>
+                    <span className="text-xs text-zinc-400 truncate flex-1 font-mono">
+                      {alarmAudioFile?.name}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Actions */}
+            <div className="flex items-center justify-end gap-3 pt-4 border-t border-zinc-900">
+              <button
+                type="button"
+                onClick={() => {
+                  if (audioPreviewRef.current) {
+                    audioPreviewRef.current.pause();
+                    setIsPlayingPreview(false);
+                  }
+                  setIsAlarmModalOpen(false);
+                }}
+                className="px-5 py-2.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white font-semibold rounded-xl text-sm transition focus:outline-none cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isUploadingAlarm || !alarmAudioFile}
+                onClick={handleSaveAlarmAudio}
+                className="px-6 py-2.5 bg-yellow-400 hover:bg-yellow-500 text-black font-bold rounded-xl text-sm transition focus:outline-none cursor-pointer shadow-md hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 flex items-center gap-2"
+              >
+                {isUploadingAlarm ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Saving Alarm...</span>
+                  </>
+                ) : (
+                  <>
+                    <Bell className="w-4 h-4" />
+                    <span>Save Alarm</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+          </div>
+        </div>
+      )}
+
+      {/* ================= 10. FULL IMAGE PREVIEW LIGHTBOX ================= */}
       {previewImageUrl && (
         <div 
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md animate-fade-in"

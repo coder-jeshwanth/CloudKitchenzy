@@ -17,4 +17,7 @@ public class PackagingUpdateRequest {
     private Double pricePerPiece;
     private Double currentStock;
     private Boolean isActive;
+    private Double stockReminder;
+    private Boolean alarmDismissed;
+    private Boolean isCover;
 }

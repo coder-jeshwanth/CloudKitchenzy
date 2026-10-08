@@ -701,6 +701,59 @@ export const fetchAllPackagingPurchases = async () => {
   return data;
 };
 
+/**
+ * Uploads a custom alarm music file for low stock packaging alert.
+ */
+export const uploadPackagingAlarmAudio = async (audioFile: File) => {
+  const token = localStorage.getItem('accessToken');
+  const formData = new FormData();
+  formData.append('file', audioFile);
+
+  const response = await fetch(`${BASE_URL}/api/admin/packaging/alarm/upload`, {
+    method: 'POST',
+    headers: {
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+    },
+    body: formData
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to upload packaging alarm music');
+  }
+  return data;
+};
+
+/**
+ * Checks for any active unacknowledged packaging low-stock alarms.
+ */
+export const fetchActivePackagingAlarms = async () => {
+  const response = await fetch(`${BASE_URL}/api/admin/packaging/alarm/active`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch active packaging alarms');
+  }
+  return data;
+};
+
+/**
+ * Acknowledges/dismisses low stock alarm so it won't ring again until restocked.
+ */
+export const acknowledgePackagingAlarm = async (itemIds?: number[]) => {
+  const response = await fetch(`${BASE_URL}/api/admin/packaging/alarm/acknowledge`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(itemIds && itemIds.length > 0 ? { itemIds } : {})
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to acknowledge packaging alarm');
+  }
+  return data;
+};
+
 /* ================= ORDERS APIs ================= */
 
 /**

@@ -20,7 +20,9 @@ import {
   Loader2,
   Pencil,
   ChevronRight,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Package,
+  CheckCircle2
 } from 'lucide-react';
 import {
   fetchOrdersAll,
@@ -28,9 +30,23 @@ import {
   deleteOrder,
   fetchMenuCategories,
   fetchAllFoodItems,
-  fetchDeliveryApps
+  fetchDeliveryApps,
+  fetchPackagingAll
 } from '../apiConfig';
 import { EditOrderDateTimeModal } from './EditOrderDateTimeModal';
+
+export interface PackagingCoverItem {
+  id: number;
+  name: string;
+  unitSize: number;
+  unitType: string;
+  pricePerPiece: number;
+  totalPrice: number;
+  currentStock: number;
+  imageUrl?: string;
+  isActive: boolean;
+  isCover?: boolean;
+}
 
 interface ChannelPrice {
   channelName: string;
@@ -127,6 +143,9 @@ interface Order {
   restaurantDeliveryCharge?: number;
   createdAt: string;
   updatedAt?: string;
+  coverPackagingId?: number;
+  coverPackagingName?: string;
+  coverPackagingPrice?: number;
   items: OrderItemDto[];
 }
 
@@ -195,6 +214,14 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
   const [mobileOrderView, setMobileOrderView] = useState<'create' | 'history'>('history');
   const [foodTypeFilter, setFoodTypeFilter] = useState<'ALL' | 'veg' | 'non-veg' | 'egg'>('ALL');
   const [priceSortOrder, setPriceSortOrder] = useState<'none' | 'low-high' | 'high-low'>('none');
+
+  // State: Packaging Covers for Order
+  const [packagingCovers, setPackagingCovers] = useState<PackagingCoverItem[]>([]);
+  const [isLoadingCovers, setIsLoadingCovers] = useState<boolean>(false);
+  const [isCoverChecked, setIsCoverChecked] = useState<boolean>(false);
+  const [selectedCover, setSelectedCover] = useState<PackagingCoverItem | null>(null);
+  const [isCoverModalOpen, setIsCoverModalOpen] = useState<boolean>(false);
+  const [coverSearchTerm, setCoverSearchTerm] = useState<string>('');
 
   // State: Modals & Collapsible Sections
   const [detailModalItem, setDetailModalItem] = useState<FoodItem | null>(null);
@@ -486,12 +513,14 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
   const loadMenuData = async () => {
     try {
       setIsLoadingMenu(true);
-      const [catData, itemData, appData] = await Promise.all([
+      const [catData, itemData, appData, pkgData] = await Promise.all([
         fetchMenuCategories().catch(() => []),
         fetchAllFoodItems().catch(() => []),
-        fetchDeliveryApps().catch(() => [])
+        fetchDeliveryApps().catch(() => []),
+        fetchPackagingAll().catch(() => [])
       ]);
       setCategories(Array.isArray(catData) ? catData : []);
+      setPackagingCovers(Array.isArray(pkgData) ? pkgData : []);
       const apps: DeliveryApp[] = (Array.isArray(appData) ? appData : []).map((a: any) => ({
         ...a,
         imageUrl: a.imageUrl || a.logoUrl || ''
@@ -554,6 +583,73 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
     } finally {
       setIsLoadingMenu(false);
     }
+  };
+
+  const loadPackagingCovers = async () => {
+    try {
+      setIsLoadingCovers(true);
+      const pkgData = await fetchPackagingAll().catch(() => []);
+      setPackagingCovers(Array.isArray(pkgData) ? pkgData : []);
+    } catch (err) {
+      console.error('Failed to load packaging covers', err);
+    } finally {
+      setIsLoadingCovers(false);
+    }
+  };
+
+  const availableCovers = useMemo(() => {
+    const onlyCovers = packagingCovers.filter(p => p.isCover === true && p.isActive !== false);
+    if (onlyCovers.length > 0) return onlyCovers;
+    return packagingCovers.filter(p => p.isActive !== false);
+  }, [packagingCovers]);
+
+  const filteredCovers = useMemo(() => {
+    if (!coverSearchTerm.trim()) return availableCovers;
+    return availableCovers.filter(p =>
+      p.name.toLowerCase().includes(coverSearchTerm.toLowerCase())
+    );
+  }, [availableCovers, coverSearchTerm]);
+
+  const handleToggleCoverCheckbox = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const checked = e.target.checked;
+    setIsCoverChecked(checked);
+    if (checked) {
+      setIsCoverModalOpen(true);
+      if (packagingCovers.length === 0) {
+        loadPackagingCovers();
+      }
+    } else {
+      setSelectedCover(null);
+    }
+  };
+
+  const handleOpenCoverModal = () => {
+    setIsCoverModalOpen(true);
+    if (packagingCovers.length === 0) {
+      loadPackagingCovers();
+    }
+  };
+
+  const closeCoverModal = () => {
+    setIsCoverModalOpen(false);
+    setCoverSearchTerm('');
+    if (!selectedCover) {
+      setIsCoverChecked(false);
+    }
+  };
+
+  const handleSelectCover = (cover: PackagingCoverItem) => {
+    setSelectedCover(cover);
+    setIsCoverChecked(true);
+    setIsCoverModalOpen(false);
+    setCoverSearchTerm('');
+    notify(`Packaging cover "${cover.name}" applied (-₹${(cover.pricePerPiece || 0).toFixed(2)} from profit)`);
+  };
+
+  const handleRemoveCover = () => {
+    setSelectedCover(null);
+    setIsCoverChecked(false);
+    setCoverSearchTerm('');
   };
 
   // Helper: Calculate item price based on selected order mode
@@ -816,12 +912,13 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
     return Math.round((subtotal + numericDeliveryCharge) * 100) / 100;
   }, [subtotal, numericDeliveryCharge]);
 
-  // Computed Total Profit: Item profits minus restaurant delivery share
+  // Computed Total Profit: Item profits minus restaurant delivery share minus cover packaging price
   const totalCartProfit = useMemo(() => {
     const rawProfit = cartItems.reduce((sum, item) => sum + item.totalProfit, 0);
-    const net = rawProfit - numericRestaurantDeliveryCharge;
+    const coverCost = (isCoverChecked && selectedCover) ? (selectedCover.pricePerPiece || 0) : 0;
+    const net = rawProfit - numericRestaurantDeliveryCharge - coverCost;
     return Math.round(net * 100) / 100;
-  }, [cartItems, numericRestaurantDeliveryCharge]);
+  }, [cartItems, numericRestaurantDeliveryCharge, isCoverChecked, selectedCover]);
 
   const totalCartQuantity = useMemo(() => {
     return cartItems.reduce((sum, item) => sum + item.quantity, 0);
@@ -862,6 +959,9 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
         discount: 0,
         totalAmount: grandTotal,
         totalProfit: totalCartProfit,
+        coverPackagingId: (isCoverChecked && selectedCover) ? selectedCover.id : undefined,
+        coverPackagingName: (isCoverChecked && selectedCover) ? selectedCover.name : undefined,
+        coverPackagingPrice: (isCoverChecked && selectedCover) ? (selectedCover.pricePerPiece || 0) : undefined,
         items: cartItems.map(c => ({
           foodItemId: c.foodItemId,
           foodItemName: c.foodItemName,
@@ -886,6 +986,8 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
       setDeliveryCharge('');
       setRestaurantDeliveryCharge('');
       setOrderNotes('');
+      setIsCoverChecked(false);
+      setSelectedCover(null);
       setIsMobileCartOpen(false);
       setIsCreatingOrder(false);
       setMobileOrderView('history');
@@ -1831,9 +1933,83 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                 </div>
               )}
 
+              {isCoverChecked && selectedCover && (
+                <div className="flex justify-between items-center text-xs text-cyan-400">
+                  <span className="flex items-center gap-1.5">
+                    <Package className="w-3.5 h-3.5" />
+                    Packaging Cover ({selectedCover.name}):
+                  </span>
+                  <span className="font-mono font-bold">-₹{(selectedCover.pricePerPiece || 0).toFixed(2)} (profit)</span>
+                </div>
+              )}
+
               <div className="flex justify-between items-center text-sm font-extrabold text-white pt-1">
                 <span>Grand Total:</span>
                 <span className="text-xl text-yellow-400 font-extrabold font-mono">₹{grandTotal}</span>
+              </div>
+
+              {/* Add Cover Selection Checkbox & Preview */}
+              <div className="p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-2">
+                <label className="flex items-center justify-between cursor-pointer select-none">
+                  <div className="flex items-center gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={isCoverChecked}
+                      onChange={handleToggleCoverCheckbox}
+                      className="w-4 h-4 rounded text-cyan-400 bg-zinc-800 border-zinc-700 focus:ring-cyan-400/40 cursor-pointer accent-cyan-400"
+                    />
+                    <span className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
+                      <Package className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Add Cover</span>
+                    </span>
+                  </div>
+                  {isCoverChecked && selectedCover ? (
+                    <button
+                      type="button"
+                      onClick={handleOpenCoverModal}
+                      className="text-[11px] font-bold text-cyan-400 hover:text-cyan-300 underline cursor-pointer"
+                    >
+                      Change Cover
+                    </button>
+                  ) : isCoverChecked && !selectedCover ? (
+                    <button
+                      type="button"
+                      onClick={handleOpenCoverModal}
+                      className="text-[11px] font-bold text-amber-400 hover:text-amber-300 underline cursor-pointer"
+                    >
+                      Select Cover &rarr;
+                    </button>
+                  ) : null}
+                </label>
+
+                {/* Selected Cover Banner */}
+                {isCoverChecked && selectedCover && (
+                  <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-zinc-950 border border-cyan-500/30 animate-fade-in">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center overflow-hidden shrink-0">
+                        {selectedCover.imageUrl ? (
+                          <img src={selectedCover.imageUrl} alt={selectedCover.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <Package className="w-4 h-4 text-cyan-400" />
+                        )}
+                      </div>
+                      <div className="truncate">
+                        <div className="text-xs font-bold text-white truncate">{selectedCover.name}</div>
+                        <div className="text-[10px] text-cyan-400 font-mono">
+                          -₹{(selectedCover.pricePerPiece || 0).toFixed(2)} from profit
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleRemoveCover}
+                      className="p-1 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
+                      title="Remove Cover"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
 
               <button
@@ -3202,9 +3378,83 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                 </div>
               )}
 
+              {isCoverChecked && selectedCover && (
+                <div className="flex justify-between items-center text-xs text-cyan-400">
+                  <span className="flex items-center gap-1.5">
+                    <Package className="w-3.5 h-3.5" />
+                    Packaging Cover ({selectedCover.name}):
+                  </span>
+                  <span className="font-mono font-bold">-₹{(selectedCover.pricePerPiece || 0).toFixed(2)} (profit)</span>
+                </div>
+              )}
+
               <div className="flex justify-between items-center">
                 <span className="text-xs sm:text-sm font-bold text-white">Grand Total:</span>
                 <span className="text-lg sm:text-xl font-black text-yellow-400 font-mono">₹{grandTotal}</span>
+              </div>
+
+              {/* Add Cover Selection Checkbox & Preview (Mobile Drawer) */}
+              <div className="p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-2">
+                <label className="flex items-center justify-between cursor-pointer select-none">
+                  <div className="flex items-center gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={isCoverChecked}
+                      onChange={handleToggleCoverCheckbox}
+                      className="w-4 h-4 rounded text-cyan-400 bg-zinc-800 border-zinc-700 focus:ring-cyan-400/40 cursor-pointer accent-cyan-400"
+                    />
+                    <span className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
+                      <Package className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Add Cover</span>
+                    </span>
+                  </div>
+                  {isCoverChecked && selectedCover ? (
+                    <button
+                      type="button"
+                      onClick={handleOpenCoverModal}
+                      className="text-[11px] font-bold text-cyan-400 hover:text-cyan-300 underline cursor-pointer"
+                    >
+                      Change Cover
+                    </button>
+                  ) : isCoverChecked && !selectedCover ? (
+                    <button
+                      type="button"
+                      onClick={handleOpenCoverModal}
+                      className="text-[11px] font-bold text-amber-400 hover:text-amber-300 underline cursor-pointer"
+                    >
+                      Select Cover &rarr;
+                    </button>
+                  ) : null}
+                </label>
+
+                {/* Selected Cover Banner */}
+                {isCoverChecked && selectedCover && (
+                  <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-zinc-950 border border-cyan-500/30 animate-fade-in">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center overflow-hidden shrink-0">
+                        {selectedCover.imageUrl ? (
+                          <img src={selectedCover.imageUrl} alt={selectedCover.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <Package className="w-4 h-4 text-cyan-400" />
+                        )}
+                      </div>
+                      <div className="truncate">
+                        <div className="text-xs font-bold text-white truncate">{selectedCover.name}</div>
+                        <div className="text-[10px] text-cyan-400 font-mono">
+                          -₹{(selectedCover.pricePerPiece || 0).toFixed(2)} from profit
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleRemoveCover}
+                      className="p-1 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
+                      title="Remove Cover"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
 
               <button
@@ -4012,6 +4262,215 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
           }}
           triggerToast={triggerToast}
         />
+      )}
+
+      {/* PACKAGING COVER SELECTION MODAL (ANIMATED BOTTOM SHEET) */}
+      {isCoverModalOpen && (
+        <div
+          className="fixed inset-0 z-[100000] flex flex-col justify-end sm:justify-center items-center bg-black/80 backdrop-blur-md p-0 sm:p-4 animate-fade-in"
+          onClick={closeCoverModal}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-2xl bg-zinc-950 border-t sm:border border-zinc-800 rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden animate-slide-up-bottom"
+          >
+            {/* Mobile swipe/drag bar handle */}
+            <div className="w-12 h-1.5 bg-zinc-700/60 rounded-full mx-auto my-3 sm:hidden shrink-0" />
+
+            {/* Header */}
+            <div className="p-4 sm:p-5 border-b border-zinc-800/80 flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 flex items-center justify-center shrink-0">
+                  <Package className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base sm:text-lg font-black text-white tracking-tight flex items-center gap-2">
+                    Select Packaging Cover
+                  </h3>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Cover cost is deducted from order profit upon order creation.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeCoverModal}
+                className="p-2 bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded-xl transition border border-zinc-800 cursor-pointer"
+                title="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Search Bar */}
+            <div className="px-4 sm:px-5 pt-3 pb-2 border-b border-zinc-800/50 bg-zinc-900/30">
+              <div className="relative">
+                <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={coverSearchTerm}
+                  onChange={(e) => setCoverSearchTerm(e.target.value)}
+                  placeholder="Search cover by name..."
+                  className="w-full pl-9 pr-8 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-500/60 transition"
+                />
+                {coverSearchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => setCoverSearchTerm('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white text-xs cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Modal Body / Grid */}
+            <div className="p-4 sm:p-5 overflow-y-auto max-h-[50vh] sm:max-h-[55vh] flex-1 space-y-3">
+              {isLoadingCovers ? (
+                <div className="py-12 flex flex-col items-center justify-center gap-2 text-zinc-400">
+                  <Loader2 className="w-6 h-6 animate-spin text-cyan-400" />
+                  <span className="text-xs">Loading packaging covers...</span>
+                </div>
+              ) : filteredCovers.length === 0 ? (
+                <div className="py-12 text-center text-zinc-400 space-y-2">
+                  <Package className="w-10 h-10 text-zinc-600 mx-auto" />
+                  <p className="text-sm font-semibold text-zinc-300">No Packaging Covers Found</p>
+                  <p className="text-xs text-zinc-500 max-w-xs mx-auto">
+                    {coverSearchTerm
+                      ? `No items matching "${coverSearchTerm}". Try a different keyword.`
+                      : "Add items in the Packaging module and toggle 'Is this cover?' to have them appear here."}
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {filteredCovers.map((cover) => {
+                    const isSelected = selectedCover?.id === cover.id;
+                    return (
+                      <div
+                        key={cover.id}
+                        onClick={() => handleSelectCover(cover)}
+                        className={`relative p-3 rounded-2xl border transition-all cursor-pointer flex items-center gap-3 ${
+                          isSelected
+                            ? 'bg-cyan-500/10 border-cyan-500 ring-1 ring-cyan-500/40 shadow-lg shadow-cyan-500/10'
+                            : 'bg-zinc-900/60 border-zinc-800/80 hover:border-zinc-700 hover:bg-zinc-900'
+                        }`}
+                      >
+                        {/* Cover Image */}
+                        <div className="w-16 h-16 rounded-xl bg-zinc-900 border border-zinc-800/80 overflow-hidden flex items-center justify-center shrink-0">
+                          {cover.imageUrl ? (
+                            <img
+                              src={cover.imageUrl}
+                              alt={cover.name}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <Package className={`w-7 h-7 ${isSelected ? 'text-cyan-400' : 'text-zinc-600'}`} />
+                          )}
+                        </div>
+
+                        {/* Details */}
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="font-bold text-white text-xs sm:text-sm truncate">
+                              {cover.name}
+                            </span>
+                            {cover.isCover && (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 shrink-0">
+                                Cover
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-mono font-black text-amber-400">
+                              ₹{(cover.pricePerPiece || 0).toFixed(2)}
+                            </span>
+                            <span className="text-[10px] text-zinc-400 font-medium">/ piece</span>
+                          </div>
+
+                          <div className="flex items-center justify-between text-[10px] text-zinc-400">
+                            <span>
+                              Stock:{' '}
+                              <strong
+                                className={
+                                  (cover.currentStock || 0) > 10
+                                    ? 'text-emerald-400'
+                                    : (cover.currentStock || 0) > 0
+                                    ? 'text-amber-400'
+                                    : 'text-rose-400'
+                                }
+                              >
+                                {cover.currentStock ?? 0} {cover.unitType || 'pcs'}
+                              </strong>
+                            </span>
+                            {isSelected && (
+                              <span className="text-[10px] font-bold text-cyan-400 flex items-center gap-1">
+                                <CheckCircle2 className="w-3 h-3" /> Selected
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Selection Radio / Checkmark */}
+                        <div className="shrink-0 pl-1">
+                          {isSelected ? (
+                            <CheckCircle2 className="w-5 h-5 text-cyan-400" />
+                          ) : (
+                            <div className="w-5 h-5 rounded-full border border-zinc-700 bg-zinc-800/40" />
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="p-3 sm:p-4 bg-zinc-900/90 border-t border-zinc-800 flex items-center justify-between gap-2.5">
+              {selectedCover ? (
+                <>
+                  <div className="min-w-0 flex-1">
+                    <span className="text-[10px] text-zinc-400 block font-medium">Selected Cover:</span>
+                    <span className="text-xs font-bold text-white truncate block">
+                      {selectedCover.name} (-₹{(selectedCover.pricePerPiece || 0).toFixed(2)})
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleRemoveCover();
+                        closeCoverModal();
+                      }}
+                      className="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-bold rounded-xl text-xs transition cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsCoverModalOpen(false)}
+                      className="px-4 py-2 bg-cyan-500 hover:bg-cyan-400 text-black font-extrabold rounded-xl text-xs transition cursor-pointer shadow-md shadow-cyan-500/20 active:scale-95"
+                    >
+                      Done
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="w-full flex justify-end">
+                  <button
+                    type="button"
+                    onClick={closeCoverModal}
+                    className="w-full sm:w-auto px-5 py-2.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-700 text-zinc-300 font-bold rounded-xl text-xs transition cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* POS Thermal Bill Print Template (Rendered only on window.print()) */}

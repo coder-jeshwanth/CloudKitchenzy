@@ -36,6 +36,13 @@ public class PackagingItem {
     @Column(name = "current_stock")
     private Double currentStock;
 
+    @Column(name = "stock_reminder")
+    private Double stockReminder;
+
+    @Column(name = "alarm_dismissed")
+    @Builder.Default
+    private Boolean alarmDismissed = false;
+
     @Column(name = "total_purchased")
     private Double totalPurchased;
 
@@ -45,6 +52,10 @@ public class PackagingItem {
     @Column(name = "is_active", nullable = false)
     @Builder.Default
     private Boolean isActive = true;
+
+    @Column(name = "is_cover")
+    @Builder.Default
+    private Boolean isCover = false;
 
     @Column(name = "image_url")
     private String imageUrl;
@@ -65,6 +76,12 @@ public class PackagingItem {
         }
         if (isActive == null) {
             isActive = true;
+        }
+        if (isCover == null) {
+            isCover = false;
+        }
+        if (alarmDismissed == null) {
+            alarmDismissed = false;
         }
         if (totalPurchased == null) {
             totalPurchased = unitSize != null ? unitSize : 0.0;
