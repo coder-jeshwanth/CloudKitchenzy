@@ -598,10 +598,15 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
   };
 
   const availableCovers = useMemo(() => {
-    const onlyCovers = packagingCovers.filter(p => p.isCover === true && p.isActive !== false);
-    if (onlyCovers.length > 0) return onlyCovers;
-    return packagingCovers.filter(p => p.isActive !== false);
+    return packagingCovers.filter(p => p.isCover === true && p.isActive !== false);
   }, [packagingCovers]);
+
+  useEffect(() => {
+    if (availableCovers.length === 0 && (isCoverChecked || selectedCover)) {
+      setIsCoverChecked(false);
+      setSelectedCover(null);
+    }
+  }, [availableCovers, isCoverChecked, selectedCover]);
 
   const filteredCovers = useMemo(() => {
     if (!coverSearchTerm.trim()) return availableCovers;
@@ -1949,68 +1954,70 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
               </div>
 
               {/* Add Cover Selection Checkbox & Preview */}
-              <div className="p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-2">
-                <label className="flex items-center justify-between cursor-pointer select-none">
-                  <div className="flex items-center gap-2.5">
-                    <input
-                      type="checkbox"
-                      checked={isCoverChecked}
-                      onChange={handleToggleCoverCheckbox}
-                      className="w-4 h-4 rounded text-cyan-400 bg-zinc-800 border-zinc-700 focus:ring-cyan-400/40 cursor-pointer accent-cyan-400"
-                    />
-                    <span className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
-                      <Package className="w-3.5 h-3.5 text-cyan-400" />
-                      <span>Add Cover</span>
-                    </span>
-                  </div>
-                  {isCoverChecked && selectedCover ? (
-                    <button
-                      type="button"
-                      onClick={handleOpenCoverModal}
-                      className="text-[11px] font-bold text-cyan-400 hover:text-cyan-300 underline cursor-pointer"
-                    >
-                      Change Cover
-                    </button>
-                  ) : isCoverChecked && !selectedCover ? (
-                    <button
-                      type="button"
-                      onClick={handleOpenCoverModal}
-                      className="text-[11px] font-bold text-amber-400 hover:text-amber-300 underline cursor-pointer"
-                    >
-                      Select Cover &rarr;
-                    </button>
-                  ) : null}
-                </label>
+              {availableCovers.length > 0 && (
+                <div className="p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-2">
+                  <label className="flex items-center justify-between cursor-pointer select-none">
+                    <div className="flex items-center gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={isCoverChecked}
+                        onChange={handleToggleCoverCheckbox}
+                        className="w-4 h-4 rounded text-cyan-400 bg-zinc-800 border-zinc-700 focus:ring-cyan-400/40 cursor-pointer accent-cyan-400"
+                      />
+                      <span className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
+                        <Package className="w-3.5 h-3.5 text-cyan-400" />
+                        <span>Add Cover</span>
+                      </span>
+                    </div>
+                    {isCoverChecked && selectedCover ? (
+                      <button
+                        type="button"
+                        onClick={handleOpenCoverModal}
+                        className="text-[11px] font-bold text-cyan-400 hover:text-cyan-300 underline cursor-pointer"
+                      >
+                        Change Cover
+                      </button>
+                    ) : isCoverChecked && !selectedCover ? (
+                      <button
+                        type="button"
+                        onClick={handleOpenCoverModal}
+                        className="text-[11px] font-bold text-amber-400 hover:text-amber-300 underline cursor-pointer"
+                      >
+                        Select Cover &rarr;
+                      </button>
+                    ) : null}
+                  </label>
 
-                {/* Selected Cover Banner */}
-                {isCoverChecked && selectedCover && (
-                  <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-zinc-950 border border-cyan-500/30 animate-fade-in">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center overflow-hidden shrink-0">
-                        {selectedCover.imageUrl ? (
-                          <img src={selectedCover.imageUrl} alt={selectedCover.name} className="w-full h-full object-cover" />
-                        ) : (
-                          <Package className="w-4 h-4 text-cyan-400" />
-                        )}
-                      </div>
-                      <div className="truncate">
-                        <div className="text-xs font-bold text-white truncate">{selectedCover.name}</div>
-                        <div className="text-[10px] text-cyan-400 font-mono">
-                          -₹{(selectedCover.pricePerPiece || 0).toFixed(2)} from profit
+                  {/* Selected Cover Banner */}
+                  {isCoverChecked && selectedCover && (
+                    <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-zinc-950 border border-cyan-500/30 animate-fade-in">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center overflow-hidden shrink-0">
+                          {selectedCover.imageUrl ? (
+                            <img src={selectedCover.imageUrl} alt={selectedCover.name} className="w-full h-full object-cover" />
+                          ) : (
+                            <Package className="w-4 h-4 text-cyan-400" />
+                          )}
+                        </div>
+                        <div className="truncate">
+                          <div className="text-xs font-bold text-white truncate">{selectedCover.name}</div>
+                          <div className="text-[10px] text-cyan-400 font-mono">
+                            -₹{(selectedCover.pricePerPiece || 0).toFixed(2)} from profit
+                          </div>
                         </div>
                       </div>
+                      <button
+                        type="button"
+                        onClick={handleRemoveCover}
+                        className="p-1 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
+                        title="Remove Cover"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleRemoveCover}
-                      className="p-1 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
-                      title="Remove Cover"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
-              </div>
+                  )}
+                </div>
+              )}
 
               <button
                 type="button"
@@ -3394,68 +3401,70 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
               </div>
 
               {/* Add Cover Selection Checkbox & Preview (Mobile Drawer) */}
-              <div className="p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-2">
-                <label className="flex items-center justify-between cursor-pointer select-none">
-                  <div className="flex items-center gap-2.5">
-                    <input
-                      type="checkbox"
-                      checked={isCoverChecked}
-                      onChange={handleToggleCoverCheckbox}
-                      className="w-4 h-4 rounded text-cyan-400 bg-zinc-800 border-zinc-700 focus:ring-cyan-400/40 cursor-pointer accent-cyan-400"
-                    />
-                    <span className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
-                      <Package className="w-3.5 h-3.5 text-cyan-400" />
-                      <span>Add Cover</span>
-                    </span>
-                  </div>
-                  {isCoverChecked && selectedCover ? (
-                    <button
-                      type="button"
-                      onClick={handleOpenCoverModal}
-                      className="text-[11px] font-bold text-cyan-400 hover:text-cyan-300 underline cursor-pointer"
-                    >
-                      Change Cover
-                    </button>
-                  ) : isCoverChecked && !selectedCover ? (
-                    <button
-                      type="button"
-                      onClick={handleOpenCoverModal}
-                      className="text-[11px] font-bold text-amber-400 hover:text-amber-300 underline cursor-pointer"
-                    >
-                      Select Cover &rarr;
-                    </button>
-                  ) : null}
-                </label>
+              {availableCovers.length > 0 && (
+                <div className="p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-2">
+                  <label className="flex items-center justify-between cursor-pointer select-none">
+                    <div className="flex items-center gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={isCoverChecked}
+                        onChange={handleToggleCoverCheckbox}
+                        className="w-4 h-4 rounded text-cyan-400 bg-zinc-800 border-zinc-700 focus:ring-cyan-400/40 cursor-pointer accent-cyan-400"
+                      />
+                      <span className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
+                        <Package className="w-3.5 h-3.5 text-cyan-400" />
+                        <span>Add Cover</span>
+                      </span>
+                    </div>
+                    {isCoverChecked && selectedCover ? (
+                      <button
+                        type="button"
+                        onClick={handleOpenCoverModal}
+                        className="text-[11px] font-bold text-cyan-400 hover:text-cyan-300 underline cursor-pointer"
+                      >
+                        Change Cover
+                      </button>
+                    ) : isCoverChecked && !selectedCover ? (
+                      <button
+                        type="button"
+                        onClick={handleOpenCoverModal}
+                        className="text-[11px] font-bold text-amber-400 hover:text-amber-300 underline cursor-pointer"
+                      >
+                        Select Cover &rarr;
+                      </button>
+                    ) : null}
+                  </label>
 
-                {/* Selected Cover Banner */}
-                {isCoverChecked && selectedCover && (
-                  <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-zinc-950 border border-cyan-500/30 animate-fade-in">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center overflow-hidden shrink-0">
-                        {selectedCover.imageUrl ? (
-                          <img src={selectedCover.imageUrl} alt={selectedCover.name} className="w-full h-full object-cover" />
-                        ) : (
-                          <Package className="w-4 h-4 text-cyan-400" />
-                        )}
-                      </div>
-                      <div className="truncate">
-                        <div className="text-xs font-bold text-white truncate">{selectedCover.name}</div>
-                        <div className="text-[10px] text-cyan-400 font-mono">
-                          -₹{(selectedCover.pricePerPiece || 0).toFixed(2)} from profit
+                  {/* Selected Cover Banner */}
+                  {isCoverChecked && selectedCover && (
+                    <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-zinc-950 border border-cyan-500/30 animate-fade-in">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center overflow-hidden shrink-0">
+                          {selectedCover.imageUrl ? (
+                            <img src={selectedCover.imageUrl} alt={selectedCover.name} className="w-full h-full object-cover" />
+                          ) : (
+                            <Package className="w-4 h-4 text-cyan-400" />
+                          )}
+                        </div>
+                        <div className="truncate">
+                          <div className="text-xs font-bold text-white truncate">{selectedCover.name}</div>
+                          <div className="text-[10px] text-cyan-400 font-mono">
+                            -₹{(selectedCover.pricePerPiece || 0).toFixed(2)} from profit
+                          </div>
                         </div>
                       </div>
+                      <button
+                        type="button"
+                        onClick={handleRemoveCover}
+                        className="p-1 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
+                        title="Remove Cover"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleRemoveCover}
-                      className="p-1 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
-                      title="Remove Cover"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
-              </div>
+                  )}
+                </div>
+              )}
 
               <button
                 type="button"
