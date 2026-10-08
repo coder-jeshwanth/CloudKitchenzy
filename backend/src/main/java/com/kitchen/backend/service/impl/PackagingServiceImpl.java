@@ -7,7 +7,12 @@ import com.kitchen.backend.repository.PackagingItemRepository;
 import com.kitchen.backend.repository.PackagingPurchaseRepository;
 import com.kitchen.backend.service.PackagingService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -506,7 +511,7 @@ public class PackagingServiceImpl implements PackagingService {
                 } catch (Exception ignored) {}
             }
 
-            String audioUrl = "/uploads/audio/" + filename;
+            String audioUrl = "/api/admin/packaging/alarm/audio/" + filename;
 
             // Save / Update in DB
             com.kitchen.backend.entity.PackagingAlarmSetting setting = packagingAlarmSettingRepository.findByKitchenId(kitchenId)
@@ -529,12 +534,23 @@ public class PackagingServiceImpl implements PackagingService {
         Long kitchenId = kitchenContextService.getCurrentKitchenId();
         com.kitchen.backend.entity.PackagingAlarmSetting setting = packagingAlarmSettingRepository.findByKitchenId(kitchenId).orElse(null);
 
+        String audioUrl = setting != null ? setting.getAudioUrl() : null;
+        if (audioUrl != null && audioUrl.startsWith("/uploads/audio/")) {
+            audioUrl = audioUrl.replace("/uploads/audio/", "/api/admin/packaging/alarm/audio/");
+        }
+        if (audioUrl == null || audioUrl.trim().isEmpty()) {
+            audioUrl = "/api/admin/packaging/alarm/audio/default-alarm.wav";
+        }
+        String origName = (setting != null && setting.getAudioOriginalName() != null && !setting.getAudioOriginalName().trim().isEmpty())
+                ? setting.getAudioOriginalName()
+                : "Default Siren Tone";
+
         // If setting is disabled, no alarm
         if (setting != null && Boolean.FALSE.equals(setting.getIsEnabled())) {
             return PackagingAlarmActiveResponse.builder()
                     .hasAlarm(false)
-                    .audioUrl(setting.getAudioUrl())
-                    .audioOriginalName(setting.getAudioOriginalName())
+                    .audioUrl(audioUrl)
+                    .audioOriginalName(origName)
                     .alertItems(List.of())
                     .build();
         }
@@ -557,8 +573,6 @@ public class PackagingServiceImpl implements PackagingService {
                 .collect(Collectors.toList());
 
         boolean hasAlarm = !alertItems.isEmpty();
-        String audioUrl = setting != null ? setting.getAudioUrl() : null;
-        String origName = setting != null ? setting.getAudioOriginalName() : null;
 
         return PackagingAlarmActiveResponse.builder()
                 .hasAlarm(hasAlarm)
@@ -590,5 +604,124 @@ public class PackagingServiceImpl implements PackagingService {
         }
 
         return new ApiResponse(200, "Packaging stock alarm acknowledged successfully");
+    }
+
+    @Override
+    public ResponseEntity<Resource> loadAlarmAudioFile(String filename) {
+        if (filename == null || filename.trim().isEmpty() || filename.contains("..")) {
+            filename = "default-alarm.wav";
+        }
+
+        File[] candidateDirs = new File[] {
+            new File("uploads/audio/").getAbsoluteFile(),
+            new File("backend/uploads/audio/").getAbsoluteFile(),
+            new File("../frontend/public/uploads/audio/").getAbsoluteFile(),
+            new File("frontend/public/uploads/audio/").getAbsoluteFile(),
+            new File("../frontend/dist/uploads/audio/").getAbsoluteFile(),
+            new File("frontend/dist/uploads/audio/").getAbsoluteFile(),
+            new File("uploads/").getAbsoluteFile(),
+            new File("backend/uploads/").getAbsoluteFile(),
+            new File("../frontend/public/uploads/").getAbsoluteFile(),
+            new File("frontend/public/uploads/").getAbsoluteFile(),
+            new File("../frontend/public/").getAbsoluteFile(),
+            new File("frontend/public/").getAbsoluteFile()
+        };
+
+        File found = null;
+        for (File dir : candidateDirs) {
+            File target = new File(dir, filename);
+            if (target.exists() && target.isFile() && target.length() > 0) {
+                found = target;
+                break;
+            }
+        }
+
+        if (found != null) {
+            try {
+                Resource resource = new FileSystemResource(found);
+                String contentType = Files.probeContentType(found.toPath());
+                if (contentType == null) {
+                    if (filename.endsWith(".mp3")) contentType = "audio/mpeg";
+                    else if (filename.endsWith(".wav")) contentType = "audio/wav";
+                    else if (filename.endsWith(".ogg")) contentType = "audio/ogg";
+                    else if (filename.endsWith(".m4a")) contentType = "audio/mp4";
+                    else contentType = "audio/mpeg";
+                }
+                return ResponseEntity.ok()
+                        .header(HttpHeaders.CONTENT_TYPE, contentType)
+                        .header(HttpHeaders.ACCEPT_RANGES, "bytes")
+                        .header(HttpHeaders.CONTENT_LENGTH, String.valueOf(found.length()))
+                        .header(HttpHeaders.CACHE_CONTROL, "public, max-age=86400")
+                        .body(resource);
+            } catch (Exception ignored) {}
+        }
+
+        // Guaranteed fallback: synthesize valid WAV alarm sound so the browser audio element NEVER fails
+        byte[] defaultWav = generateDefaultAlarmWav();
+        Resource defaultResource = new ByteArrayResource(defaultWav);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_TYPE, "audio/wav")
+                .header(HttpHeaders.ACCEPT_RANGES, "bytes")
+                .header(HttpHeaders.CONTENT_LENGTH, String.valueOf(defaultWav.length))
+                .header(HttpHeaders.CACHE_CONTROL, "no-cache")
+                .body(defaultResource);
+    }
+
+    private byte[] generateDefaultAlarmWav() {
+        try {
+            int sampleRate = 44100;
+            int numSamples = sampleRate; // 1 second
+            byte[] pcmData = new byte[numSamples * 2];
+
+            for (int i = 0; i < numSamples; i++) {
+                double time = (double) i / sampleRate;
+                double freq = (time < 0.25 || (time >= 0.5 && time < 0.75)) ? 880.0 : 660.0;
+                double angle = 2.0 * Math.PI * freq * time;
+                short sample = (short) (Math.sin(angle) * 16000.0);
+                pcmData[i * 2] = (byte) (sample & 0xFF);
+                pcmData[i * 2 + 1] = (byte) ((sample >> 8) & 0xFF);
+            }
+
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            out.write("RIFF".getBytes());
+            int totalDataLen = pcmData.length + 36;
+            out.write(new byte[]{
+                (byte) (totalDataLen & 0xff),
+                (byte) ((totalDataLen >> 8) & 0xff),
+                (byte) ((totalDataLen >> 16) & 0xff),
+                (byte) ((totalDataLen >> 24) & 0xff)
+            });
+            out.write("WAVEfmt ".getBytes());
+            out.write(new byte[]{16, 0, 0, 0});
+            out.write(new byte[]{1, 0});
+            out.write(new byte[]{1, 0});
+            out.write(new byte[]{
+                (byte) (sampleRate & 0xff),
+                (byte) ((sampleRate >> 8) & 0xff),
+                (byte) ((sampleRate >> 16) & 0xff),
+                (byte) ((sampleRate >> 24) & 0xff)
+            });
+            int byteRate = sampleRate * 2;
+            out.write(new byte[]{
+                (byte) (byteRate & 0xff),
+                (byte) ((byteRate >> 8) & 0xff),
+                (byte) ((byteRate >> 16) & 0xff),
+                (byte) ((byteRate >> 24) & 0xff)
+            });
+            out.write(new byte[]{2, 0});
+            out.write(new byte[]{16, 0});
+            out.write("data".getBytes());
+            int dataLen = pcmData.length;
+            out.write(new byte[]{
+                (byte) (dataLen & 0xff),
+                (byte) ((dataLen >> 8) & 0xff),
+                (byte) ((dataLen >> 16) & 0xff),
+                (byte) ((dataLen >> 24) & 0xff)
+            });
+            out.write(pcmData);
+            return out.toByteArray();
+        } catch (Exception e) {
+            return new byte[0];
+        }
     }
 }

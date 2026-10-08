@@ -1,5 +1,6 @@
-export const BASE_URL = import.meta.env.VITE_API_BASE_URL !== undefined
-  ? import.meta.env.VITE_API_BASE_URL
+const rawApiBase = import.meta.env.VITE_API_BASE_URL;
+export const BASE_URL = (rawApiBase && typeof rawApiBase === 'string' && rawApiBase.trim() !== '')
+  ? rawApiBase.trim()
   : (typeof window !== 'undefined' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1')
     ? ''
     : 'http://localhost:8081';
@@ -9,10 +10,19 @@ export const BASE_URL = import.meta.env.VITE_API_BASE_URL !== undefined
  */
 export const getFullMediaUrl = (path?: string | null): string => {
   if (!path || !path.trim()) return '';
-  if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('blob:') || path.startsWith('data:')) {
+  if (path.startsWith('blob:') || path.startsWith('data:')) {
     return path;
   }
-  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  let cleanPath = path.startsWith('/') ? path : `/${path}`;
+  if (cleanPath.startsWith('/uploads/audio/')) {
+    cleanPath = cleanPath.replace('/uploads/audio/', '/api/admin/packaging/alarm/audio/');
+  }
+  if (cleanPath.startsWith('http://') || cleanPath.startsWith('https://')) {
+    if (cleanPath.includes('/uploads/audio/')) {
+      cleanPath = cleanPath.replace('/uploads/audio/', '/api/admin/packaging/alarm/audio/');
+    }
+    return cleanPath;
+  }
   return `${BASE_URL}${cleanPath}`;
 };
 

@@ -164,7 +164,7 @@ const PackagingComponent: React.FC = () => {
   const [isPlayingSavedAudio, setIsPlayingSavedAudio] = useState<boolean>(false);
   const [isUploadingAlarm, setIsUploadingAlarm] = useState<boolean>(false);
   const audioPreviewRef = useRef<HTMLAudioElement | null>(null);
-  const savedAudioRef = useRef<HTMLAudioElement | null>(null);
+  const activeSavedAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // History Modal States
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState<boolean>(false);
@@ -519,6 +519,17 @@ const PackagingComponent: React.FC = () => {
     }
   };
 
+  const stopSavedAudio = () => {
+    if (activeSavedAudioRef.current) {
+      try {
+        activeSavedAudioRef.current.pause();
+        activeSavedAudioRef.current.currentTime = 0;
+      } catch (e) {}
+      activeSavedAudioRef.current = null;
+    }
+    setIsPlayingSavedAudio(false);
+  };
+
   const handleAlarmFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
@@ -526,10 +537,7 @@ const PackagingComponent: React.FC = () => {
         audioPreviewRef.current.pause();
         setIsPlayingPreview(false);
       }
-      if (savedAudioRef.current) {
-        savedAudioRef.current.pause();
-        setIsPlayingSavedAudio(false);
-      }
+      stopSavedAudio();
       setAlarmAudioFile(file);
       const url = URL.createObjectURL(file);
       setAlarmAudioPreviewUrl(url);
@@ -542,10 +550,7 @@ const PackagingComponent: React.FC = () => {
       audioPreviewRef.current.pause();
       setIsPlayingPreview(false);
     } else {
-      if (savedAudioRef.current && isPlayingSavedAudio) {
-        savedAudioRef.current.pause();
-        setIsPlayingSavedAudio(false);
-      }
+      stopSavedAudio();
       audioPreviewRef.current.play().then(() => {
         setIsPlayingPreview(true);
       }).catch((err) => {
@@ -555,27 +560,49 @@ const PackagingComponent: React.FC = () => {
   };
 
   const togglePlaySavedAudio = () => {
-    if (!savedAudioRef.current) return;
     if (isPlayingSavedAudio) {
-      savedAudioRef.current.pause();
-      setIsPlayingSavedAudio(false);
-    } else {
-      if (audioPreviewRef.current && isPlayingPreview) {
-        audioPreviewRef.current.pause();
-        setIsPlayingPreview(false);
-      }
-      const fullUrl = getFullMediaUrl(currentSavedAudioUrl);
-      if (savedAudioRef.current.src !== fullUrl) {
-        savedAudioRef.current.src = fullUrl;
-      }
-      savedAudioRef.current.play().then(() => {
-        setIsPlayingSavedAudio(true);
-      }).catch((err) => {
-        console.error('Saved audio play error:', err);
-        setIsPlayingSavedAudio(false);
-        triggerToast('Could not play saved alarm sound. Please check audio file.');
-      });
+      stopSavedAudio();
+      return;
     }
+
+    if (audioPreviewRef.current && isPlayingPreview) {
+      audioPreviewRef.current.pause();
+      setIsPlayingPreview(false);
+    }
+
+    const rawUrl = currentSavedAudioUrl || '/uploads/audio/default-alarm.wav';
+    const fullUrl = getFullMediaUrl(rawUrl);
+    if (!fullUrl) {
+      triggerToast('No alarm audio found. Please upload an audio file.');
+      return;
+    }
+
+    stopSavedAudio();
+
+    const audio = new Audio();
+    activeSavedAudioRef.current = audio;
+
+    audio.onended = () => {
+      setIsPlayingSavedAudio(false);
+      activeSavedAudioRef.current = null;
+    };
+
+    audio.onerror = (e) => {
+      console.warn('Audio playback error on url:', fullUrl, e);
+      setIsPlayingSavedAudio(false);
+      activeSavedAudioRef.current = null;
+      triggerToast('Audio format unsupported or unavailable. Please upload a new audio file.');
+    };
+
+    audio.src = fullUrl;
+    audio.play().then(() => {
+      setIsPlayingSavedAudio(true);
+    }).catch((err) => {
+      console.error('Saved audio play error:', err);
+      setIsPlayingSavedAudio(false);
+      activeSavedAudioRef.current = null;
+      triggerToast('Could not play saved alarm. Click preview again or re-upload.');
+    });
   };
 
   const handleSaveAlarmAudio = async () => {
@@ -594,10 +621,7 @@ const PackagingComponent: React.FC = () => {
         audioPreviewRef.current.pause();
         setIsPlayingPreview(false);
       }
-      if (savedAudioRef.current) {
-        savedAudioRef.current.pause();
-        setIsPlayingSavedAudio(false);
-      }
+      stopSavedAudio();
       setAlarmAudioFile(null);
       setAlarmAudioPreviewUrl('');
     } catch (err: any) {
@@ -2322,10 +2346,7 @@ const PackagingComponent: React.FC = () => {
                     audioPreviewRef.current.pause();
                     setIsPlayingPreview(false);
                   }
-                  if (savedAudioRef.current) {
-                    savedAudioRef.current.pause();
-                    setIsPlayingSavedAudio(false);
-                  }
+                  stopSavedAudio();
                   setIsAlarmModalOpen(false);
                 }}
                 className="text-zinc-400 hover:text-white p-1.5 hover:bg-zinc-900 rounded-lg transition focus:outline-none cursor-pointer"
@@ -2387,16 +2408,6 @@ const PackagingComponent: React.FC = () => {
                     </button>
                   </div>
                 </div>
-
-                <audio
-                  ref={savedAudioRef}
-                  src={getFullMediaUrl(currentSavedAudioUrl)}
-                  onEnded={() => setIsPlayingSavedAudio(false)}
-                  onError={() => {
-                    setIsPlayingSavedAudio(false);
-                  }}
-                  preload="auto"
-                />
               </div>
             )}
 
@@ -2485,10 +2496,7 @@ const PackagingComponent: React.FC = () => {
                     audioPreviewRef.current.pause();
                     setIsPlayingPreview(false);
                   }
-                  if (savedAudioRef.current) {
-                    savedAudioRef.current.pause();
-                    setIsPlayingSavedAudio(false);
-                  }
+                  stopSavedAudio();
                   setIsAlarmModalOpen(false);
                 }}
                 className="px-5 py-2.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white font-semibold rounded-xl text-sm transition focus:outline-none cursor-pointer"

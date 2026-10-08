@@ -47,7 +47,8 @@ public class WebConfig implements WebMvcConfigurer {
                 .excludePathPatterns(
                         "/api/admin/public/signup",
                         "/api/admin/login",
-                        "/api/admin/login/verify"
+                        "/api/admin/login/verify",
+                        "/api/admin/packaging/alarm/audio/**"
                 );
     }
 

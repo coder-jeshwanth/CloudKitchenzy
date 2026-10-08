@@ -111,4 +111,9 @@ public class PackagingController {
     public ResponseEntity<ApiResponse> acknowledgeAlarm(@RequestBody(required = false) PackagingAlarmAcknowledgeRequest request) {
         return ResponseEntity.ok(packagingService.acknowledgeAlarm(request));
     }
+
+    @GetMapping("/alarm/audio/{filename}")
+    public ResponseEntity<org.springframework.core.io.Resource> getAlarmAudio(@PathVariable("filename") String filename) {
+        return packagingService.loadAlarmAudioFile(filename);
+    }
 }

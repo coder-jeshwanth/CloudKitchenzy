@@ -1,6 +1,8 @@
 package com.kitchen.backend.service;
 
 import com.kitchen.backend.dto.*;
+import org.springframework.core.io.Resource;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
@@ -18,4 +20,5 @@ public interface PackagingService {
     ApiResponse uploadAlarmAudio(MultipartFile audioFile);
     PackagingAlarmActiveResponse getActiveAlarms();
     ApiResponse acknowledgeAlarm(PackagingAlarmAcknowledgeRequest request);
+    ResponseEntity<Resource> loadAlarmAudioFile(String filename);
 }
