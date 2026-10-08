@@ -21,8 +21,7 @@ import {
   Pencil,
   ChevronRight,
   SlidersHorizontal,
-  Package,
-  CheckCircle2
+  Package
 } from 'lucide-react';
 import {
   fetchOrdersAll,
@@ -2024,20 +2023,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
 
                       {/* Cover Info */}
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <h5 className="text-xs font-bold text-white truncate">{sc.name}</h5>
-                          <span className="inline-block text-[9px] uppercase tracking-wider text-cyan-400 font-extrabold bg-cyan-500/10 px-1.5 py-0.2 rounded border border-cyan-500/20 shrink-0">
-                            Cover
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2 mt-0.5">
-                          <span className="text-[11px] text-zinc-400 font-medium font-mono">
-                            ₹{(sc.pricePerPiece || 0).toFixed(2)} each
-                          </span>
-                          <span className="text-[10px] text-amber-400 font-semibold font-mono">
-                            (-₹{((sc.pricePerPiece || 0) * sc.quantity).toFixed(2)} profit)
-                          </span>
-                        </div>
+                        <h5 className="text-xs font-bold text-white truncate">{sc.name}</h5>
                       </div>
 
                       {/* Quantity Controls */}
@@ -2178,12 +2164,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                 {isSubmittingOrder ? (
                   <span>Placing Order...</span>
                 ) : (
-                  <>
-                    <span>Proceed & Place Order</span>
-                    <span className="bg-black/20 px-2 py-0.5 rounded-lg text-xs font-black">
-                      ₹{grandTotal}
-                    </span>
-                  </>
+                  <span>Proceed & Place Order</span>
                 )}
               </button>
             </div>
@@ -2564,9 +2545,9 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                       </div>
                     </div>
 
-                    {/* Footer: Total Bill + Your Profit in EXACT SAME FONT SIZE */}
+                    {/* Footer: Total Bill + Payout + Your Profit in EXACT SAME FONT SIZE */}
                     <div className="pt-3.5 border-t border-zinc-900 space-y-3.5">
-                      <div className="flex items-center justify-between">
+                      <div className="grid grid-cols-3 gap-2 items-center">
                         <div>
                           <span className="text-[11px] text-zinc-400 uppercase block font-semibold tracking-wider">Total Bill</span>
                           <span className="text-xl font-black text-yellow-400 font-mono tracking-tight block">
@@ -2574,9 +2555,16 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                           </span>
                         </div>
 
+                        <div className="text-center">
+                          <span className="text-[11px] text-zinc-400 uppercase block font-semibold tracking-wider">Payout</span>
+                          <span className="text-xl font-black text-cyan-400 font-mono tracking-tight block">
+                            ₹{breakdown.netPayout}
+                          </span>
+                        </div>
+
                         <div className="text-right">
                           <span className="text-[11px] text-zinc-400 uppercase block font-semibold tracking-wider">Your Profit</span>
-                          <span className="text-xl font-black text-white font-mono tracking-tight block">
+                          <span className="text-xl font-black text-emerald-400 font-mono tracking-tight block">
                             ₹{breakdown.netProfit}
                           </span>
                         </div>
@@ -3186,8 +3174,8 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                   </div>
                 </div>
 
-                {/* Order Number & Price/Profit */}
-                <div className="flex items-start justify-between">
+                {/* Order Number & Financial Metrics (Total, Payout, Profit) */}
+                <div className="flex items-start justify-between gap-2">
                   <div>
                     <span className="text-xs sm:text-sm font-mono font-bold text-yellow-400 block">
                       Order #{order.orderNumber}
@@ -3196,13 +3184,25 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                       {order.items?.length || 0} {order.items?.length === 1 ? 'item' : 'items'}
                     </span>
                   </div>
-                  <div className="text-right">
-                    <span className="text-base sm:text-lg font-extrabold text-white font-mono block">
-                      ₹{order.totalAmount}
-                    </span>
-                    <span className="text-xs sm:text-sm font-bold text-emerald-400 font-mono block mt-0.5">
-                      +{breakdown.netProfit >= 0 ? `₹${breakdown.netProfit}` : `-₹${Math.abs(breakdown.netProfit)}`} profit
-                    </span>
+                  <div className="flex items-center gap-2 sm:gap-2.5 text-right">
+                    <div>
+                      <span className="text-[9.5px] uppercase font-semibold text-zinc-400 block">Total</span>
+                      <span className="text-xs sm:text-sm font-black text-white font-mono block">
+                        ₹{order.totalAmount}
+                      </span>
+                    </div>
+                    <div className="border-l border-zinc-800 pl-2 sm:pl-2.5">
+                      <span className="text-[9.5px] uppercase font-semibold text-zinc-400 block">Payout</span>
+                      <span className="text-xs sm:text-sm font-black text-cyan-400 font-mono block">
+                        ₹{breakdown.netPayout}
+                      </span>
+                    </div>
+                    <div className="border-l border-zinc-800 pl-2 sm:pl-2.5">
+                      <span className="text-[9.5px] uppercase font-semibold text-zinc-400 block">Profit</span>
+                      <span className="text-xs sm:text-sm font-black text-emerald-400 font-mono block">
+                        ₹{breakdown.netProfit}
+                      </span>
+                    </div>
                   </div>
                 </div>
 
@@ -3475,16 +3475,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5">
-                              <h5 className="text-xs font-semibold text-white truncate">{sc.name}</h5>
-                              <span className="inline-block text-[8.5px] uppercase tracking-wider text-cyan-400 font-extrabold bg-cyan-500/10 px-1 py-0.2 rounded border border-cyan-500/20 shrink-0">
-                                Cover
-                              </span>
-                            </div>
-                            <div className="mt-0.5 flex items-center gap-1.5">
-                              <span className="text-[10.5px] text-zinc-400 font-mono">₹{(sc.pricePerPiece || 0).toFixed(2)}</span>
-                              <span className="text-amber-400 font-semibold text-[10px] font-mono">(-₹{((sc.pricePerPiece || 0) * sc.quantity).toFixed(2)} profit)</span>
-                            </div>
+                            <h5 className="text-xs font-semibold text-white truncate">{sc.name}</h5>
                           </div>
                         </div>
 
@@ -4344,11 +4335,15 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                 )}
               </div>
 
-              {/* SECTION 5: Grand Total Bill & Net Profit Highlights */}
-              <div className="flex items-center justify-between p-2 sm:p-2.5 bg-zinc-900/90 rounded-xl border border-zinc-800">
+              {/* SECTION 5: Grand Total Bill, Net Payout & Net Profit Highlights */}
+              <div className="grid grid-cols-3 gap-2 p-2 sm:p-2.5 bg-zinc-900/90 rounded-xl border border-zinc-800 text-center sm:text-left">
                 <div>
                   <span className="text-[8.5px] text-zinc-400 uppercase tracking-wider block font-semibold">Grand Total Bill</span>
                   <span className="text-sm sm:text-base font-black text-yellow-400 font-mono tracking-tight block">₹{receiptOrder.totalAmount}</span>
+                </div>
+                <div className="text-center">
+                  <span className="text-[8.5px] text-zinc-400 uppercase tracking-wider block font-semibold">Net Payout</span>
+                  <span className="text-sm sm:text-base font-black text-cyan-400 font-mono tracking-tight block">₹{modalBreakdown.netPayout}</span>
                 </div>
                 <div className="text-right">
                   <span className="text-[8.5px] text-zinc-400 uppercase tracking-wider block font-semibold">Your Net Profit</span>
@@ -4627,11 +4622,6 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                                 {cover.currentStock ?? 0} {cover.unitType || 'pcs'}
                               </strong>
                             </span>
-                            {isSelected && (
-                              <span className="text-[10px] font-bold text-cyan-400 flex items-center gap-1">
-                                <CheckCircle2 className="w-3 h-3" /> Selected
-                              </span>
-                            )}
                           </div>
                         </div>
 

@@ -237,6 +237,25 @@ function App() {
         setOtp(newOtp);
         otpRefs.current[index - 1]?.focus();
       }
+      return;
+    }
+
+    // Allow control/navigation keys & clipboard shortcuts
+    if (
+      e.key === 'Tab' ||
+      e.key === 'ArrowLeft' ||
+      e.key === 'ArrowRight' ||
+      e.key === 'Delete' ||
+      e.key === 'Enter' ||
+      e.ctrlKey ||
+      e.metaKey
+    ) {
+      return;
+    }
+
+    // Strictly disallow alphabets and non-digits (including 'e', '+', '-', '.')
+    if (!/^[0-9]$/.test(e.key)) {
+      e.preventDefault();
     }
   };
 
@@ -511,8 +530,11 @@ function App() {
                       {otp.map((digit, idx) => (
                         <input
                           key={idx}
-                          type="text"
-                          maxLength={6}
+                          type="number"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          min={0}
+                          max={9}
                           value={digit}
                           ref={(el) => {
                             otpRefs.current[idx] = el;
@@ -520,7 +542,7 @@ function App() {
                           onChange={(e) => handleOtpChange(e.target, idx)}
                           onKeyDown={(e) => handleOtpKeyDown(e, idx)}
                           disabled={isLoading}
-                          className="w-12 h-14 bg-zinc-900 border border-zinc-800 focus:border-yellow-400 rounded-xl text-center text-xl font-bold text-white focus:outline-none focus:ring-1 focus:ring-yellow-400/50 transition-all"
+                          className="w-12 h-14 bg-zinc-900 border border-zinc-800 focus:border-yellow-400 rounded-xl text-center text-xl font-bold text-white focus:outline-none focus:ring-1 focus:ring-yellow-400/50 transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                         />
                       ))}
                     </div>
