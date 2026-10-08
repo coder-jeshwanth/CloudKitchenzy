@@ -75,6 +75,9 @@ public class RestaurantOrder {
     @Column(name = "cover_packaging_price")
     private Double coverPackagingPrice;
 
+    @Column(name = "cover_items_json", columnDefinition = "TEXT")
+    private String coverItemsJson;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 

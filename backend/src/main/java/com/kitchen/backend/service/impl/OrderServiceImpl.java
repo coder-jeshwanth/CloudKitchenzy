@@ -1,6 +1,7 @@
 package com.kitchen.backend.service.impl;
 
 import com.kitchen.backend.dto.ApiResponse;
+import com.kitchen.backend.dto.OrderCoverDto;
 import com.kitchen.backend.dto.OrderCreateRequest;
 import com.kitchen.backend.dto.OrderItemDto;
 import com.kitchen.backend.dto.OrderResponse;
@@ -24,6 +25,66 @@ import java.util.stream.Collectors;
 
 @Service
 public class OrderServiceImpl implements OrderService {
+
+    private String serializeCoverItems(List<OrderCoverDto> covers) {
+        if (covers == null || covers.isEmpty()) return null;
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < covers.size(); i++) {
+            OrderCoverDto c = covers.get(i);
+            if (i > 0) sb.append(",");
+            String safeName = c.getPackagingName() != null ? c.getPackagingName().replace("\"", "\\\"") : "";
+            sb.append("{")
+              .append("\"packagingId\":").append(c.getPackagingId() != null ? c.getPackagingId() : 0).append(",")
+              .append("\"packagingName\":\"").append(safeName).append("\",")
+              .append("\"price\":").append(c.getPrice() != null ? c.getPrice() : 0.0).append(",")
+              .append("\"quantity\":").append(c.getQuantity() != null ? c.getQuantity() : 1)
+              .append("}");
+        }
+        sb.append("]");
+        return sb.toString();
+    }
+
+    private List<OrderCoverDto> deserializeCoverItems(String json) {
+        List<OrderCoverDto> list = new ArrayList<>();
+        if (json == null || json.trim().isEmpty() || !json.contains("{")) return list;
+        try {
+            java.util.regex.Pattern p = java.util.regex.Pattern.compile("\\{([^}]+)\\}");
+            java.util.regex.Matcher m = p.matcher(json);
+            while (m.find()) {
+                String objContent = m.group(1);
+                Long pkgId = null;
+                String pkgName = null;
+                Double price = null;
+                Integer quantity = null;
+
+                for (String part : objContent.split(",")) {
+                    String[] kv = part.split(":", 2);
+                    if (kv.length == 2) {
+                        String key = kv[0].replaceAll("[\"\\s]", "");
+                        String val = kv[1].replaceAll("^[\"\\s]+|[\"\\s]+$", "");
+                        if ("packagingId".equalsIgnoreCase(key)) {
+                            try { pkgId = Long.parseLong(val); } catch (Exception ignored) {}
+                        } else if ("packagingName".equalsIgnoreCase(key)) {
+                            pkgName = val.replace("\\\"", "\"");
+                        } else if ("price".equalsIgnoreCase(key)) {
+                            try { price = Double.parseDouble(val); } catch (Exception ignored) {}
+                        } else if ("quantity".equalsIgnoreCase(key)) {
+                            try { quantity = Integer.parseInt(val); } catch (Exception ignored) {}
+                        }
+                    }
+                }
+                if (pkgName != null || pkgId != null) {
+                    list.add(OrderCoverDto.builder()
+                            .packagingId(pkgId)
+                            .packagingName(pkgName)
+                            .price(price != null ? price : 0.0)
+                            .quantity(quantity != null && quantity > 0 ? quantity : 1)
+                            .build());
+                }
+            }
+        } catch (Exception ignored) {}
+        return list;
+    }
 
     @Autowired
     private RestaurantOrderRepository orderRepository;
@@ -101,6 +162,33 @@ public class OrderServiceImpl implements OrderService {
             orderNumber = String.format("%s%02d", datePart, nextSeq);
         }
 
+        List<OrderCoverDto> requestCovers = request.getCoverItems();
+        if ((requestCovers == null || requestCovers.isEmpty()) && request.getCoverPackagingId() != null) {
+            requestCovers = new ArrayList<>();
+            requestCovers.add(OrderCoverDto.builder()
+                    .packagingId(request.getCoverPackagingId())
+                    .packagingName(request.getCoverPackagingName())
+                    .price(request.getCoverPackagingPrice())
+                    .quantity(1)
+                    .build());
+        }
+
+        String coverJson = serializeCoverItems(requestCovers);
+        Long summaryCoverId = (requestCovers != null && !requestCovers.isEmpty()) ? requestCovers.get(0).getPackagingId() : request.getCoverPackagingId();
+        String summaryCoverName = null;
+        Double summaryCoverPrice = 0.0;
+        if (requestCovers != null && !requestCovers.isEmpty()) {
+            summaryCoverName = requestCovers.stream()
+                    .map(c -> c.getPackagingName() + (c.getQuantity() != null && c.getQuantity() > 1 ? " x" + c.getQuantity() : ""))
+                    .collect(Collectors.joining(", "));
+            summaryCoverPrice = requestCovers.stream()
+                    .mapToDouble(c -> (c.getPrice() != null ? c.getPrice() : 0.0) * (c.getQuantity() != null && c.getQuantity() > 0 ? c.getQuantity() : 1))
+                    .sum();
+        } else {
+            summaryCoverName = request.getCoverPackagingName();
+            summaryCoverPrice = request.getCoverPackagingPrice();
+        }
+
         RestaurantOrder order = RestaurantOrder.builder()
                 .kitchenId(kitchenId)
                 .orderNumber(orderNumber)
@@ -117,9 +205,10 @@ public class OrderServiceImpl implements OrderService {
                 .customerAddress(request.getCustomerAddress())
                 .deliveryCharge(request.getDeliveryCharge() != null ? request.getDeliveryCharge() : 0.0)
                 .restaurantDeliveryCharge(request.getRestaurantDeliveryCharge() != null ? request.getRestaurantDeliveryCharge() : 0.0)
-                .coverPackagingId(request.getCoverPackagingId())
-                .coverPackagingName(request.getCoverPackagingName())
-                .coverPackagingPrice(request.getCoverPackagingPrice())
+                .coverPackagingId(summaryCoverId)
+                .coverPackagingName(summaryCoverName)
+                .coverPackagingPrice(summaryCoverPrice)
+                .coverItemsJson(coverJson)
                 .createdAt(orderDateTime)
                 .updatedAt(orderDateTime)
                 .orderItems(new ArrayList<>())
@@ -127,16 +216,25 @@ public class OrderServiceImpl implements OrderService {
 
         RestaurantOrder savedOrder = orderRepository.save(order);
 
-        // Deduct cover packaging stock if a cover is selected
-        if (request.getCoverPackagingId() != null) {
-            PackagingItem coverItem = packagingItemRepository.findById(request.getCoverPackagingId()).orElse(null);
-            if (coverItem != null) {
-                double currentStock = coverItem.getCurrentStock() != null ? coverItem.getCurrentStock() : 0.0;
-                double totalUsed = coverItem.getTotalUsed() != null ? coverItem.getTotalUsed() : 0.0;
-                coverItem.setCurrentStock(Math.max(0.0, currentStock - 1.0));
-                coverItem.setTotalUsed(totalUsed + 1.0);
-                coverItem.setUpdatedAt(orderDateTime);
-                packagingItemRepository.save(coverItem);
+        // Deduct cover packaging stock for each selected cover
+        if (requestCovers != null && !requestCovers.isEmpty()) {
+            for (OrderCoverDto cov : requestCovers) {
+                if (cov.getPackagingId() != null) {
+                    PackagingItem coverItem = packagingItemRepository.findById(cov.getPackagingId()).orElse(null);
+                    if (coverItem != null) {
+                        int q = cov.getQuantity() != null && cov.getQuantity() > 0 ? cov.getQuantity() : 1;
+                        double currentStock = coverItem.getCurrentStock() != null ? coverItem.getCurrentStock() : 0.0;
+                        double totalUsed = coverItem.getTotalUsed() != null ? coverItem.getTotalUsed() : 0.0;
+                        double newStock = Math.max(0.0, currentStock - q);
+                        coverItem.setCurrentStock(newStock);
+                        coverItem.setTotalUsed(totalUsed + q);
+                        if (coverItem.getStockReminder() != null && newStock <= coverItem.getStockReminder()) {
+                            coverItem.setAlarmDismissed(false);
+                        }
+                        coverItem.setUpdatedAt(orderDateTime);
+                        packagingItemRepository.save(coverItem);
+                    }
+                }
             }
         }
 
@@ -234,8 +332,12 @@ public class OrderServiceImpl implements OrderService {
                             double currentStock = pkg.getCurrentStock() != null ? pkg.getCurrentStock() : 0.0;
                             double totalUsed = pkg.getTotalUsed() != null ? pkg.getTotalUsed() : 0.0;
 
-                            pkg.setCurrentStock(Math.max(0.0, currentStock - qty));
+                            double newStock = Math.max(0.0, currentStock - qty);
+                            pkg.setCurrentStock(newStock);
                             pkg.setTotalUsed(totalUsed + qty);
+                            if (pkg.getStockReminder() != null && newStock <= pkg.getStockReminder()) {
+                                pkg.setAlarmDismissed(false);
+                            }
                             pkg.setUpdatedAt(deductionTime);
                             packagingItemRepository.save(pkg);
                         }
@@ -246,8 +348,12 @@ public class OrderServiceImpl implements OrderService {
                     double currentStock = pkg.getCurrentStock() != null ? pkg.getCurrentStock() : 0.0;
                     double totalUsed = pkg.getTotalUsed() != null ? pkg.getTotalUsed() : 0.0;
 
-                    pkg.setCurrentStock(Math.max(0.0, currentStock - usedCount));
+                    double newStock = Math.max(0.0, currentStock - usedCount);
+                    pkg.setCurrentStock(newStock);
                     pkg.setTotalUsed(totalUsed + usedCount);
+                    if (pkg.getStockReminder() != null && newStock <= pkg.getStockReminder()) {
+                        pkg.setAlarmDismissed(false);
+                    }
                     pkg.setUpdatedAt(deductionTime);
                     packagingItemRepository.save(pkg);
                 }
@@ -286,8 +392,12 @@ public class OrderServiceImpl implements OrderService {
                     double currentStock = pkg.getCurrentStock() != null ? pkg.getCurrentStock() : 0.0;
                     double totalUsed = pkg.getTotalUsed() != null ? pkg.getTotalUsed() : 0.0;
 
-                    pkg.setCurrentStock(Math.max(0.0, currentStock - usedCount));
+                    double newStock = Math.max(0.0, currentStock - usedCount);
+                    pkg.setCurrentStock(newStock);
                     pkg.setTotalUsed(totalUsed + usedCount);
+                    if (pkg.getStockReminder() != null && newStock <= pkg.getStockReminder()) {
+                        pkg.setAlarmDismissed(false);
+                    }
                     pkg.setUpdatedAt(deductionTime);
                     packagingItemRepository.save(pkg);
                 }
@@ -527,7 +637,22 @@ public class OrderServiceImpl implements OrderService {
                 restorePackaging(item);
             }
         }
-        if (order.getCoverPackagingId() != null) {
+        List<OrderCoverDto> savedCovers = deserializeCoverItems(order.getCoverItemsJson());
+        if (!savedCovers.isEmpty()) {
+            for (OrderCoverDto cov : savedCovers) {
+                if (cov.getPackagingId() != null) {
+                    PackagingItem coverItem = packagingItemRepository.findById(cov.getPackagingId()).orElse(null);
+                    if (coverItem != null) {
+                        int q = cov.getQuantity() != null && cov.getQuantity() > 0 ? cov.getQuantity() : 1;
+                        double currentStock = coverItem.getCurrentStock() != null ? coverItem.getCurrentStock() : 0.0;
+                        double totalUsed = coverItem.getTotalUsed() != null ? coverItem.getTotalUsed() : 0.0;
+                        coverItem.setCurrentStock(currentStock + q);
+                        coverItem.setTotalUsed(Math.max(0.0, totalUsed - q));
+                        packagingItemRepository.save(coverItem);
+                    }
+                }
+            }
+        } else if (order.getCoverPackagingId() != null) {
             PackagingItem coverItem = packagingItemRepository.findById(order.getCoverPackagingId()).orElse(null);
             if (coverItem != null) {
                 double currentStock = coverItem.getCurrentStock() != null ? coverItem.getCurrentStock() : 0.0;
@@ -580,6 +705,16 @@ public class OrderServiceImpl implements OrderService {
             }
         }
 
+        List<OrderCoverDto> responseCovers = deserializeCoverItems(order.getCoverItemsJson());
+        if (responseCovers.isEmpty() && order.getCoverPackagingId() != null) {
+            responseCovers.add(OrderCoverDto.builder()
+                    .packagingId(order.getCoverPackagingId())
+                    .packagingName(order.getCoverPackagingName())
+                    .price(order.getCoverPackagingPrice())
+                    .quantity(1)
+                    .build());
+        }
+
         return OrderResponse.builder()
                 .id(order.getId())
                 .orderNumber(order.getOrderNumber())
@@ -599,6 +734,7 @@ public class OrderServiceImpl implements OrderService {
                 .coverPackagingId(order.getCoverPackagingId())
                 .coverPackagingName(order.getCoverPackagingName())
                 .coverPackagingPrice(order.getCoverPackagingPrice())
+                .coverItems(!responseCovers.isEmpty() ? responseCovers : null)
                 .createdAt(order.getCreatedAt())
                 .updatedAt(order.getUpdatedAt())
                 .items(itemDtos)

@@ -7,7 +7,7 @@ import {
   CheckCircle2,
   AlertCircle
 } from 'lucide-react';
-import { fetchActivePackagingAlarms, acknowledgePackagingAlarm } from '../apiConfig';
+import { fetchActivePackagingAlarms, acknowledgePackagingAlarm, getFullMediaUrl } from '../apiConfig';
 
 export interface PackagingAlarmItem {
   id: number;
@@ -90,7 +90,7 @@ export const PackagingAlarmNotificationModal: React.FC = () => {
         audioRef.current = new Audio();
       }
       const audio = audioRef.current;
-      audio.src = soundUrl;
+      audio.src = getFullMediaUrl(soundUrl);
       audio.loop = true;
       audio.muted = isMuted;
 

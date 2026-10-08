@@ -36,7 +36,8 @@ import {
   deletePackaging,
   reportPackagingDamage,
   uploadPackagingAlarmAudio,
-  fetchActivePackagingAlarms
+  fetchActivePackagingAlarms,
+  getFullMediaUrl
 } from '../apiConfig';
 
 export interface PackagingItem {
@@ -160,8 +161,10 @@ const PackagingComponent: React.FC = () => {
   const [currentSavedAudioUrl, setCurrentSavedAudioUrl] = useState<string>('');
   const [currentSavedAudioName, setCurrentSavedAudioName] = useState<string>('');
   const [isPlayingPreview, setIsPlayingPreview] = useState<boolean>(false);
+  const [isPlayingSavedAudio, setIsPlayingSavedAudio] = useState<boolean>(false);
   const [isUploadingAlarm, setIsUploadingAlarm] = useState<boolean>(false);
   const audioPreviewRef = useRef<HTMLAudioElement | null>(null);
+  const savedAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // History Modal States
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState<boolean>(false);
@@ -523,6 +526,10 @@ const PackagingComponent: React.FC = () => {
         audioPreviewRef.current.pause();
         setIsPlayingPreview(false);
       }
+      if (savedAudioRef.current) {
+        savedAudioRef.current.pause();
+        setIsPlayingSavedAudio(false);
+      }
       setAlarmAudioFile(file);
       const url = URL.createObjectURL(file);
       setAlarmAudioPreviewUrl(url);
@@ -535,10 +542,38 @@ const PackagingComponent: React.FC = () => {
       audioPreviewRef.current.pause();
       setIsPlayingPreview(false);
     } else {
+      if (savedAudioRef.current && isPlayingSavedAudio) {
+        savedAudioRef.current.pause();
+        setIsPlayingSavedAudio(false);
+      }
       audioPreviewRef.current.play().then(() => {
         setIsPlayingPreview(true);
       }).catch((err) => {
         console.error('Audio play error:', err);
+      });
+    }
+  };
+
+  const togglePlaySavedAudio = () => {
+    if (!savedAudioRef.current) return;
+    if (isPlayingSavedAudio) {
+      savedAudioRef.current.pause();
+      setIsPlayingSavedAudio(false);
+    } else {
+      if (audioPreviewRef.current && isPlayingPreview) {
+        audioPreviewRef.current.pause();
+        setIsPlayingPreview(false);
+      }
+      const fullUrl = getFullMediaUrl(currentSavedAudioUrl);
+      if (savedAudioRef.current.src !== fullUrl) {
+        savedAudioRef.current.src = fullUrl;
+      }
+      savedAudioRef.current.play().then(() => {
+        setIsPlayingSavedAudio(true);
+      }).catch((err) => {
+        console.error('Saved audio play error:', err);
+        setIsPlayingSavedAudio(false);
+        triggerToast('Could not play saved alarm sound. Please check audio file.');
       });
     }
   };
@@ -558,6 +593,10 @@ const PackagingComponent: React.FC = () => {
       if (audioPreviewRef.current) {
         audioPreviewRef.current.pause();
         setIsPlayingPreview(false);
+      }
+      if (savedAudioRef.current) {
+        savedAudioRef.current.pause();
+        setIsPlayingSavedAudio(false);
       }
       setAlarmAudioFile(null);
       setAlarmAudioPreviewUrl('');
@@ -2283,6 +2322,10 @@ const PackagingComponent: React.FC = () => {
                     audioPreviewRef.current.pause();
                     setIsPlayingPreview(false);
                   }
+                  if (savedAudioRef.current) {
+                    savedAudioRef.current.pause();
+                    setIsPlayingSavedAudio(false);
+                  }
                   setIsAlarmModalOpen(false);
                 }}
                 className="text-zinc-400 hover:text-white p-1.5 hover:bg-zinc-900 rounded-lg transition focus:outline-none cursor-pointer"
@@ -2293,27 +2336,67 @@ const PackagingComponent: React.FC = () => {
 
             {/* Currently Active Alarm Audio in DB (if any) */}
             {currentSavedAudioUrl && (
-              <div className="p-4 bg-zinc-900/60 border border-zinc-800 rounded-xl space-y-2">
+              <div className="p-4 bg-zinc-900/80 border border-amber-500/30 rounded-2xl space-y-3 shadow-inner">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-zinc-400 uppercase tracking-wider">
+                  <span className="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <Volume2 className="w-4 h-4 text-amber-400" />
                     Current Saved Alarm Tone
                   </span>
-                  <span className="text-xs text-emerald-400 font-semibold flex items-center gap-1.5">
+                  <span className="text-[11px] text-emerald-400 font-bold flex items-center gap-1.5 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
                     <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block animate-pulse" /> Active in DB
                   </span>
                 </div>
-                <div className="flex items-center gap-3 bg-zinc-950 p-2.5 rounded-lg border border-zinc-800/80">
-                  <Music className="w-4 h-4 text-amber-400 flex-shrink-0" />
-                  <span className="text-xs text-zinc-300 font-mono truncate flex-1" title={currentSavedAudioName || currentSavedAudioUrl}>
-                    {currentSavedAudioName || currentSavedAudioUrl}
-                  </span>
-                  <audio
-                    src={currentSavedAudioUrl}
-                    controls
-                    className="h-8 max-w-[200px]"
-                    preload="none"
-                  />
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-zinc-950 p-3 rounded-xl border border-zinc-800">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-amber-400/10 border border-amber-400/20 flex items-center justify-center text-amber-400 shrink-0">
+                      <Music className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-zinc-100 truncate" title={currentSavedAudioName || currentSavedAudioUrl}>
+                        {currentSavedAudioName || 'Saved Alarm Tone'}
+                      </p>
+                      <p className="text-[10px] text-zinc-500 font-mono truncate">
+                        {currentSavedAudioUrl}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={togglePlaySavedAudio}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer shadow-md ${
+                        isPlayingSavedAudio
+                          ? 'bg-rose-500 hover:bg-rose-600 text-white'
+                          : 'bg-amber-400 hover:bg-amber-500 text-black'
+                      }`}
+                      title={isPlayingSavedAudio ? 'Pause Saved Tone' : 'Preview Saved Tone'}
+                    >
+                      {isPlayingSavedAudio ? (
+                        <>
+                          <Pause className="w-4 h-4" />
+                          <span>Pause Preview</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-4 h-4" />
+                          <span>Preview</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
+
+                <audio
+                  ref={savedAudioRef}
+                  src={getFullMediaUrl(currentSavedAudioUrl)}
+                  onEnded={() => setIsPlayingSavedAudio(false)}
+                  onError={() => {
+                    setIsPlayingSavedAudio(false);
+                  }}
+                  preload="auto"
+                />
               </div>
             )}
 
@@ -2401,6 +2484,10 @@ const PackagingComponent: React.FC = () => {
                   if (audioPreviewRef.current) {
                     audioPreviewRef.current.pause();
                     setIsPlayingPreview(false);
+                  }
+                  if (savedAudioRef.current) {
+                    savedAudioRef.current.pause();
+                    setIsPlayingSavedAudio(false);
                   }
                   setIsAlarmModalOpen(false);
                 }}

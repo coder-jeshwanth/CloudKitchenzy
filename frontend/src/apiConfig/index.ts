@@ -1,8 +1,20 @@
-const BASE_URL = import.meta.env.VITE_API_BASE_URL !== undefined
+export const BASE_URL = import.meta.env.VITE_API_BASE_URL !== undefined
   ? import.meta.env.VITE_API_BASE_URL
   : (typeof window !== 'undefined' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1')
     ? ''
     : 'http://localhost:8081';
+
+/**
+ * Resolves full media URL (images, alarm audio) across local development and production.
+ */
+export const getFullMediaUrl = (path?: string | null): string => {
+  if (!path || !path.trim()) return '';
+  if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('blob:') || path.startsWith('data:')) {
+    return path;
+  }
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  return `${BASE_URL}${cleanPath}`;
+};
 
 // Helper to construct request headers with the stored auth token
 const getAuthHeaders = () => {

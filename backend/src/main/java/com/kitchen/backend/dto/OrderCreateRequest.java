@@ -42,6 +42,7 @@ public class OrderCreateRequest {
     private Long coverPackagingId;
     private String coverPackagingName;
     private Double coverPackagingPrice;
+    private List<OrderCoverDto> coverItems;
 
     @NotEmpty(message = "Order must contain at least one item")
     private List<OrderItemDto> items;

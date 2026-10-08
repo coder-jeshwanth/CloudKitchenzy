@@ -57,6 +57,7 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addResourceHandler("/uploads/**")
                 .addResourceLocations(
                         "file:uploads/",
+                        "file:backend/uploads/",
                         "file:../frontend/public/uploads/",
                         "file:frontend/public/uploads/",
                         "file:../frontend/dist/uploads/",

@@ -477,29 +477,32 @@ public class PackagingServiceImpl implements PackagingService {
         }
         Long kitchenId = kitchenContextService.getCurrentKitchenId();
         try {
-            File uploadDirFile = new File("../frontend/public/uploads/audio/").getAbsoluteFile();
-            if (!uploadDirFile.exists()) {
-                uploadDirFile.mkdirs();
-            }
-
             String originalFilename = audioFile.getOriginalFilename();
             String fileExtension = "";
             if (originalFilename != null && originalFilename.contains(".")) {
                 fileExtension = originalFilename.substring(originalFilename.lastIndexOf("."));
             }
             String filename = "alarm-" + UUID.randomUUID().toString() + fileExtension;
-            File destinationFile = new File(uploadDirFile, filename).getAbsoluteFile();
 
-            try (InputStream in = audioFile.getInputStream()) {
-                Files.copy(in, destinationFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
+            byte[] bytes = audioFile.getBytes();
 
-            // Also copy to root frontend/public/uploads/audio if exists
-            File rootUploads = new File("frontend/public/uploads/audio/").getAbsoluteFile();
-            if (rootUploads.exists() && !rootUploads.equals(uploadDirFile)) {
-                try (InputStream in2 = audioFile.getInputStream()) {
-                    File rootDestFile = new File(rootUploads, filename).getAbsoluteFile();
-                    Files.copy(in2, rootDestFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            // Save to all potential static resource locations for Spring Boot and Vite
+            File[] targetDirs = new File[] {
+                new File("../frontend/public/uploads/audio/").getAbsoluteFile(),
+                new File("frontend/public/uploads/audio/").getAbsoluteFile(),
+                new File("uploads/audio/").getAbsoluteFile(),
+                new File("backend/uploads/audio/").getAbsoluteFile(),
+                new File("../frontend/dist/uploads/audio/").getAbsoluteFile(),
+                new File("frontend/dist/uploads/audio/").getAbsoluteFile()
+            };
+
+            for (File dir : targetDirs) {
+                try {
+                    if (!dir.exists()) {
+                        dir.mkdirs();
+                    }
+                    File dest = new File(dir, filename);
+                    Files.write(dest.toPath(), bytes);
                 } catch (Exception ignored) {}
             }
 

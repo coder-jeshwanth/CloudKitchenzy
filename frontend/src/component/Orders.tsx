@@ -48,6 +48,16 @@ export interface PackagingCoverItem {
   isCover?: boolean;
 }
 
+export interface SelectedCoverCartItem {
+  id: number;
+  name: string;
+  pricePerPiece: number;
+  quantity: number;
+  imageUrl?: string;
+  unitType?: string;
+  currentStock?: number;
+}
+
 interface ChannelPrice {
   channelName: string;
   price: number;
@@ -146,6 +156,12 @@ interface Order {
   coverPackagingId?: number;
   coverPackagingName?: string;
   coverPackagingPrice?: number;
+  coverItems?: {
+    packagingId: number;
+    packagingName: string;
+    price: number;
+    quantity: number;
+  }[];
   items: OrderItemDto[];
 }
 
@@ -219,7 +235,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
   const [packagingCovers, setPackagingCovers] = useState<PackagingCoverItem[]>([]);
   const [isLoadingCovers, setIsLoadingCovers] = useState<boolean>(false);
   const [isCoverChecked, setIsCoverChecked] = useState<boolean>(false);
-  const [selectedCover, setSelectedCover] = useState<PackagingCoverItem | null>(null);
+  const [selectedCovers, setSelectedCovers] = useState<SelectedCoverCartItem[]>([]);
   const [isCoverModalOpen, setIsCoverModalOpen] = useState<boolean>(false);
   const [coverSearchTerm, setCoverSearchTerm] = useState<string>('');
 
@@ -602,11 +618,11 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
   }, [packagingCovers]);
 
   useEffect(() => {
-    if (availableCovers.length === 0 && (isCoverChecked || selectedCover)) {
+    if (availableCovers.length === 0 && (isCoverChecked || selectedCovers.length > 0)) {
       setIsCoverChecked(false);
-      setSelectedCover(null);
+      setSelectedCovers([]);
     }
-  }, [availableCovers, isCoverChecked, selectedCover]);
+  }, [availableCovers, isCoverChecked, selectedCovers.length]);
 
   const filteredCovers = useMemo(() => {
     if (!coverSearchTerm.trim()) return availableCovers;
@@ -624,7 +640,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
         loadPackagingCovers();
       }
     } else {
-      setSelectedCover(null);
+      setSelectedCovers([]);
     }
   };
 
@@ -638,21 +654,65 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
   const closeCoverModal = () => {
     setIsCoverModalOpen(false);
     setCoverSearchTerm('');
-    if (!selectedCover) {
+    if (selectedCovers.length === 0) {
       setIsCoverChecked(false);
     }
   };
 
-  const handleSelectCover = (cover: PackagingCoverItem) => {
-    setSelectedCover(cover);
+  const handleAddCover = (cover: PackagingCoverItem) => {
+    setSelectedCovers(prev => {
+      const existing = prev.find(c => c.id === cover.id);
+      if (existing) {
+        return prev.map(c => c.id === cover.id ? { ...c, quantity: c.quantity + 1 } : c);
+      }
+      return [
+        ...prev,
+        {
+          id: cover.id,
+          name: cover.name,
+          pricePerPiece: cover.pricePerPiece || 0,
+          quantity: 1,
+          imageUrl: cover.imageUrl,
+          unitType: cover.unitType,
+          currentStock: cover.currentStock
+        }
+      ];
+    });
     setIsCoverChecked(true);
-    setIsCoverModalOpen(false);
-    setCoverSearchTerm('');
-    notify(`Packaging cover "${cover.name}" applied (-₹${(cover.pricePerPiece || 0).toFixed(2)} from profit)`);
+    notify(`Added cover: ${cover.name}`);
   };
 
-  const handleRemoveCover = () => {
-    setSelectedCover(null);
+  const handleUpdateCoverQuantity = (coverId: number, delta: number) => {
+    setSelectedCovers(prev => {
+      const updated = prev
+        .map(c => {
+          if (c.id === coverId) {
+            const nextQty = c.quantity + delta;
+            return nextQty > 0 ? { ...c, quantity: nextQty } : null;
+          }
+          return c;
+        })
+        .filter(Boolean) as SelectedCoverCartItem[];
+
+      if (updated.length === 0) {
+        setIsCoverChecked(false);
+      }
+      return updated;
+    });
+  };
+
+  const handleRemoveCoverById = (coverId: number) => {
+    setSelectedCovers(prev => {
+      const updated = prev.filter(c => c.id !== coverId);
+      if (updated.length === 0) {
+        setIsCoverChecked(false);
+      }
+      return updated;
+    });
+  };
+
+  const handleClearAllCovers = () => {
+    setSelectedCovers([]);
     setIsCoverChecked(false);
     setCoverSearchTerm('');
   };
@@ -917,13 +977,17 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
     return Math.round((subtotal + numericDeliveryCharge) * 100) / 100;
   }, [subtotal, numericDeliveryCharge]);
 
+  // Total cost for all selected covers
+  const totalCoverCost = useMemo(() => {
+    return Math.round(selectedCovers.reduce((sum, c) => sum + ((c.pricePerPiece || 0) * c.quantity), 0) * 100) / 100;
+  }, [selectedCovers]);
+
   // Computed Total Profit: Item profits minus restaurant delivery share minus cover packaging price
   const totalCartProfit = useMemo(() => {
     const rawProfit = cartItems.reduce((sum, item) => sum + item.totalProfit, 0);
-    const coverCost = (isCoverChecked && selectedCover) ? (selectedCover.pricePerPiece || 0) : 0;
-    const net = rawProfit - numericRestaurantDeliveryCharge - coverCost;
+    const net = rawProfit - numericRestaurantDeliveryCharge - totalCoverCost;
     return Math.round(net * 100) / 100;
-  }, [cartItems, numericRestaurantDeliveryCharge, isCoverChecked, selectedCover]);
+  }, [cartItems, numericRestaurantDeliveryCharge, totalCoverCost]);
 
   const totalCartQuantity = useMemo(() => {
     return cartItems.reduce((sum, item) => sum + item.quantity, 0);
@@ -964,9 +1028,17 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
         discount: 0,
         totalAmount: grandTotal,
         totalProfit: totalCartProfit,
-        coverPackagingId: (isCoverChecked && selectedCover) ? selectedCover.id : undefined,
-        coverPackagingName: (isCoverChecked && selectedCover) ? selectedCover.name : undefined,
-        coverPackagingPrice: (isCoverChecked && selectedCover) ? (selectedCover.pricePerPiece || 0) : undefined,
+        coverPackagingId: selectedCovers.length > 0 ? selectedCovers[0].id : undefined,
+        coverPackagingName: selectedCovers.length > 0
+          ? selectedCovers.map(c => `${c.name}${c.quantity > 1 ? ` x${c.quantity}` : ''}`).join(', ')
+          : undefined,
+        coverPackagingPrice: totalCoverCost > 0 ? totalCoverCost : undefined,
+        coverItems: selectedCovers.map(c => ({
+          packagingId: c.id,
+          packagingName: c.name,
+          price: c.pricePerPiece || 0,
+          quantity: c.quantity
+        })),
         items: cartItems.map(c => ({
           foodItemId: c.foodItemId,
           foodItemName: c.foodItemName,
@@ -992,7 +1064,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
       setRestaurantDeliveryCharge('');
       setOrderNotes('');
       setIsCoverChecked(false);
-      setSelectedCover(null);
+      setSelectedCovers([]);
       setIsMobileCartOpen(false);
       setIsCreatingOrder(false);
       setMobileOrderView('history');
@@ -1001,6 +1073,8 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
       }
 
       await loadOrders();
+      await loadPackagingCovers();
+      window.dispatchEvent(new CustomEvent('packaging-stock-updated'));
     } catch (err: any) {
       console.error('Failed to create order', err);
       notify(err.message || 'Failed to place order');
@@ -1020,6 +1094,8 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
         setReceiptOrder(null);
       }
       setOrderToDelete(null);
+      await loadPackagingCovers();
+      window.dispatchEvent(new CustomEvent('packaging-stock-updated'));
     } catch (err: any) {
       notify(err.message || 'Failed to delete order');
     } finally {
@@ -1910,6 +1986,104 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                   </div>
                 ))
               )}
+
+              {/* Selected Packaging Covers Section under Billed Items */}
+              {selectedCovers.length > 0 && (
+                <div className="pt-2 border-t border-zinc-900/80 space-y-2">
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-[10px] font-bold text-cyan-400 uppercase tracking-wider flex items-center gap-1.5">
+                      <Package className="w-3.5 h-3.5" />
+                      Packaging Covers ({selectedCovers.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleOpenCoverModal}
+                      className="text-[10.5px] font-bold text-cyan-400 hover:text-cyan-300 underline cursor-pointer"
+                    >
+                      + Add More
+                    </button>
+                  </div>
+
+                  {selectedCovers.map((sc) => (
+                    <div
+                      key={`cover-${sc.id}`}
+                      className="flex items-center justify-between p-2.5 bg-cyan-950/20 border border-cyan-500/30 rounded-xl gap-2.5 animate-fade-in"
+                    >
+                      {/* Cover Image */}
+                      <div className="w-10 h-10 rounded-lg bg-zinc-900 border border-cyan-500/30 overflow-hidden flex items-center justify-center shrink-0">
+                        {sc.imageUrl ? (
+                          <img
+                            src={sc.imageUrl}
+                            alt={sc.name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <Package className="w-5 h-5 text-cyan-400" />
+                        )}
+                      </div>
+
+                      {/* Cover Info */}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <h5 className="text-xs font-bold text-white truncate">{sc.name}</h5>
+                          <span className="inline-block text-[9px] uppercase tracking-wider text-cyan-400 font-extrabold bg-cyan-500/10 px-1.5 py-0.2 rounded border border-cyan-500/20 shrink-0">
+                            Cover
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <span className="text-[11px] text-zinc-400 font-medium font-mono">
+                            ₹{(sc.pricePerPiece || 0).toFixed(2)} each
+                          </span>
+                          <span className="text-[10px] text-amber-400 font-semibold font-mono">
+                            (-₹{((sc.pricePerPiece || 0) * sc.quantity).toFixed(2)} profit)
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Quantity Controls */}
+                      <div className="flex items-center gap-1.5 bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateCoverQuantity(sc.id, -1)}
+                          className="p-1 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded transition cursor-pointer"
+                          title="Decrease quantity"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className="text-xs font-bold text-white px-1 min-w-[14px] text-center font-mono">
+                          {sc.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateCoverQuantity(sc.id, 1)}
+                          className="p-1 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded transition cursor-pointer"
+                          title="Increase quantity"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+
+                      {/* Total Cost Display */}
+                      <div className="text-right min-w-[50px]">
+                        <span className="text-xs font-extrabold text-cyan-400 font-mono block">
+                          ₹{((sc.pricePerPiece || 0) * sc.quantity).toFixed(2)}
+                        </span>
+                        <span className="text-[9px] text-zinc-500 block">deducted</span>
+                      </div>
+
+                      {/* Delete / Remove Cover */}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveCoverById(sc.id)}
+                        className="p-1 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
+                        title="Remove Cover"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Bill Summary & Profit Card (NO GST) */}
@@ -1938,13 +2112,13 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                 </div>
               )}
 
-              {isCoverChecked && selectedCover && (
+              {totalCoverCost > 0 && (
                 <div className="flex justify-between items-center text-xs text-cyan-400">
                   <span className="flex items-center gap-1.5">
                     <Package className="w-3.5 h-3.5" />
-                    Packaging Cover ({selectedCover.name}):
+                    Packaging Covers ({selectedCovers.reduce((s, c) => s + c.quantity, 0)} pcs):
                   </span>
-                  <span className="font-mono font-bold">-₹{(selectedCover.pricePerPiece || 0).toFixed(2)} (profit)</span>
+                  <span className="font-mono font-bold">-₹{totalCoverCost.toFixed(2)} (profit)</span>
                 </div>
               )}
 
@@ -1953,31 +2127,36 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                 <span className="text-xl text-yellow-400 font-extrabold font-mono">₹{grandTotal}</span>
               </div>
 
-              {/* Add Cover Selection Checkbox & Preview */}
+              {/* Add Cover Selection Checkbox */}
               {availableCovers.length > 0 && (
-                <div className="p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-2">
+                <div className="p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800">
                   <label className="flex items-center justify-between cursor-pointer select-none">
                     <div className="flex items-center gap-2.5">
                       <input
                         type="checkbox"
-                        checked={isCoverChecked}
+                        checked={selectedCovers.length > 0}
                         onChange={handleToggleCoverCheckbox}
                         className="w-4 h-4 rounded text-cyan-400 bg-zinc-800 border-zinc-700 focus:ring-cyan-400/40 cursor-pointer accent-cyan-400"
                       />
                       <span className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
                         <Package className="w-3.5 h-3.5 text-cyan-400" />
                         <span>Add Cover</span>
+                        {selectedCovers.length > 0 && (
+                          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-cyan-500/20 text-cyan-300 font-mono">
+                            {selectedCovers.reduce((s, c) => s + c.quantity, 0)}
+                          </span>
+                        )}
                       </span>
                     </div>
-                    {isCoverChecked && selectedCover ? (
+                    {selectedCovers.length > 0 ? (
                       <button
                         type="button"
                         onClick={handleOpenCoverModal}
                         className="text-[11px] font-bold text-cyan-400 hover:text-cyan-300 underline cursor-pointer"
                       >
-                        Change Cover
+                        + Manage Covers
                       </button>
-                    ) : isCoverChecked && !selectedCover ? (
+                    ) : (
                       <button
                         type="button"
                         onClick={handleOpenCoverModal}
@@ -1985,37 +2164,8 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                       >
                         Select Cover &rarr;
                       </button>
-                    ) : null}
+                    )}
                   </label>
-
-                  {/* Selected Cover Banner */}
-                  {isCoverChecked && selectedCover && (
-                    <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-zinc-950 border border-cyan-500/30 animate-fade-in">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center overflow-hidden shrink-0">
-                          {selectedCover.imageUrl ? (
-                            <img src={selectedCover.imageUrl} alt={selectedCover.name} className="w-full h-full object-cover" />
-                          ) : (
-                            <Package className="w-4 h-4 text-cyan-400" />
-                          )}
-                        </div>
-                        <div className="truncate">
-                          <div className="text-xs font-bold text-white truncate">{selectedCover.name}</div>
-                          <div className="text-[10px] text-cyan-400 font-mono">
-                            -₹{(selectedCover.pricePerPiece || 0).toFixed(2)} from profit
-                          </div>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleRemoveCover}
-                        className="p-1 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
-                        title="Remove Cover"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -3293,6 +3443,89 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                     </div>
                   </div>
                 ))}
+
+                {/* Selected Packaging Covers Section under Billed Items (Mobile) */}
+                {selectedCovers.length > 0 && (
+                  <div className="space-y-2 pt-2 border-t border-zinc-800/80">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-[10px] font-bold text-cyan-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <Package className="w-3.5 h-3.5" />
+                        Packaging Covers ({selectedCovers.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleOpenCoverModal}
+                        className="text-[10.5px] font-bold text-cyan-400 hover:text-cyan-300 underline cursor-pointer"
+                      >
+                        + Add More
+                      </button>
+                    </div>
+
+                    {selectedCovers.map((sc) => (
+                      <div
+                        key={`mob-cover-${sc.id}`}
+                        className="flex items-center justify-between p-2.5 bg-cyan-950/20 border border-cyan-500/30 rounded-2xl gap-2.5 animate-fade-in"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <div className="w-9 h-9 rounded-xl bg-zinc-900 border border-cyan-500/30 overflow-hidden flex items-center justify-center shrink-0">
+                            {sc.imageUrl ? (
+                              <img src={sc.imageUrl} alt={sc.name} className="w-full h-full object-cover" />
+                            ) : (
+                              <Package className="w-4 h-4 text-cyan-400" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <h5 className="text-xs font-semibold text-white truncate">{sc.name}</h5>
+                              <span className="inline-block text-[8.5px] uppercase tracking-wider text-cyan-400 font-extrabold bg-cyan-500/10 px-1 py-0.2 rounded border border-cyan-500/20 shrink-0">
+                                Cover
+                              </span>
+                            </div>
+                            <div className="mt-0.5 flex items-center gap-1.5">
+                              <span className="text-[10.5px] text-zinc-400 font-mono">₹{(sc.pricePerPiece || 0).toFixed(2)}</span>
+                              <span className="text-amber-400 font-semibold text-[10px] font-mono">(-₹{((sc.pricePerPiece || 0) * sc.quantity).toFixed(2)} profit)</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="flex items-center gap-1.5 bg-[#1a1a1d] border border-zinc-800 rounded-xl px-2 py-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateCoverQuantity(sc.id, -1)}
+                              className="p-0.5 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded transition cursor-pointer"
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            <span className="text-xs font-bold text-white font-mono px-1 min-w-[12px] text-center">
+                              {sc.quantity}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateCoverQuantity(sc.id, 1)}
+                              className="p-0.5 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded transition cursor-pointer"
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                          </div>
+
+                          <span className="text-xs font-bold text-cyan-400 font-mono min-w-[40px] text-right">
+                            ₹{((sc.pricePerPiece || 0) * sc.quantity).toFixed(2)}
+                          </span>
+
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCoverById(sc.id)}
+                            className="p-1 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
+                            title="Remove Cover"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Special instructions / notes (optional) */}
@@ -3385,13 +3618,13 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                 </div>
               )}
 
-              {isCoverChecked && selectedCover && (
+              {totalCoverCost > 0 && (
                 <div className="flex justify-between items-center text-xs text-cyan-400">
                   <span className="flex items-center gap-1.5">
                     <Package className="w-3.5 h-3.5" />
-                    Packaging Cover ({selectedCover.name}):
+                    Packaging Covers ({selectedCovers.reduce((s, c) => s + c.quantity, 0)} pcs):
                   </span>
-                  <span className="font-mono font-bold">-₹{(selectedCover.pricePerPiece || 0).toFixed(2)} (profit)</span>
+                  <span className="font-mono font-bold">-₹{totalCoverCost.toFixed(2)} (profit)</span>
                 </div>
               )}
 
@@ -3400,31 +3633,36 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                 <span className="text-lg sm:text-xl font-black text-yellow-400 font-mono">₹{grandTotal}</span>
               </div>
 
-              {/* Add Cover Selection Checkbox & Preview (Mobile Drawer) */}
+              {/* Add Cover Selection Checkbox (Mobile Drawer) */}
               {availableCovers.length > 0 && (
-                <div className="p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-2">
+                <div className="p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800">
                   <label className="flex items-center justify-between cursor-pointer select-none">
                     <div className="flex items-center gap-2.5">
                       <input
                         type="checkbox"
-                        checked={isCoverChecked}
+                        checked={selectedCovers.length > 0}
                         onChange={handleToggleCoverCheckbox}
                         className="w-4 h-4 rounded text-cyan-400 bg-zinc-800 border-zinc-700 focus:ring-cyan-400/40 cursor-pointer accent-cyan-400"
                       />
                       <span className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
                         <Package className="w-3.5 h-3.5 text-cyan-400" />
                         <span>Add Cover</span>
+                        {selectedCovers.length > 0 && (
+                          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-cyan-500/20 text-cyan-300 font-mono">
+                            {selectedCovers.reduce((s, c) => s + c.quantity, 0)}
+                          </span>
+                        )}
                       </span>
                     </div>
-                    {isCoverChecked && selectedCover ? (
+                    {selectedCovers.length > 0 ? (
                       <button
                         type="button"
                         onClick={handleOpenCoverModal}
                         className="text-[11px] font-bold text-cyan-400 hover:text-cyan-300 underline cursor-pointer"
                       >
-                        Change Cover
+                        + Manage Covers
                       </button>
-                    ) : isCoverChecked && !selectedCover ? (
+                    ) : (
                       <button
                         type="button"
                         onClick={handleOpenCoverModal}
@@ -3432,37 +3670,8 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                       >
                         Select Cover &rarr;
                       </button>
-                    ) : null}
+                    )}
                   </label>
-
-                  {/* Selected Cover Banner */}
-                  {isCoverChecked && selectedCover && (
-                    <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-zinc-950 border border-cyan-500/30 animate-fade-in">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center overflow-hidden shrink-0">
-                          {selectedCover.imageUrl ? (
-                            <img src={selectedCover.imageUrl} alt={selectedCover.name} className="w-full h-full object-cover" />
-                          ) : (
-                            <Package className="w-4 h-4 text-cyan-400" />
-                          )}
-                        </div>
-                        <div className="truncate">
-                          <div className="text-xs font-bold text-white truncate">{selectedCover.name}</div>
-                          <div className="text-[10px] text-cyan-400 font-mono">
-                            -₹{(selectedCover.pricePerPiece || 0).toFixed(2)} from profit
-                          </div>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleRemoveCover}
-                        className="p-1 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
-                        title="Remove Cover"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -4354,15 +4563,20 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {filteredCovers.map((cover) => {
-                    const isSelected = selectedCover?.id === cover.id;
+                    const selItem = selectedCovers.find(sc => sc.id === cover.id);
+                    const isSelected = Boolean(selItem);
                     return (
                       <div
                         key={cover.id}
-                        onClick={() => handleSelectCover(cover)}
-                        className={`relative p-3 rounded-2xl border transition-all cursor-pointer flex items-center gap-3 ${
+                        onClick={() => {
+                          if (!isSelected) {
+                            handleAddCover(cover);
+                          }
+                        }}
+                        className={`relative p-3 rounded-2xl border transition-all flex items-center gap-3 ${
                           isSelected
                             ? 'bg-cyan-500/10 border-cyan-500 ring-1 ring-cyan-500/40 shadow-lg shadow-cyan-500/10'
-                            : 'bg-zinc-900/60 border-zinc-800/80 hover:border-zinc-700 hover:bg-zinc-900'
+                            : 'bg-zinc-900/60 border-zinc-800/80 hover:border-zinc-700 hover:bg-zinc-900 cursor-pointer'
                         }`}
                       >
                         {/* Cover Image */}
@@ -4421,12 +4635,39 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
                           </div>
                         </div>
 
-                        {/* Selection Radio / Checkmark */}
-                        <div className="shrink-0 pl-1">
-                          {isSelected ? (
-                            <CheckCircle2 className="w-5 h-5 text-cyan-400" />
+                        {/* Stepper / Add button */}
+                        <div className="shrink-0 pl-1" onClick={(e) => e.stopPropagation()}>
+                          {isSelected && selItem ? (
+                            <div className="flex items-center gap-1.5 bg-zinc-950 border border-cyan-500/40 rounded-xl p-1 shadow-sm">
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateCoverQuantity(cover.id, -1)}
+                                className="p-1 hover:bg-zinc-800 text-zinc-300 hover:text-white rounded transition cursor-pointer"
+                                title="Decrease"
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                              <span className="text-xs font-bold text-white font-mono px-1 min-w-[16px] text-center">
+                                {selItem.quantity}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateCoverQuantity(cover.id, 1)}
+                                className="p-1 hover:bg-zinc-800 text-zinc-300 hover:text-white rounded transition cursor-pointer"
+                                title="Increase"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           ) : (
-                            <div className="w-5 h-5 rounded-full border border-zinc-700 bg-zinc-800/40" />
+                            <button
+                              type="button"
+                              onClick={() => handleAddCover(cover)}
+                              className="px-3 py-1.5 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 font-extrabold rounded-xl text-xs border border-cyan-500/30 transition cursor-pointer flex items-center gap-1 shadow-sm active:scale-95"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Add</span>
+                            </button>
                           )}
                         </div>
                       </div>
@@ -4438,28 +4679,25 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
 
             {/* Footer */}
             <div className="p-3 sm:p-4 bg-zinc-900/90 border-t border-zinc-800 flex items-center justify-between gap-2.5">
-              {selectedCover ? (
+              {selectedCovers.length > 0 ? (
                 <>
                   <div className="min-w-0 flex-1">
-                    <span className="text-[10px] text-zinc-400 block font-medium">Selected Cover:</span>
+                    <span className="text-[10px] text-zinc-400 block font-medium">Selected Covers:</span>
                     <span className="text-xs font-bold text-white truncate block">
-                      {selectedCover.name} (-₹{(selectedCover.pricePerPiece || 0).toFixed(2)})
+                      {selectedCovers.reduce((s, c) => s + c.quantity, 0)} items (-₹{totalCoverCost.toFixed(2)} from profit)
                     </span>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => {
-                        handleRemoveCover();
-                        closeCoverModal();
-                      }}
+                      onClick={handleClearAllCovers}
                       className="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-bold rounded-xl text-xs transition cursor-pointer"
                     >
-                      Clear
+                      Clear All
                     </button>
                     <button
                       type="button"
-                      onClick={() => setIsCoverModalOpen(false)}
+                      onClick={closeCoverModal}
                       className="px-4 py-2 bg-cyan-500 hover:bg-cyan-400 text-black font-extrabold rounded-xl text-xs transition cursor-pointer shadow-md shadow-cyan-500/20 active:scale-95"
                     >
                       Done

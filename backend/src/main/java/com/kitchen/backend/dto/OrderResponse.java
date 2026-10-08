@@ -31,6 +31,7 @@ public class OrderResponse {
     private Long coverPackagingId;
     private String coverPackagingName;
     private Double coverPackagingPrice;
+    private List<OrderCoverDto> coverItems;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     private List<OrderItemDto> items;
