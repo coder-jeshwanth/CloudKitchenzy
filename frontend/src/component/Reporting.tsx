@@ -35,7 +35,8 @@ import {
   AlertTriangle,
   AlertCircle,
   Tag,
-  Utensils
+  Utensils,
+  Users
 } from 'lucide-react';
 import {
   fetchOrdersAll,
@@ -45,7 +46,8 @@ import {
   fetchPayoutsAll,
   fetchAllFoodItems,
   fetchAllOutgoingInventory,
-  fetchCategoriesAndItems
+  fetchCategoriesAndItems,
+  fetchStaffSalaryPaymentsAll
 } from '../apiConfig';
 import PriceHistoryTab from './PriceHistoryTab';
 import FoodPerformanceTab from './FoodPerformanceTab';
@@ -75,7 +77,7 @@ export interface FoodItem {
 
 export interface ReportingExpenseItem {
   id: string;
-  sourceType: 'inventory' | 'packaging';
+  sourceType: 'inventory' | 'packaging' | 'salary';
   name: string;
   amount: number;
   timestamp: string;
@@ -240,7 +242,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
   const [s3DateFilter, setS3DateFilter] = useState<string>('all');
   const [s3FromDate, setS3FromDate] = useState<string>(todayStr);
   const [s3ToDate, setS3ToDate] = useState<string>(todayStr);
-  const [s3ExpenseType, setS3ExpenseType] = useState<'ALL' | 'inventory' | 'packaging'>('ALL');
+  const [s3ExpenseType, setS3ExpenseType] = useState<'ALL' | 'inventory' | 'packaging' | 'salary'>('ALL');
   const [s3LineMetricView, setS3LineMetricView] = useState<'both' | 'profit' | 'expenses'>('both');
   const [s3HoverIndex, setS3HoverIndex] = useState<number | null>(null);
 
@@ -330,7 +332,8 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
         payoutsData,
         foodItemsData,
         outgoingRes,
-        categoriesRes
+        categoriesRes,
+        salaryRes
       ] = await Promise.all([
         fetchOrdersAll('ALL'),
         fetchDeliveryApps().catch(() => []),
@@ -339,7 +342,8 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
         fetchPayoutsAll('ALL').catch(() => []),
         fetchAllFoodItems().catch(() => []),
         fetchAllOutgoingInventory().catch(() => []),
-        fetchCategoriesAndItems().catch(() => [])
+        fetchCategoriesAndItems().catch(() => []),
+        fetchStaffSalaryPaymentsAll().catch(() => [])
       ]);
       setOrders(Array.isArray(ordersData) ? ordersData : []);
       if (Array.isArray(appsData)) {
@@ -399,6 +403,30 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
           year: y,
           month: m,
           category: 'Packaging'
+        });
+      });
+
+      (Array.isArray(salaryRes) ? salaryRes : []).forEach((sal: any) => {
+        const rawDate = sal.paymentDate || sal.createdAt || '';
+        const d = rawDate ? new Date(rawDate) : new Date();
+        const dateStr = !isNaN(d.getTime())
+          ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+          : (rawDate ? String(rawDate).split('T')[0] : '');
+
+        const y = !isNaN(d.getTime()) ? d.getFullYear() : parseInt(dateStr.split('-')[0]) || new Date().getFullYear();
+        const m = !isNaN(d.getTime()) ? d.getMonth() : (parseInt(dateStr.split('-')[1]) || 1) - 1;
+        const price = typeof sal.amount === 'number' ? sal.amount : parseFloat(sal.amount) || 0;
+
+        expenseList.push({
+          id: `sal_${sal.id}`,
+          sourceType: 'salary',
+          name: `Salary: ${sal.staffName || 'Staff'}`,
+          amount: Math.round(price * 100) / 100,
+          timestamp: rawDate,
+          dateStr,
+          year: y,
+          month: m,
+          category: 'Staff Salary'
         });
       });
 
@@ -5551,7 +5579,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
                 </div>
               )}
 
-              {/* 3. Expense Material Type Filter (All / Inventory / Packaging) */}
+              {/* 3. Expense Material Type Filter (All / Inventory / Packaging / Staff Salary) */}
               <div className="flex items-center bg-zinc-900 p-1 rounded-xl border border-zinc-800">
                 <button
                   type="button"
@@ -5587,6 +5615,18 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
                 >
                   <Boxes className="w-3 h-3" />
                   <span>Packaging</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setS3ExpenseType('salary')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                    s3ExpenseType === 'salary'
+                      ? 'bg-purple-500 text-white font-bold'
+                      : 'text-zinc-400 hover:text-purple-400'
+                  }`}
+                >
+                  <Users className="w-3 h-3" />
+                  <span>Staff Salary</span>
                 </button>
               </div>
 
@@ -5663,7 +5703,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
                 {formatINR(s3Totals.expenses)}
               </span>
               <span className="text-[11px] text-zinc-500 block">
-                {s3Totals.expenseCount} purchases ({s3ExpenseType === 'ALL' ? 'Inv & Pkg' : s3ExpenseType})
+                {s3Totals.expenseCount} items ({s3ExpenseType === 'ALL' ? 'All Expenses' : s3ExpenseType === 'inventory' ? 'Inventory' : s3ExpenseType === 'packaging' ? 'Packaging' : 'Staff Salary'})
               </span>
             </div>
 
@@ -5683,7 +5723,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
                 {s3Totals.isSurplus ? '+' : ''}{formatINR(s3Totals.netBalance)}
               </span>
               <span className="text-[11px] text-zinc-500 block">
-                {s3Totals.isSurplus ? 'Profit exceeds procurement costs' : 'Procurement costs exceed profit'}
+                {s3Totals.isSurplus ? 'Profit exceeds procurement & salary costs' : 'Procurement & salary costs exceed profit'}
               </span>
             </div>
 
@@ -5710,7 +5750,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
                   {s3LineChartData.title}
                 </span>
                 <span className="text-xs text-zinc-400">
-                  ({s3ExpenseType === 'ALL' ? 'All Expenses' : s3ExpenseType === 'inventory' ? 'Inventory Only' : 'Packaging Only'})
+                  ({s3ExpenseType === 'ALL' ? 'All Expenses' : s3ExpenseType === 'inventory' ? 'Inventory Only' : s3ExpenseType === 'packaging' ? 'Packaging Only' : 'Staff Salary Only'})
                 </span>
               </div>
 

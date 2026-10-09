@@ -1262,6 +1262,174 @@ export const fetchAllRecipeTransactions = async (): Promise<RecipeTransactionDto
   return Array.isArray(data) ? data : [];
 };
 
+// ==========================================
+// STAFF & SALARY MANAGEMENT API
+// ==========================================
+
+export interface StaffRecord {
+  id: number;
+  kitchenId?: number;
+  name: string;
+  phoneNumber: string;
+  dateOfBirth?: string;
+  gender: string;
+  workingTime: string; // 'Full Time' | 'Part Time'
+  salary: number;
+  createdAt?: string;
+  updatedAt?: string;
+  totalSalaryPaid?: number;
+  lastPaymentDate?: string;
+  paymentCount?: number;
+}
+
+export interface StaffSalaryPaymentRecord {
+  id: number;
+  kitchenId?: number;
+  staffId: number;
+  staffName: string;
+  amount: number;
+  paymentDate: string;
+  paymentMonth?: string;
+  paymentMode?: string;
+  notes?: string;
+  createdAt?: string;
+}
+
+export const fetchStaffAll = async (): Promise<StaffRecord[]> => {
+  const response = await fetch(`${BASE_URL}/api/admin/staff/all`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json().catch(() => []);
+  if (!response.ok) {
+    throw new Error((data && data.message) || 'Failed to fetch staff list');
+  }
+  return Array.isArray(data) ? data : [];
+};
+
+export const fetchStaffById = async (id: number): Promise<StaffRecord> => {
+  const response = await fetch(`${BASE_URL}/api/admin/staff/${id}`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch staff details');
+  }
+  return data;
+};
+
+export const createStaff = async (staffData: {
+  name: string;
+  phoneNumber: string;
+  dateOfBirth?: string;
+  gender: string;
+  workingTime: string;
+  salary: number;
+}): Promise<StaffRecord> => {
+  const response = await fetch(`${BASE_URL}/api/admin/staff/create`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(staffData)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to create staff');
+  }
+  return data;
+};
+
+export const updateStaff = async (
+  id: number,
+  staffData: {
+    name: string;
+    phoneNumber: string;
+    dateOfBirth?: string;
+    gender: string;
+    workingTime: string;
+    salary: number;
+  }
+): Promise<StaffRecord> => {
+  const response = await fetch(`${BASE_URL}/api/admin/staff/${id}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(staffData)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to update staff');
+  }
+  return data;
+};
+
+export const deleteStaff = async (id: number) => {
+  const response = await fetch(`${BASE_URL}/api/admin/staff/${id}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to delete staff');
+  }
+  return data;
+};
+
+export const payStaffSalary = async (paymentData: {
+  staffId: number;
+  amount: number;
+  paymentDate?: string;
+  paymentMonth?: string;
+  paymentMode?: string;
+  notes?: string;
+}): Promise<StaffSalaryPaymentRecord> => {
+  const response = await fetch(`${BASE_URL}/api/admin/staff/pay-salary`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(paymentData)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to record salary payment');
+  }
+  return data;
+};
+
+export const fetchStaffSalaryPaymentsAll = async (): Promise<StaffSalaryPaymentRecord[]> => {
+  const response = await fetch(`${BASE_URL}/api/admin/staff/salaries/all`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json().catch(() => []);
+  if (!response.ok) {
+    throw new Error((data && data.message) || 'Failed to fetch salary payments');
+  }
+  return Array.isArray(data) ? data : [];
+};
+
+export const fetchStaffSalaryPaymentsByStaffId = async (staffId: number): Promise<StaffSalaryPaymentRecord[]> => {
+  const response = await fetch(`${BASE_URL}/api/admin/staff/salaries/staff/${staffId}`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json().catch(() => []);
+  if (!response.ok) {
+    throw new Error((data && data.message) || 'Failed to fetch staff salary history');
+  }
+  return Array.isArray(data) ? data : [];
+};
+
+export const deleteStaffSalaryPayment = async (paymentId: number) => {
+  const response = await fetch(`${BASE_URL}/api/admin/staff/salaries/${paymentId}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to delete salary payment record');
+  }
+  return data;
+};
+
 
 
 

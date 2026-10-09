@@ -29,7 +29,8 @@ import {
   Calendar,
   Store,
   ChefHat,
-  Briefcase
+  Briefcase,
+  Users
 } from 'lucide-react';
 import Inventory from './component/Inventory';
 import MenuComponent from './component/Menu';
@@ -42,11 +43,12 @@ import ReportingComponent from './component/Reporting';
 import InvestMoreComponent from './component/InvestMore';
 import FoodPayStreakComponent from './component/FoodPayStreak';
 import DailyExpensesComponent from './component/DailyExpenses';
+import StaffComponent from './component/Staff';
 import PackagingAlarmNotificationModal from './component/PackagingAlarmNotificationModal';
 import { sendOtp, verifyOtp, completeOnboarding, fetchCurrentKitchen } from './apiConfig';
 
 // Type definitions
-type PageName = 'Dashboard' | 'Orders' | 'Inventory' | 'Packaging' | 'Recipe Engine' | 'Menu' | 'Reporting' | 'Invest More' | 'Order history' | 'Payouts' | 'Food Pay Streak' | 'Daily Expenses' | 'Settings';
+type PageName = 'Dashboard' | 'Orders' | 'Inventory' | 'Packaging' | 'Recipe Engine' | 'Menu' | 'Staff' | 'Reporting' | 'Invest More' | 'Order history' | 'Payouts' | 'Food Pay Streak' | 'Daily Expenses' | 'Settings';
 
 interface MenuItem {
   name: PageName;
@@ -82,7 +84,7 @@ function App() {
     const saved = localStorage.getItem('activePage') as PageName | null;
     const validPages: PageName[] = [
       'Dashboard', 'Orders', 'Inventory', 'Packaging', 'Recipe Engine',
-      'Menu', 'Reporting', 'Invest More', 'Order history', 'Payouts',
+      'Menu', 'Staff', 'Reporting', 'Invest More', 'Order history', 'Payouts',
       'Food Pay Streak', 'Daily Expenses', 'Settings'
     ];
     if (saved && validPages.includes(saved)) {
@@ -401,6 +403,7 @@ function App() {
     { name: 'Packaging', icon: Boxes },
     { name: 'Recipe Engine', icon: ChefHat },
     { name: 'Menu', icon: UtensilsCrossed },
+    { name: 'Staff', icon: Users },
     { name: 'Reporting', icon: BarChart3 },
     { name: 'Invest More', icon: Briefcase },
     { name: 'Order history', icon: History },
@@ -970,6 +973,8 @@ function App() {
                   <RecipeEngineComponent triggerToast={triggerToast} />
                 ) : activePage === 'Menu' ? (
                   <MenuComponent />
+                ) : activePage === 'Staff' ? (
+                  <StaffComponent triggerToast={triggerToast} />
                 ) : activePage === 'Reporting' ? (
                   <ReportingComponent triggerToast={triggerToast} />
                 ) : activePage === 'Invest More' ? (

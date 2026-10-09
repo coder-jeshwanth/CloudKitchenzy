@@ -8,11 +8,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Calendar,
-  X
+  X,
+  Users
 } from 'lucide-react';
 import {
   fetchAllIncomingInventory,
-  fetchAllPackagingPurchases
+  fetchAllPackagingPurchases,
+  fetchStaffSalaryPaymentsAll
 } from '../apiConfig';
 
 interface DailyExpensesProps {
@@ -21,7 +23,7 @@ interface DailyExpensesProps {
 
 export interface ExpenseRecord {
   id: string;
-  sourceType: 'inventory' | 'packaging';
+  sourceType: 'inventory' | 'packaging' | 'salary';
   name: string;
   quantity: string;
   rawQuantity: number;
@@ -38,7 +40,7 @@ export interface ExpenseRecord {
 
 export interface AggregatedExpense {
   key: string;
-  sourceType: 'inventory' | 'packaging';
+  sourceType: 'inventory' | 'packaging' | 'salary';
   name: string;
   category: string;
   totalQuantity: string;
@@ -72,7 +74,7 @@ const DailyExpenses: React.FC<DailyExpensesProps> = ({ triggerToast }) => {
   // Filters
   const [selectedYear, setSelectedYear] = useState<string>('ALL');
   const [selectedMonth, setSelectedMonth] = useState<string>('ALL');
-  const [typeFilter, setTypeFilter] = useState<'ALL' | 'inventory' | 'packaging'>('ALL');
+  const [typeFilter, setTypeFilter] = useState<'ALL' | 'inventory' | 'packaging' | 'salary'>('ALL');
   const [fromDate, setFromDate] = useState<string>('');
   const [toDate, setToDate] = useState<string>('');
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -110,13 +112,14 @@ const DailyExpenses: React.FC<DailyExpensesProps> = ({ triggerToast }) => {
   const currentMonth = now.getMonth();
   const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
-  // Load all incoming inventory and packaging purchase records
+  // Load all incoming inventory, packaging purchases, and staff salary payout records
   const loadExpenses = async () => {
     try {
       setIsLoading(true);
-      const [incomingRes, packagingRes] = await Promise.all([
+      const [incomingRes, packagingRes, salaryRes] = await Promise.all([
         fetchAllIncomingInventory().catch(() => []),
-        fetchAllPackagingPurchases().catch(() => [])
+        fetchAllPackagingPurchases().catch(() => []),
+        fetchStaffSalaryPaymentsAll().catch(() => [])
       ]);
 
       const normalizedList: ExpenseRecord[] = [];
@@ -208,6 +211,30 @@ const DailyExpenses: React.FC<DailyExpensesProps> = ({ triggerToast }) => {
           year: y,
           month: m,
           category: 'Packaging'
+        });
+      });
+
+      // 3. Normalize Staff Salary Payments
+      (Array.isArray(salaryRes) ? salaryRes : []).forEach((sal: any) => {
+        const rawDate = sal.paymentDate || sal.createdAt || '';
+        const { dateStr, timeStr, dateTimeStr, year: y, month: m } = parseDateAndTime(rawDate, currentYear);
+        const price = typeof sal.amount === 'number' ? sal.amount : parseFloat(sal.amount) || 0;
+
+        normalizedList.push({
+          id: `sal_${sal.id}`,
+          sourceType: 'salary',
+          name: sal.staffName ? `${sal.staffName} (Salary)` : 'Staff Salary',
+          quantity: sal.paymentMonth || 'Monthly Salary',
+          rawQuantity: 1,
+          unit: 'Payment',
+          price: Math.round(price * 100) / 100,
+          timestamp: rawDate,
+          dateStr,
+          timeStr,
+          dateTimeStr,
+          year: y,
+          month: m,
+          category: 'Staff Salary'
         });
       });
 
@@ -306,7 +333,7 @@ const DailyExpenses: React.FC<DailyExpensesProps> = ({ triggerToast }) => {
   const groupedExpenses: AggregatedExpense[] = useMemo(() => {
     const map = new Map<string, {
       key: string;
-      sourceType: 'inventory' | 'packaging';
+      sourceType: 'inventory' | 'packaging' | 'salary';
       name: string;
       category: string;
       rawQuantities: { qty: number; unit: string }[];
@@ -341,7 +368,7 @@ const DailyExpenses: React.FC<DailyExpensesProps> = ({ triggerToast }) => {
           key: groupKey,
           sourceType: exp.sourceType,
           name: exp.name.trim(),
-          category: exp.category || (exp.sourceType === 'packaging' ? 'Packaging' : 'Raw Material'),
+          category: exp.category || (exp.sourceType === 'salary' ? 'Staff Salary' : exp.sourceType === 'packaging' ? 'Packaging' : 'Raw Material'),
           rawQuantities: [{ qty: exp.rawQuantity, unit: exp.unit }],
           totalPrice: exp.price,
           transactionCount: 1,
@@ -482,7 +509,7 @@ const DailyExpenses: React.FC<DailyExpensesProps> = ({ triggerToast }) => {
       parts.push(MONTH_NAMES[parseInt(selectedMonth)] || '');
     }
     if (typeFilter !== 'ALL') {
-      parts.push(typeFilter === 'inventory' ? 'Inventory only' : 'Packaging only');
+      parts.push(typeFilter === 'inventory' ? 'Inventory only' : typeFilter === 'packaging' ? 'Packaging only' : 'Staff Salary only');
     }
     if (searchTerm.trim()) {
       parts.push(`"${searchTerm.trim()}"`);
@@ -682,7 +709,7 @@ const DailyExpenses: React.FC<DailyExpensesProps> = ({ triggerToast }) => {
               </div>
             </div>
 
-            {/* 3. Material Type Filter (Inventories and Packaging) */}
+            {/* 3. Material / Source Type Filter */}
             <div className="flex items-center bg-zinc-900 p-1 rounded-2xl border border-zinc-800">
               <button
                 type="button"
@@ -691,7 +718,7 @@ const DailyExpenses: React.FC<DailyExpensesProps> = ({ triggerToast }) => {
                   typeFilter === 'ALL' ? 'bg-zinc-800 text-white' : 'text-zinc-400 hover:text-white'
                 }`}
               >
-                All Materials
+                All Sources
               </button>
               <button
                 type="button"
@@ -712,6 +739,16 @@ const DailyExpenses: React.FC<DailyExpensesProps> = ({ triggerToast }) => {
               >
                 <Boxes className="w-3 h-3" />
                 <span>Packaging</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTypeFilter('salary')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                  typeFilter === 'salary' ? 'bg-emerald-400 text-black' : 'text-zinc-400 hover:text-emerald-400'
+                }`}
+              >
+                <Users className="w-3 h-3" />
+                <span>Staff Salary</span>
               </button>
             </div>
 
@@ -810,6 +847,7 @@ const DailyExpenses: React.FC<DailyExpensesProps> = ({ triggerToast }) => {
                   paginatedExpenses.map((expense, index) => {
                     const slNo = (currentPage - 1) * pageSize + index + 1;
                     const isPkg = expense.sourceType === 'packaging';
+                    const isSal = expense.sourceType === 'salary';
                     const isExpanded = expandedItemKeys.has(expense.key);
 
                     return (
@@ -830,12 +868,16 @@ const DailyExpenses: React.FC<DailyExpensesProps> = ({ triggerToast }) => {
                             <div className="flex items-center gap-3">
                               <div
                                 className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${
-                                  isPkg
+                                  isSal
+                                    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                                    : isPkg
                                     ? 'bg-zinc-900 text-zinc-300 border-zinc-800'
                                     : 'bg-yellow-400/10 text-yellow-400 border-yellow-400/20'
                                 }`}
                               >
-                                {isPkg ? (
+                                {isSal ? (
+                                  <Users className="w-4 h-4" />
+                                ) : isPkg ? (
                                   <Boxes className="w-4 h-4" />
                                 ) : (
                                   <Package className="w-4 h-4" />
