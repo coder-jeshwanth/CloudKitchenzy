@@ -207,7 +207,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
 
   // ================= SECTION 1 STATES =================
   const [s1ChartType, setS1ChartType] = useState<'bar' | 'pie'>('pie');
-  const [s1Metric, setS1Metric] = useState<'count' | 'sales' | 'profit'>('count');
+  const [s1Metric, setS1Metric] = useState<'count' | 'sales' | 'payout' | 'profit'>('count');
   // Section 1 isolated date filter: 'today' | 'yesterday' | '7days' | 'month' | 'all' | 'custom'
   const [s1DateFilter, setS1DateFilter] = useState<string>('today');
   
@@ -563,64 +563,69 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
 
   // Aggregate into the 5 primary time slots + 1 late-night slot
   const s1SlotData = useMemo(() => {
-    const map: Record<TimeSlotKey, { count: number; sales: number; profit: number }> = {
-      earlyMorning: { count: 0, sales: 0, profit: 0 },
-      morning: { count: 0, sales: 0, profit: 0 },
-      afternoon: { count: 0, sales: 0, profit: 0 },
-      evening: { count: 0, sales: 0, profit: 0 },
-      night: { count: 0, sales: 0, profit: 0 },
-      lateNight: { count: 0, sales: 0, profit: 0 }
+    const map: Record<TimeSlotKey, { count: number; sales: number; payout: number; profit: number }> = {
+      earlyMorning: { count: 0, sales: 0, payout: 0, profit: 0 },
+      morning: { count: 0, sales: 0, payout: 0, profit: 0 },
+      afternoon: { count: 0, sales: 0, payout: 0, profit: 0 },
+      evening: { count: 0, sales: 0, payout: 0, profit: 0 },
+      night: { count: 0, sales: 0, payout: 0, profit: 0 },
+      lateNight: { count: 0, sales: 0, payout: 0, profit: 0 }
     };
 
     s1FilteredOrders.forEach((o) => {
       const d = new Date(o.createdAt);
       const hour = d.getHours();
       const sales = Number(o.totalAmount) || 0;
-      const profit = typeof o.totalProfit === 'number' ? o.totalProfit : Math.round(sales * 0.35);
+      const costs = evalOrderCosts(o);
+      const payout = costs.netPayout;
+      const profit = typeof o.totalProfit === 'number' ? o.totalProfit : costs.netProfit;
 
+      let slotKey: TimeSlotKey = 'lateNight';
       if (hour >= 5 && hour < 7) {
-        map.earlyMorning.count += 1;
-        map.earlyMorning.sales += sales;
-        map.earlyMorning.profit += profit;
+        slotKey = 'earlyMorning';
       } else if (hour >= 7 && hour < 12) {
-        map.morning.count += 1;
-        map.morning.sales += sales;
-        map.morning.profit += profit;
+        slotKey = 'morning';
       } else if (hour >= 12 && hour < 16) {
-        map.afternoon.count += 1;
-        map.afternoon.sales += sales;
-        map.afternoon.profit += profit;
+        slotKey = 'afternoon';
       } else if (hour >= 16 && hour < 19) {
-        map.evening.count += 1;
-        map.evening.sales += sales;
-        map.evening.profit += profit;
+        slotKey = 'evening';
       } else if (hour >= 19 && hour < 23) {
-        map.night.count += 1;
-        map.night.sales += sales;
-        map.night.profit += profit;
+        slotKey = 'night';
       } else {
-        map.lateNight.count += 1;
-        map.lateNight.sales += sales;
-        map.lateNight.profit += profit;
+        slotKey = 'lateNight';
       }
+
+      map[slotKey].count += 1;
+      map[slotKey].sales += sales;
+      map[slotKey].payout += payout;
+      map[slotKey].profit += profit;
+    });
+
+    (Object.keys(map) as TimeSlotKey[]).forEach((key) => {
+      map[key].sales = Math.round(map[key].sales * 100) / 100;
+      map[key].payout = Math.round(map[key].payout * 100) / 100;
+      map[key].profit = Math.round(map[key].profit * 100) / 100;
     });
 
     return map;
-  }, [s1FilteredOrders]);
+  }, [s1FilteredOrders, deliveryAppsList, foodItems]);
 
   // Totals for Section 1
   const s1Totals = useMemo(() => {
     let count = 0;
     let sales = 0;
+    let payout = 0;
     let profit = 0;
     Object.values(s1SlotData).forEach((v) => {
       count += v.count;
       sales += v.sales;
+      payout += v.payout;
       profit += v.profit;
     });
     return {
       count,
       sales: Math.round(sales * 100) / 100,
+      payout: Math.round(payout * 100) / 100,
       profit: Math.round(profit * 100) / 100
     };
   }, [s1SlotData]);
@@ -4625,6 +4630,18 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
 
               <button
                 type="button"
+                onClick={() => setS1Metric('payout')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                  s1Metric === 'payout'
+                    ? 'bg-sky-400 text-black shadow-md font-bold'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <span>Payout (₹)</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setS1Metric('profit')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
                   s1Metric === 'profit'
@@ -4722,9 +4739,9 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
                   {/* Donut Center Label */}
                   <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
                     <span className="text-[10px] uppercase tracking-wider text-zinc-400 font-medium">
-                      {s1Metric === 'count' ? 'Total Orders' : s1Metric === 'sales' ? 'Total Sales' : 'Total Profit'}
+                      {s1Metric === 'count' ? 'Total Orders' : s1Metric === 'sales' ? 'Total Sales' : s1Metric === 'payout' ? 'Total Payout' : 'Total Profit'}
                     </span>
-                    <span className="text-xl md:text-2xl font-bold text-yellow-400 tracking-tight transition-all duration-300">
+                    <span className={`text-xl md:text-2xl font-bold ${s1Metric === 'payout' ? 'text-sky-400' : 'text-yellow-400'} tracking-tight transition-all duration-300`}>
                       {s1Metric === 'count' ? s1Totals.count : formatINR(s1Totals[s1Metric])}
                     </span>
                   </div>
@@ -4776,6 +4793,10 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
                     <linearGradient id="barYellowGrad" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#facc15" />
                       <stop offset="100%" stopColor="#ca8a04" />
+                    </linearGradient>
+                    <linearGradient id="barSkyGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#38bdf8" />
+                      <stop offset="100%" stopColor="#0284c7" />
                     </linearGradient>
                     <linearGradient id="barWhiteGrad" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#ffffff" />
@@ -4839,13 +4860,13 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
                           height={Math.max(barH, 3)}
                           rx="8"
                           ry="8"
-                          fill={s1Metric === 'profit' ? 'url(#barWhiteGrad)' : 'url(#barYellowGrad)'}
-                          stroke={isHovered ? '#ffffff' : isPeak ? '#facc15' : 'none'}
+                          fill={s1Metric === 'profit' ? 'url(#barWhiteGrad)' : s1Metric === 'payout' ? 'url(#barSkyGrad)' : 'url(#barYellowGrad)'}
+                          stroke={isHovered ? '#ffffff' : isPeak ? (s1Metric === 'payout' ? '#38bdf8' : '#facc15') : 'none'}
                           strokeWidth={isHovered ? '2' : isPeak ? '1.5' : '0'}
                           className="animate-bar-smooth transition-all duration-300"
                           style={{
                             animationDelay: `${i * 60}ms`,
-                            filter: isHovered ? 'drop-shadow(0 0 10px rgba(250,204,21,0.7))' : 'none'
+                            filter: isHovered ? (s1Metric === 'payout' ? 'drop-shadow(0 0 10px rgba(56,189,248,0.7))' : 'drop-shadow(0 0 10px rgba(250,204,21,0.7))') : 'none'
                           }}
                         />
 
@@ -4854,7 +4875,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
                           x={x + barW / 2}
                           y={Math.max(y - 8, 15)}
                           textAnchor="middle"
-                          fill={isPeak ? '#facc15' : '#ffffff'}
+                          fill={isPeak ? (s1Metric === 'payout' ? '#38bdf8' : '#facc15') : '#ffffff'}
                           fontSize="11"
                           fontWeight="600"
                           fontFamily="'Poppins', sans-serif"
@@ -4893,7 +4914,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
                 </svg>
 
                 <div className="text-xs text-zinc-400 text-center">
-                  Showing <span className="text-yellow-400 font-semibold">{s1Metric.toUpperCase()}</span> distribution across operating segments
+                  Showing <span className={`${s1Metric === 'payout' ? 'text-sky-400' : 'text-yellow-400'} font-semibold`}>{s1Metric.toUpperCase()}</span> distribution across operating segments
                 </div>
               </div>
             )}
@@ -4929,7 +4950,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-zinc-800">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-zinc-800">
                       <div>
                         <span className="text-[10px] text-zinc-400 block uppercase font-semibold">Orders</span>
                         <span className="text-sm font-bold text-white">{data.count}</span>
@@ -4937,6 +4958,10 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
                       <div>
                         <span className="text-[10px] text-zinc-400 block uppercase font-semibold">Sales</span>
                         <span className="text-sm font-bold text-yellow-400">{formatShortINR(data.sales)}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-zinc-400 block uppercase font-semibold">Payout</span>
+                        <span className="text-sm font-bold text-sky-400">{formatShortINR(data.payout)}</span>
                       </div>
                       <div>
                         <span className="text-[10px] text-zinc-400 block uppercase font-semibold">Profit</span>
@@ -4963,6 +4988,10 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
                 <span className="text-xs text-zinc-400">Gross Sales:</span>
                 <span className="text-sm font-bold text-yellow-400">{formatINR(s1Totals.sales)}</span>
               </div>
+              <div className="flex items-center justify-between py-1.5 border-b border-zinc-800/80">
+                <span className="text-xs text-zinc-400">Total Payout:</span>
+                <span className="text-sm font-bold text-sky-400">{formatINR(s1Totals.payout)}</span>
+              </div>
               <div className="flex items-center justify-between py-1.5">
                 <span className="text-xs text-zinc-400">Net Estimated Profit:</span>
                 <span className="text-sm font-bold text-white">{formatINR(s1Totals.profit)}</span>
@@ -4973,9 +5002,9 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
 
         </div>
 
-        {/* 5 Operating Slots Summary Cards Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 pt-1">
-          {TIME_SLOTS.slice(0, 5).map((slot) => {
+        {/* Operating Slots Summary Cards Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 pt-1">
+          {TIME_SLOTS.map((slot) => {
             const data = s1SlotData[slot.key];
             const isPeak = s1PeakSlot === slot.key;
 
@@ -5009,6 +5038,10 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
                   <div className="flex justify-between items-center text-zinc-400">
                     <span>Sales:</span>
                     <span className="font-bold text-yellow-400">{formatShortINR(data.sales)}</span>
+                  </div>
+                  <div className="flex justify-between items-center text-zinc-400">
+                    <span>Payout:</span>
+                    <span className="font-bold text-sky-400">{formatShortINR(data.payout)}</span>
                   </div>
                   <div className="flex justify-between items-center text-zinc-400">
                     <span>Profit:</span>
