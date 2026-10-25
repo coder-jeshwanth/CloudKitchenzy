@@ -3,6 +3,7 @@ import {
   Plus,
   Search,
   ChevronRight,
+  ChevronDown,
   MoreVertical,
   X,
   CheckCircle2,
@@ -29,6 +30,7 @@ import {
   renameMenuCategory,
   deleteMenuCategory,
   reorderMenuCategories,
+  reorderFoodItems,
   addFoodItem,
   updateFoodItem,
   fetchAllFoodItems,
@@ -279,6 +281,7 @@ export interface MenuItem {
   channelPrices?: { channelName: string; price: number; commissionPercentage: number; profitAmount: number; variantId?: number }[];
   competitorPrices?: { deliveryApp: string; restaurantName: string; price: number | '' }[];
   profitAnalyses?: { channelName: string; averageMarketPrice: number; commissionPercentage: number; platformCut: number; netPayout: number; projectedProfit: number; profitMarginPercentage: number }[];
+  orderNumber?: number;
 }
 
 export interface InventoryItemOption {
@@ -312,6 +315,13 @@ const MenuComponent: React.FC = () => {
   // Drag and drop state for Categories reordering
   const [draggedCategoryIndex, setDraggedCategoryIndex] = useState<number | null>(null);
   const [dragOverCategoryIndex, setDragOverCategoryIndex] = useState<number | null>(null);
+
+  // Drag and drop state for Food Items reordering
+  const [draggedItemIndex, setDraggedItemIndex] = useState<number | null>(null);
+  const [dragOverItemIndex, setDragOverItemIndex] = useState<number | null>(null);
+
+  // Platform Wise Price Filter State
+  const [selectedPricePlatform, setSelectedPricePlatform] = useState<string>('Offline');
 
   // Flat Inventory Options (from DB)
   const [inventoryOptions, setInventoryOptions] = useState<InventoryItemOption[]>([]);
@@ -373,7 +383,6 @@ const MenuComponent: React.FC = () => {
 
   // Description Autofill States
   const [isAutofillingDescription, setIsAutofillingDescription] = useState<boolean>(false);
-  const [isBatchAutofilling, setIsBatchAutofilling] = useState<boolean>(false);
 
   // Wastage Tracking States & Toggle
   const [outgoingTransactions, setOutgoingTransactions] = useState<any[]>([]);
@@ -514,6 +523,7 @@ const MenuComponent: React.FC = () => {
       const mapped: MenuItem[] = items.map((item: any) => {
         return {
           id: item.id,
+          orderNumber: item.orderNumber,
           categoryIds: item.categoryIds || [],
           name: item.name,
           description: item.description || '',
@@ -1473,8 +1483,44 @@ const MenuComponent: React.FC = () => {
   );
 
   const getItemsForCategory = (catId: number) => {
-    return menuItems.filter(item => item.categoryIds.includes(catId));
+    const raw = menuItems.filter(item => item.categoryIds.includes(catId));
+    const orderKey = `hungryyard_item_order_${catId}`;
+    try {
+      const saved = localStorage.getItem(orderKey);
+      if (saved) {
+        const orderIds: number[] = JSON.parse(saved);
+        if (Array.isArray(orderIds) && orderIds.length > 0) {
+          const map = new Map<number, number>();
+          orderIds.forEach((id, idx) => map.set(id, idx));
+          return [...raw].sort((a, b) => {
+            const idxA = map.has(a.id) ? (map.get(a.id) as number) : 99999;
+            const idxB = map.has(b.id) ? (map.get(b.id) as number) : 99999;
+            if (idxA !== idxB) return idxA - idxB;
+            return ((a.orderNumber || a.id) - (b.orderNumber || b.id));
+          });
+        }
+      }
+    } catch {
+      // fallback
+    }
+    return [...raw].sort((a, b) => ((a.orderNumber || a.id) - (b.orderNumber || b.id)));
   };
+
+  // Available platforms for price viewing filter dropdown
+  const platformOptions = React.useMemo(() => {
+    const list: string[] = ['Offline'];
+    platforms.forEach(p => {
+      if (p.name && !list.some(x => x.toLowerCase() === p.name.trim().toLowerCase())) {
+        list.push(p.name.trim());
+      }
+    });
+    ['Zomato', 'Swiggy', 'Ownly'].forEach(partner => {
+      if (!list.some(x => x.toLowerCase() === partner.toLowerCase())) {
+        list.push(partner);
+      }
+    });
+    return list;
+  }, [platforms]);
 
   // List of available platforms for download
   const availableDownloadPlatforms = React.useMemo(() => {
@@ -1943,6 +1989,63 @@ const MenuComponent: React.FC = () => {
   const handleCategoryDragEnd = () => {
     setDraggedCategoryIndex(null);
     setDragOverCategoryIndex(null);
+  };
+
+  // Drag and Drop Food Items Reordering Handlers (within active category)
+  const handleItemDragStart = (e: React.DragEvent, id: number, index: number) => {
+    setDraggedItemIndex(index);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(id));
+  };
+
+  const handleItemDragOver = (e: React.DragEvent, index: number) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverItemIndex !== index) {
+      setDragOverItemIndex(index);
+    }
+  };
+
+  const handleItemDrop = async (e: React.DragEvent, targetIndex: number) => {
+    e.preventDefault();
+    if (draggedItemIndex === null || draggedItemIndex === targetIndex || !selectedCategoryId) {
+      setDraggedItemIndex(null);
+      setDragOverItemIndex(null);
+      return;
+    }
+
+    const currentCategoryItems = getItemsForCategory(selectedCategoryId);
+    const updatedCategoryItems = [...currentCategoryItems];
+    const [movedItem] = updatedCategoryItems.splice(draggedItemIndex, 1);
+    updatedCategoryItems.splice(targetIndex, 0, movedItem);
+
+    const newOrderIds = updatedCategoryItems.map(item => item.id);
+
+    // Persist immediately in localStorage
+    localStorage.setItem(`hungryyard_item_order_${selectedCategoryId}`, JSON.stringify(newOrderIds));
+
+    // Update state immediately for snappy UI
+    setMenuItems(prev => {
+      const otherItems = prev.filter(item => !item.categoryIds.includes(selectedCategoryId));
+      return [...updatedCategoryItems, ...otherItems];
+    });
+
+    setDraggedItemIndex(null);
+    setDragOverItemIndex(null);
+
+    // Sync to backend
+    try {
+      await reorderFoodItems(newOrderIds, selectedCategoryId);
+      triggerToast('Item order updated');
+    } catch (err: any) {
+      triggerToast(err.message || 'Failed to update item order');
+      loadMenuAndCategories();
+    }
+  };
+
+  const handleItemDragEnd = () => {
+    setDraggedItemIndex(null);
+    setDragOverItemIndex(null);
   };
 
   // Image Upload trigger handler
@@ -2695,106 +2798,6 @@ const MenuComponent: React.FC = () => {
     }
   };
 
-  // Handler for Batch Autofill Descriptions for all items in the current category
-  const handleBatchAutofillDescriptions = async () => {
-    if (!selectedCategory) return;
-    const itemsToUpdate = activeItems.filter(item => {
-      const hasIngs = (item.linkedIngredients && item.linkedIngredients.length > 0) ||
-        (item.variants && item.variants.some(v => v.ingredients && v.ingredients.length > 0));
-      const hasRecs = (item.linkedRecipes && item.linkedRecipes.length > 0) ||
-        (item.variants && item.variants.some(v => v.recipes && v.recipes.length > 0));
-      return hasIngs || hasRecs;
-    });
-
-    if (itemsToUpdate.length === 0) {
-      triggerToast('No items with ingredients or recipes found in this category.');
-      return;
-    }
-
-    const confirmMsg = `Autofill descriptions for ${itemsToUpdate.length} item(s) in "${selectedCategory.name}" based on their ingredients and recipes?`;
-    if (!window.confirm(confirmMsg)) return;
-
-    try {
-      setIsBatchAutofilling(true);
-      let updatedCount = 0;
-
-      for (const item of itemsToUpdate) {
-        const desc = await buildAutofillDescription(
-          item.linkedIngredients || [],
-          item.linkedRecipes || [],
-          Boolean(item.variants && item.variants.length > 0),
-          item.variants || []
-        );
-
-        if (desc.trim()) {
-          const payload = {
-            name: item.name,
-            description: desc.trim(),
-            foodType: normalizeFoodType(item.isVeg || item.foodType),
-            categoryIds: item.categoryIds || [selectedCategory.id],
-            imageUrl: item.imageUrl,
-            isVariant: Boolean(item.variants && item.variants.length > 0),
-            linkedIngredients: (item.linkedIngredients || []).map(ing => ({
-              inventoryItemId: ing.inventoryItemId,
-              unitSize: typeof ing.volume === 'number' ? ing.volume : (parseFloat(ing.volume as any) || 0),
-              unitType: normalizeUnit(ing.unit),
-              amount: getIngredientCost(ing)
-            })),
-            linkedPackagings: (item.linkedPackagings || []).map(pkg => ({
-              packagingItemId: pkg.packagingItemId,
-              packagingItemName: pkg.packagingItemName,
-              unitType: pkg.unitType,
-              quantity: typeof pkg.quantity === 'number' ? pkg.quantity : (parseFloat(pkg.quantity as any) || 1),
-              pricePerPiece: pkg.pricePerPiece,
-              cost: pkg.cost
-            })),
-            linkedRecipes: (item.linkedRecipes || []).map(r => ({
-              recipeId: r.recipeId,
-              recipeName: r.recipeName,
-              recipeUnits: typeof r.recipeUnits === 'number' ? r.recipeUnits : (parseFloat(r.recipeUnits as any) || 1.0),
-              unit: r.unit || 'kg',
-              cost: r.cost || 0
-            })),
-            variants: (item.variants || []).map(v => ({
-              variantName: v.name,
-              ingredients: (v.ingredients || []).map(vi => ({
-                inventoryItemId: vi.inventoryItemId,
-                unitSize: typeof vi.volume === 'number' ? vi.volume : (parseFloat(vi.volume as any) || 0),
-                unitType: normalizeUnit(vi.unit),
-                amount: getIngredientCost(vi)
-              })),
-              recipes: (v.recipes || []).map((r: any) => ({
-                recipeId: r.recipeId,
-                recipeName: r.recipeName,
-                recipeUnits: typeof r.recipeUnits === 'number' ? r.recipeUnits : (parseFloat(r.recipeUnits as any) || 1.0),
-                unit: r.unit || 'kg',
-                cost: r.cost || 0
-              })),
-              packagings: (v.packagings || []).map(pkg => ({
-                packagingItemId: pkg.packagingItemId,
-                packagingItemName: pkg.packagingItemName,
-                quantity: typeof pkg.quantity === 'number' ? pkg.quantity : 1,
-                unitType: pkg.unitType || 'Piece',
-                pricePerPiece: pkg.pricePerPiece || 0,
-                cost: pkg.cost || 0
-              }))
-            }))
-          };
-          await updateFoodItem(item.id, payload, null);
-          updatedCount++;
-        }
-      }
-
-      await loadMenuAndCategories();
-      triggerToast(`Successfully autofilled descriptions for ${updatedCount} item(s)!`);
-    } catch (err: any) {
-      console.error('Batch autofill error:', err);
-      triggerToast('Error during batch autofill.');
-    } finally {
-      setIsBatchAutofilling(false);
-    }
-  };
-
   // Save Food Item Form Submit
   const handleItemFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -3298,25 +3301,29 @@ const MenuComponent: React.FC = () => {
                       Add New Item
                     </button>
 
-                    {activeItems.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={handleBatchAutofillDescriptions}
-                        disabled={isBatchAutofilling}
-                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-yellow-400 bg-yellow-400/10 hover:bg-yellow-400/20 border border-yellow-400/30 rounded-xl transition cursor-pointer disabled:opacity-50 active:scale-95 shadow-sm"
-                        title="Autofill descriptions for all items in this category based on ingredients & recipes"
-                      >
-                        {isBatchAutofilling ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Sparkles className="w-3.5 h-3.5" />
-                        )}
-                        <span>Autofill All Descriptions</span>
-                      </button>
-                    )}
+                    {/* Platform Wise Price Filter Dropdown */}
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wide">
+                        Platform Price:
+                      </span>
+                      <div className="relative">
+                        <select
+                          value={selectedPricePlatform}
+                          onChange={(e) => setSelectedPricePlatform(e.target.value)}
+                          className="bg-zinc-900 hover:bg-zinc-800 text-yellow-400 text-xs font-bold py-1.5 pl-3 pr-8 rounded-xl border border-zinc-800 focus:outline-none focus:border-yellow-400/50 cursor-pointer transition appearance-none shadow-sm"
+                        >
+                          {platformOptions.map((plat) => (
+                            <option key={plat} value={plat} className="bg-zinc-950 text-white">
+                              {plat === 'Offline' ? 'Default (Offline)' : plat}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown className="w-3.5 h-3.5 text-yellow-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      </div>
+                    </div>
                   </div>
 
-                  {/* Food Items list rendering */}
+                  {/* Food Items list rendering (Draggable reordering within category) */}
                   <div className="flex-1 space-y-4 overflow-y-auto max-h-[calc(100vh-280px)] pr-1 animate-fade-in">
                     {activeItems.length === 0 ? (
                       <div className="flex flex-col items-center justify-center py-16 text-zinc-500">
@@ -3329,56 +3336,60 @@ const MenuComponent: React.FC = () => {
                         </button>
                       </div>
                     ) : (
-                      activeItems.map((item) => {
-                        const itemMarkup = (item.conditions || []).reduce((acc, c) => acc + (typeof c.percentage === 'number' ? c.percentage : (parseFloat(c.percentage as any) || 0)), 0);
+                      activeItems.map((item, idx) => {
                         const isVar = Boolean(item.variants && item.variants.length > 0);
-                        const offlinePlatform = platforms.find(p => p.name.toLowerCase() === 'offline');
-                        const offlineProfitPct = offlinePlatform?.profitPercentage || 0;
+                        let displayPrice = '₹0';
 
-                        let displayPrice = item.price || '₹0';
                         if (!isVar) {
-                          const offCp = (item.channelPrices || []).slice().reverse().find(cp => cp.channelName && cp.channelName.toLowerCase() === 'offline');
-                          if (offCp && Number(offCp.price) > 0) {
-                            displayPrice = `₹${offCp.price}`;
-                          } else {
-                            const itemIngCost = getRawCostOfIngredients(item.linkedIngredients || []);
-                            const itemPkgCost = getPackagingCostTotal(item.linkedPackagings || []);
-                            const rawBaseCost = Math.round((itemIngCost + itemPkgCost) * 100) / 100;
-                            const targetPrice = Math.round(rawBaseCost * (1 + itemMarkup / 100));
-                            const calculatedOffline = calculatePlatformPrice(targetPrice, 0, offlineProfitPct);
-                            displayPrice = calculatedOffline > 0 ? `₹${calculatedOffline}` : (targetPrice > 0 ? `₹${targetPrice}` : `₹0`);
-                          }
+                          const resolvedPrice = getResolvedPlatformPrice(item, undefined, selectedPricePlatform);
+                          displayPrice = resolvedPrice > 0 ? `₹${resolvedPrice}` : (item.price && item.price !== '0' ? `₹${item.price}` : '₹0');
                         } else if (item.variants && item.variants.length > 0) {
                           const variantPrices: number[] = [];
                           item.variants.forEach(v => {
-                            const offPriceRaw = v.prices?.['Offline'] !== undefined && v.prices?.['Offline'] !== '' 
-                              ? v.prices['Offline'] 
-                              : (v.prices?.['offline'] !== undefined && v.prices?.['offline'] !== '' ? v.prices['offline'] : null);
-                            const offPriceNum = offPriceRaw !== null ? Number(offPriceRaw) : NaN;
-                            if (!isNaN(offPriceNum) && offPriceNum > 0) {
-                              variantPrices.push(offPriceNum);
-                            } else {
-                              const vRawCost = getVariantRawCost(v);
-                              const vTargetPrice = Math.round(vRawCost * (1 + itemMarkup / 100));
-                              const calcOffline = calculatePlatformPrice(vTargetPrice, 0, offlineProfitPct);
-                              if (calcOffline > 0) variantPrices.push(calcOffline);
-                              else if (vTargetPrice > 0) variantPrices.push(vTargetPrice);
-                            }
+                            const p = getResolvedPlatformPrice(item, v, selectedPricePlatform);
+                            if (p > 0) variantPrices.push(p);
                           });
                           if (variantPrices.length > 0) {
                             const minP = Math.min(...variantPrices);
                             const maxP = Math.max(...variantPrices);
                             displayPrice = minP === maxP ? `₹${minP}` : `₹${minP} - ₹${maxP}`;
+                          } else {
+                            displayPrice = '₹0';
                           }
                         }
+
+                        const isDragging = draggedItemIndex === idx;
+                        const isDragOver = dragOverItemIndex === idx;
 
                         return (
                           <div
                             key={item.id}
-                            onClick={() => handleOpenEditItem(item)}
-                            className="flex items-center justify-between p-4 bg-zinc-950/40 hover:bg-zinc-900/60 border border-zinc-900/80 hover:border-yellow-400/50 rounded-2xl transition-all duration-200 group cursor-pointer shadow-sm hover:shadow-md"
+                            draggable
+                            onDragStart={(e) => handleItemDragStart(e, item.id, idx)}
+                            onDragOver={(e) => handleItemDragOver(e, idx)}
+                            onDrop={(e) => handleItemDrop(e, idx)}
+                            onDragEnd={handleItemDragEnd}
+                            onClick={() => {
+                              if (draggedItemIndex !== null) return;
+                              handleOpenEditItem(item);
+                            }}
+                            className={`flex items-center justify-between p-4 rounded-2xl transition-all duration-200 group cursor-pointer shadow-sm hover:shadow-md select-none ${
+                              isDragging
+                                ? 'opacity-40 border-2 border-dashed border-yellow-400 bg-zinc-900/60 scale-[0.98]'
+                                : isDragOver
+                                ? 'border-t-2 border-yellow-400 bg-zinc-900/80 shadow-lg'
+                                : 'bg-zinc-950/40 hover:bg-zinc-900/60 border border-zinc-900/80 hover:border-yellow-400/50'
+                            }`}
                           >
-                            <div className="flex items-center gap-4 flex-1 min-w-0">
+                            <div className="flex items-center gap-3 flex-1 min-w-0">
+                              <div
+                                className="p-1 text-zinc-600 group-hover:text-yellow-400/80 cursor-grab active:cursor-grabbing transition-colors flex-shrink-0"
+                                title="Drag to reorder item within this category"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <GripVertical className="w-4 h-4" />
+                              </div>
+
                               <img
                                 src={item.imageUrl}
                                 alt={item.name}
@@ -3412,9 +3423,16 @@ const MenuComponent: React.FC = () => {
                                 </div>
                                 
                                 <div className="space-y-0.5">
-                                  <p className="text-sm font-bold text-zinc-300">
-                                    {displayPrice}
-                                  </p>
+                                  <div className="flex items-center gap-2">
+                                    <p className="text-sm font-bold text-zinc-200">
+                                      {displayPrice}
+                                    </p>
+                                    {selectedPricePlatform !== 'Offline' && (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded font-semibold bg-yellow-400/10 text-yellow-400 border border-yellow-400/20">
+                                        {selectedPricePlatform}
+                                      </span>
+                                    )}
+                                  </div>
                                   {item.description && (
                                     <p className="text-xs text-zinc-400 line-clamp-1 italic max-w-md">
                                       {item.description}

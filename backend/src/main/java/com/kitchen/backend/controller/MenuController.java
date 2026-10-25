@@ -108,4 +108,11 @@ public class MenuController {
     public ResponseEntity<ApiResponse> deleteFoodItem(@PathVariable("id") Long id) {
         return ResponseEntity.ok(menuService.deleteFoodItem(id));
     }
+
+    @PutMapping("/item/reorder")
+    public ResponseEntity<ApiResponse> reorderFoodItems(
+            @RequestParam(value = "categoryId", required = false) Long categoryId,
+            @RequestBody List<Long> itemIds) {
+        return ResponseEntity.ok(menuService.reorderFoodItems(categoryId, itemIds));
+    }
 }

@@ -21,4 +21,7 @@ public class MenuCategoryLinkage {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "food_item_id", nullable = false)
     private FoodItem foodItem;
+
+    @Column(name = "order_number")
+    private Integer orderNumber;
 }

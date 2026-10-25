@@ -30,5 +30,6 @@ public class FoodItemResponse {
     private List<ChannelPriceDto> channelPrices;
     private List<CompetitorPriceDto> competitorPrices;
     private List<ProfitAnalysisDto> profitAnalyses;
+    private Integer orderNumber;
     private LocalDateTime createdAt;
 }

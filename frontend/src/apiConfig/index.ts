@@ -444,6 +444,25 @@ export const reorderMenuCategories = async (categoryIds: number[]) => {
 };
 
 /**
+ * Reorders food items within a category or globally in the database.
+ */
+export const reorderFoodItems = async (itemIds: number[], categoryId?: number) => {
+  const url = categoryId
+    ? `${BASE_URL}/api/admin/menu/item/reorder?categoryId=${categoryId}`
+    : `${BASE_URL}/api/admin/menu/item/reorder`;
+  const response = await fetch(url, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(itemIds)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to reorder food items');
+  }
+  return data;
+};
+
+/**
  * Adds a new food item.
  */
 export const addFoodItem = async (data: any, imageFile: File | null) => {

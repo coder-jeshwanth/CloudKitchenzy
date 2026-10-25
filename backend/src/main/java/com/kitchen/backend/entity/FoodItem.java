@@ -34,6 +34,9 @@ public class FoodItem {
     @Column(name = "is_variant")
     private Boolean isVariant;
 
+    @Column(name = "order_number")
+    private Integer orderNumber;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

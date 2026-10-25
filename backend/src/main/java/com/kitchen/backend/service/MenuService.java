@@ -17,4 +17,5 @@ public interface MenuService {
     List<FoodItemResponse> getAllFoodItems();
     List<FoodItemResponse> getFoodItemsByCategory(Long categoryId);
     ApiResponse deleteFoodItem(Long id);
+    ApiResponse reorderFoodItems(Long categoryId, List<Long> itemIds);
 }

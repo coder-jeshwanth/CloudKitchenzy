@@ -13,7 +13,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -180,6 +182,7 @@ public class MenuServiceImpl implements MenuService {
         boolean isVariant = request.getIsVariant() != null && request.getIsVariant();
 
         Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        int totalItems = foodItemRepository.findByKitchenId(kitchenId).size();
 
         // 1. Create and save FoodItem
         FoodItem foodItem = FoodItem.builder()
@@ -189,6 +192,7 @@ public class MenuServiceImpl implements MenuService {
                 .foodType(foodType)
                 .imageUrl(imageUrl)
                 .isVariant(isVariant)
+                .orderNumber(totalItems + 1)
                 .build();
 
         FoodItem savedFoodItem = foodItemRepository.save(foodItem);
@@ -198,9 +202,11 @@ public class MenuServiceImpl implements MenuService {
             for (Long catId : request.getCategoryIds()) {
                 Optional<FoodCategory> catOpt = foodCategoryRepository.findById(catId);
                 if (catOpt.isPresent()) {
+                    int catItemCount = menuCategoryLinkageRepository.findByFoodCategoryId(catOpt.get().getId()).size();
                     MenuCategoryLinkage linkage = MenuCategoryLinkage.builder()
                             .foodCategory(catOpt.get())
                             .foodItem(savedFoodItem)
+                            .orderNumber(catItemCount + 1)
                             .build();
                     menuCategoryLinkageRepository.save(linkage);
                 }
@@ -514,9 +520,11 @@ public class MenuServiceImpl implements MenuService {
             for (Long catId : request.getCategoryIds()) {
                 Optional<FoodCategory> catOpt = foodCategoryRepository.findById(catId);
                 if (catOpt.isPresent()) {
+                    int catItemCount = menuCategoryLinkageRepository.findByFoodCategoryId(catOpt.get().getId()).size();
                     MenuCategoryLinkage linkage = MenuCategoryLinkage.builder()
                             .foodCategory(catOpt.get())
                             .foodItem(savedFoodItem)
+                            .orderNumber(catItemCount + 1)
                             .build();
                     menuCategoryLinkageRepository.save(linkage);
                 }
@@ -784,13 +792,55 @@ public class MenuServiceImpl implements MenuService {
     public List<FoodItemResponse> getAllFoodItems() {
         Long kitchenId = kitchenContextService.getCurrentKitchenId();
         List<FoodItem> items = foodItemRepository.findByKitchenId(kitchenId);
+        items.sort(Comparator.comparing(FoodItem::getOrderNumber, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(FoodItem::getId));
         return items.stream().map(this::mapToFoodItemResponse).collect(Collectors.toList());
     }
 
     @Override
     public List<FoodItemResponse> getFoodItemsByCategory(Long categoryId) {
         List<MenuCategoryLinkage> linkages = menuCategoryLinkageRepository.findByFoodCategoryId(categoryId);
+        linkages.sort(Comparator.comparing(MenuCategoryLinkage::getOrderNumber, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(l -> l.getFoodItem().getOrderNumber(), Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(MenuCategoryLinkage::getId));
         return linkages.stream().map(l -> mapToFoodItemResponse(l.getFoodItem())).collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional
+    public ApiResponse reorderFoodItems(Long categoryId, List<Long> itemIds) {
+        if (itemIds == null || itemIds.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Item IDs list cannot be empty");
+        }
+
+        if (categoryId != null) {
+            List<MenuCategoryLinkage> linkages = menuCategoryLinkageRepository.findByFoodCategoryId(categoryId);
+            Map<Long, MenuCategoryLinkage> linkageMap = linkages.stream()
+                    .collect(Collectors.toMap(l -> l.getFoodItem().getId(), l -> l, (a, b) -> a));
+            for (int i = 0; i < itemIds.size(); i++) {
+                Long itemId = itemIds.get(i);
+                MenuCategoryLinkage link = linkageMap.get(itemId);
+                if (link != null) {
+                    link.setOrderNumber(i + 1);
+                    menuCategoryLinkageRepository.save(link);
+                }
+            }
+        }
+
+        for (int i = 0; i < itemIds.size(); i++) {
+            Long itemId = itemIds.get(i);
+            Optional<FoodItem> itemOpt = foodItemRepository.findById(itemId);
+            if (itemOpt.isPresent()) {
+                FoodItem item = itemOpt.get();
+                item.setOrderNumber(i + 1);
+                foodItemRepository.save(item);
+            }
+        }
+
+        return ApiResponse.builder()
+                .statusCode(200)
+                .message("Food items reordered successfully")
+                .build();
     }
 
     @Override
@@ -999,6 +1049,7 @@ public class MenuServiceImpl implements MenuService {
                 .channelPrices(channelPrices)
                 .competitorPrices(competitorPrices)
                 .profitAnalyses(profitAnalyses)
+                .orderNumber(item.getOrderNumber())
                 .createdAt(item.getCreatedAt())
                 .build();
     }
