@@ -189,11 +189,16 @@ public class OrderServiceImpl implements OrderService {
             summaryCoverPrice = request.getCoverPackagingPrice();
         }
 
+        String initialStatus = (request.getStatus() != null && !request.getStatus().trim().isEmpty())
+                ? request.getStatus().trim().toUpperCase()
+                : "PLACED";
+
         RestaurantOrder order = RestaurantOrder.builder()
                 .kitchenId(kitchenId)
                 .orderNumber(orderNumber)
+                .externalOrderId(request.getExternalOrderId() != null && !request.getExternalOrderId().trim().isEmpty() ? request.getExternalOrderId().trim() : null)
                 .orderMode(request.getOrderMode() != null ? request.getOrderMode() : "Offline")
-                .status("PLACED")
+                .status(initialStatus)
                 .subtotal(request.getSubtotal() != null ? request.getSubtotal() : 0.0)
                 .tax(request.getTax() != null ? request.getTax() : 0.0)
                 .discount(request.getDiscount() != null ? request.getDiscount() : 0.0)
@@ -627,6 +632,29 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     @Transactional
+    public List<OrderResponse> bulkCreateOrders(List<OrderCreateRequest> requests) {
+        List<OrderResponse> results = new ArrayList<>();
+        if (requests == null || requests.isEmpty()) {
+            return results;
+        }
+        for (OrderCreateRequest req : requests) {
+            results.add(createOrder(req));
+        }
+        return results;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> getExistingExternalOrderIds() {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        if (kitchenId == null) {
+            kitchenId = 1L;
+        }
+        return orderRepository.findExistingExternalOrderIds(kitchenId);
+    }
+
+    @Override
+    @Transactional
     public ApiResponse deleteOrder(Long id) {
         RestaurantOrder order = orderRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found with ID: " + id));
@@ -718,6 +746,7 @@ public class OrderServiceImpl implements OrderService {
         return OrderResponse.builder()
                 .id(order.getId())
                 .orderNumber(order.getOrderNumber())
+                .externalOrderId(order.getExternalOrderId())
                 .orderMode(order.getOrderMode())
                 .status(order.getStatus())
                 .subtotal(order.getSubtotal())

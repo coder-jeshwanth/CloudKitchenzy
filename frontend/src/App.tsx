@@ -44,6 +44,7 @@ import InvestMoreComponent from './component/InvestMore';
 import FoodPayStreakComponent from './component/FoodPayStreak';
 import DailyExpensesComponent from './component/DailyExpenses';
 import StaffComponent from './component/Staff';
+import OrderHistoryComponent from './component/OrderHistory';
 import PackagingAlarmNotificationModal from './component/PackagingAlarmNotificationModal';
 import { sendOtp, verifyOtp, completeOnboarding, fetchCurrentKitchen } from './apiConfig';
 
@@ -979,6 +980,8 @@ function App() {
                   <ReportingComponent triggerToast={triggerToast} />
                 ) : activePage === 'Invest More' ? (
                   <InvestMoreComponent triggerToast={triggerToast} />
+                ) : activePage === 'Order history' ? (
+                  <OrderHistoryComponent triggerToast={triggerToast} />
                 ) : activePage === 'Payouts' ? (
                   <PayoutsComponent triggerToast={triggerToast} />
                 ) : activePage === 'Food Pay Streak' ? (

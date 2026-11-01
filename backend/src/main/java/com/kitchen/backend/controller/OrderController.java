@@ -25,6 +25,16 @@ public class OrderController {
         return ResponseEntity.ok(orderService.createOrder(request));
     }
 
+    @PostMapping("/bulk-create")
+    public ResponseEntity<List<OrderResponse>> bulkCreateOrders(@Valid @RequestBody List<OrderCreateRequest> requests) {
+        return ResponseEntity.ok(orderService.bulkCreateOrders(requests));
+    }
+
+    @GetMapping("/existing-external-ids")
+    public ResponseEntity<List<String>> getExistingExternalOrderIds() {
+        return ResponseEntity.ok(orderService.getExistingExternalOrderIds());
+    }
+
     @GetMapping("/all")
     public ResponseEntity<List<OrderResponse>> getAllOrders(
             @RequestParam(required = false) String fromDate,

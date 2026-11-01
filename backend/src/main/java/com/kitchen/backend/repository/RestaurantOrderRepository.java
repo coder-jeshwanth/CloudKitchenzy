@@ -30,6 +30,12 @@ public interface RestaurantOrderRepository extends JpaRepository<RestaurantOrder
     @Query("SELECT r FROM RestaurantOrder r WHERE (r.kitchenId = :kitchenId OR (:kitchenId = 1L AND r.kitchenId IS NULL)) AND r.orderNumber = :orderNumber")
     Optional<RestaurantOrder> findByOrderNumberAndKitchenId(@Param("orderNumber") String orderNumber, @Param("kitchenId") Long kitchenId);
 
+    @Query("SELECT r FROM RestaurantOrder r WHERE (r.kitchenId = :kitchenId OR (:kitchenId = 1L AND r.kitchenId IS NULL)) AND r.externalOrderId = :externalOrderId")
+    Optional<RestaurantOrder> findByKitchenIdAndExternalOrderId(@Param("kitchenId") Long kitchenId, @Param("externalOrderId") String externalOrderId);
+
+    @Query("SELECT r.externalOrderId FROM RestaurantOrder r WHERE (r.kitchenId = :kitchenId OR (:kitchenId = 1L AND r.kitchenId IS NULL)) AND r.externalOrderId IS NOT NULL")
+    List<String> findExistingExternalOrderIds(@Param("kitchenId") Long kitchenId);
+
     @Query("SELECT count(r) FROM RestaurantOrder r WHERE (r.kitchenId = :kitchenId OR (:kitchenId = 1L AND r.kitchenId IS NULL)) AND r.status = :status")
     long countByKitchenIdAndStatus(@Param("kitchenId") Long kitchenId, @Param("status") String status);
 

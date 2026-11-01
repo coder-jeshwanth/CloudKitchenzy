@@ -837,6 +837,37 @@ export const createOrder = async (orderData: any) => {
 };
 
 /**
+ * Places multiple customer or delivery orders in bulk.
+ */
+export const bulkCreateOrders = async (ordersData: any[]) => {
+  const response = await fetch(`${BASE_URL}/api/admin/orders/bulk-create`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(ordersData)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to bulk place orders');
+  }
+  return data;
+};
+
+/**
+ * Fetches all existing external order IDs to prevent duplicate bulk uploads.
+ */
+export const fetchExistingExternalOrderIds = async (): Promise<string[]> => {
+  const response = await fetch(`${BASE_URL}/api/admin/orders/existing-external-ids`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to fetch existing external order IDs');
+  }
+  return data;
+};
+
+/**
  * Updates the status of an existing order.
  */
 export const updateOrderStatus = async (orderId: number, status: string) => {

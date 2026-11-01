@@ -25,6 +25,9 @@ public class RestaurantOrder {
     @Column(name = "order_number", nullable = false, unique = true)
     private String orderNumber;
 
+    @Column(name = "external_order_id")
+    private String externalOrderId;
+
     @Column(name = "order_mode", nullable = false)
     private String orderMode; // "Offline", "Zomato", "Swiggy", "Ownly", etc.
 

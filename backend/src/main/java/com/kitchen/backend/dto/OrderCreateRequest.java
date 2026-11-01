@@ -18,6 +18,9 @@ public class OrderCreateRequest {
     @NotNull(message = "Order mode is required")
     private String orderMode; // "Offline", "Zomato", "Swiggy", "Ownly", etc.
 
+    private String externalOrderId;
+    private String status;
+
     private LocalDateTime createdAt;
 
     private String customerName;

@@ -15,6 +15,7 @@ import java.util.List;
 public class OrderResponse {
     private Long id;
     private String orderNumber;
+    private String externalOrderId;
     private String orderMode;
     private String status;
     private Double subtotal;
