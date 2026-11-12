@@ -47,7 +47,16 @@ import {
   addPackaging,
   fetchRecipes,
   addCategory,
-  addItem
+  addItem,
+  fetchInvestPartners,
+  createInvestPartner,
+  deleteInvestPartner,
+  fetchInvestmentPlans,
+  createInvestmentPlan,
+  deleteInvestmentPlan,
+  fetchInvestStockOwnership,
+  createInvestStockOwnership,
+  deleteInvestStockOwnership
 } from '../apiConfig';
 
 // ==========================================
@@ -475,7 +484,20 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       setOwnershipRecords(storedOwnership);
 
       // 2. Fetch Remote API Data
-      const [cats, items, invCatsData, incomingTxs, pkgs, pkgPurchases, ordersData, recipesData, appsData] = await Promise.all([
+      const [
+        cats,
+        items,
+        invCatsData,
+        incomingTxs,
+        pkgs,
+        pkgPurchases,
+        ordersData,
+        recipesData,
+        appsData,
+        remotePartners,
+        remotePlans,
+        remoteOwnership
+      ] = await Promise.all([
         fetchMenuCategories().catch(() => []),
         fetchAllFoodItems().catch(() => []),
         fetchCategoriesAndItems().catch(() => []),
@@ -484,8 +506,81 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         fetchAllPackagingPurchases().catch(() => []),
         fetchOrdersAll().catch(() => []),
         fetchRecipes().catch(() => []),
-        fetchDeliveryApps().catch(() => [])
+        fetchDeliveryApps().catch(() => []),
+        fetchInvestPartners().catch(() => null),
+        fetchInvestmentPlans().catch(() => null),
+        fetchInvestStockOwnership().catch(() => null)
       ]);
+
+      // Sync Partners from Backend
+      if (Array.isArray(remotePartners)) {
+        const mappedPartners: Partner[] = remotePartners.map(p => ({
+          id: String(p.id),
+          name: p.name,
+          photo: p.photo || undefined,
+          phone: p.phone || undefined,
+          email: p.email || undefined,
+          notes: p.notes || undefined,
+          createdAt: p.createdAt || new Date().toISOString()
+        }));
+        setPartners(mappedPartners);
+        saveStoredPartners(mappedPartners);
+      }
+
+      // Sync Investment Plans from Backend
+      if (Array.isArray(remotePlans)) {
+        const mappedPlans: InvestmentPlan[] = remotePlans.map(p => ({
+          id: String(p.id),
+          partnerId: String(p.partnerId),
+          partnerName: p.partnerName,
+          partnerPhoto: p.partnerPhoto || undefined,
+          planTitle: p.planTitle,
+          investmentMode: (p.investmentMode as any) || 'food_item',
+          selectedCategoryIds: Array.isArray(p.selectedCategoryIds) ? p.selectedCategoryIds.map(Number) : [],
+          selectedFoodItemIds: Array.isArray(p.selectedFoodItemIds) ? p.selectedFoodItemIds.map(Number) : [],
+          selectedVariantKeys: Array.isArray(p.selectedVariantKeys) ? p.selectedVariantKeys : [],
+          selectedVariantNames: Array.isArray(p.selectedVariantNames) ? p.selectedVariantNames : [],
+          selectedItemNames: Array.isArray(p.selectedItemNames) ? p.selectedItemNames : [],
+          targetPlates: Number(p.targetPlates) || 1,
+          totalInvestment: Number(p.totalInvestment) || 0,
+          projectedRevenue: Number(p.projectedRevenue) || 0,
+          targetProfit: Number(p.targetProfit) || 0,
+          roiPercentage: Number(p.roiPercentage) || 0,
+          estimatedDays: Number(p.estimatedDays) || 1,
+          dailySalesVelocity: Number(p.dailySalesVelocity) || 1,
+          ingredients: Array.isArray(p.ingredients) ? p.ingredients : [],
+          packagings: Array.isArray(p.packagings) ? p.packagings : [],
+          stockFunded: p.stockFunded !== false,
+          stockFundedAt: p.stockFundedAt || undefined,
+          inventoryAlreadyInDb: p.inventoryAlreadyInDb,
+          inventoryAddedDate: p.inventoryAddedDate || undefined,
+          packagingAlreadyInDb: p.packagingAlreadyInDb,
+          packagingAddedDate: p.packagingAddedDate || undefined,
+          status: p.status || 'ACTIVE',
+          createdAt: p.createdAt || new Date().toISOString()
+        }));
+        setPlans(mappedPlans);
+        saveStoredPlans(mappedPlans);
+      }
+
+      // Sync Stock Ownership from Backend
+      if (Array.isArray(remoteOwnership)) {
+        const mappedOwnership: StockOwnershipRecord[] = remoteOwnership.map(o => ({
+          id: String(o.id),
+          partnerId: String(o.partnerId),
+          partnerName: o.partnerName,
+          planId: o.planId ? String(o.planId) : undefined,
+          itemType: o.itemType,
+          itemId: Number(o.itemId),
+          itemName: o.itemName,
+          quantity: Number(o.quantity) || 0,
+          unit: o.unit || '',
+          amount: Number(o.amount) || 0,
+          timestamp: o.timestamp || o.createdAt || new Date().toISOString()
+        }));
+        setOwnershipRecords(mappedOwnership);
+        saveStoredOwnership(mappedOwnership);
+      }
 
       setCategories(Array.isArray(cats) ? cats : []);
       setFoodItems(Array.isArray(items) ? items : []);
@@ -1269,40 +1364,76 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     }
   };
 
-  const handleCreatePartner = (e: React.FormEvent) => {
+  const handleCreatePartner = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPartnerName.trim()) {
       triggerToast('Please enter the partner name');
       return;
     }
 
-    const newPartner: Partner = {
-      id: `partner-${Date.now()}`,
-      name: newPartnerName.trim(),
-      photo: newPartnerPhoto.trim() || undefined,
-      phone: newPartnerPhone.trim() || undefined,
-      email: newPartnerEmail.trim() || undefined,
-      notes: newPartnerNotes.trim() || undefined,
-      createdAt: new Date().toISOString()
-    };
+    try {
+      const payload = {
+        name: newPartnerName.trim(),
+        photo: newPartnerPhoto.trim() || undefined,
+        phone: newPartnerPhone.trim() || undefined,
+        email: newPartnerEmail.trim() || undefined,
+        notes: newPartnerNotes.trim() || undefined
+      };
 
-    const updated = [newPartner, ...partners];
-    setPartners(updated);
-    saveStoredPartners(updated);
-    triggerToast(`Partner ${newPartner.name} created successfully`);
+      const res = await createInvestPartner(payload);
+      const newPartner: Partner = {
+        id: String(res.id || `partner-${Date.now()}`),
+        name: res.name || newPartnerName.trim(),
+        photo: res.photo || newPartnerPhoto.trim() || undefined,
+        phone: res.phone || newPartnerPhone.trim() || undefined,
+        email: res.email || newPartnerEmail.trim() || undefined,
+        notes: res.notes || newPartnerNotes.trim() || undefined,
+        createdAt: res.createdAt || new Date().toISOString()
+      };
 
-    setNewPartnerName('');
-    setNewPartnerPhoto('');
-    setNewPartnerPhone('');
-    setNewPartnerEmail('');
-    setNewPartnerNotes('');
-    setIsAddPartnerModalOpen(false);
+      const updated = [newPartner, ...partners];
+      setPartners(updated);
+      saveStoredPartners(updated);
+      triggerToast(`Partner ${newPartner.name} created successfully`);
+    } catch (err: any) {
+      console.warn('Backend create partner failed, falling back to local save:', err);
+      const newPartner: Partner = {
+        id: `partner-${Date.now()}`,
+        name: newPartnerName.trim(),
+        photo: newPartnerPhoto.trim() || undefined,
+        phone: newPartnerPhone.trim() || undefined,
+        email: newPartnerEmail.trim() || undefined,
+        notes: newPartnerNotes.trim() || undefined,
+        createdAt: new Date().toISOString()
+      };
+      const updated = [newPartner, ...partners];
+      setPartners(updated);
+      saveStoredPartners(updated);
+      triggerToast(`Partner ${newPartner.name} saved`);
+    } finally {
+      setNewPartnerName('');
+      setNewPartnerPhoto('');
+      setNewPartnerPhone('');
+      setNewPartnerEmail('');
+      setNewPartnerNotes('');
+      setIsAddPartnerModalOpen(false);
+    }
   };
 
-  const handleDeletePartner = (partnerId: string, partnerName: string) => {
+  const handleDeletePartner = async (partnerId: string, partnerName: string) => {
     if (!window.confirm(`Are you sure you want to delete partner "${partnerName}"? Their past investment plans will also be archived.`)) {
       return;
     }
+
+    try {
+      const numericId = Number(partnerId);
+      if (!isNaN(numericId) && numericId > 0) {
+        await deleteInvestPartner(numericId).catch(e => console.warn('Backend delete partner warn:', e));
+      }
+    } catch (err) {
+      console.warn('Backend delete partner error:', err);
+    }
+
     const updatedPartners = partners.filter(p => p.id !== partnerId);
     setPartners(updatedPartners);
     saveStoredPartners(updatedPartners);
@@ -1310,6 +1441,10 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     const updatedPlans = plans.filter(p => p.partnerId !== partnerId);
     setPlans(updatedPlans);
     saveStoredPlans(updatedPlans);
+
+    const updatedOwnership = ownershipRecords.filter(o => o.partnerId !== partnerId);
+    setOwnershipRecords(updatedOwnership);
+    saveStoredOwnership(updatedOwnership);
 
     triggerToast(`Partner ${partnerName} deleted`);
   };
@@ -1573,8 +1708,26 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         setInvSelectTab('existing');
       } else if (selectedPartnerForInvest) {
         // Record immediate ownership if partner selected (outside inventory_packaging wizard, which records on Finish)
+        let ownId = `own-manual-${Date.now()}`;
+        const timestampIso = invFormUseCustomDate && invFormCustomDate ? new Date(invFormCustomDate).toISOString() : new Date().toISOString();
+        try {
+          const res = await createInvestStockOwnership({
+            partnerId: selectedPartnerForInvest.id,
+            partnerName: selectedPartnerForInvest.name,
+            itemType: 'inventory',
+            itemId: item.id,
+            itemName: item.name,
+            quantity: addedVol,
+            unit: invFormUnitType,
+            amount: addedAmt,
+            timestamp: timestampIso
+          });
+          if (res?.id) ownId = String(res.id);
+        } catch (e) {
+          console.warn('Backend stock ownership error:', e);
+        }
         const newOwn: StockOwnershipRecord = {
-          id: `own-manual-${Date.now()}`,
+          id: ownId,
           partnerId: selectedPartnerForInvest.id,
           partnerName: selectedPartnerForInvest.name,
           itemType: 'inventory',
@@ -1583,7 +1736,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           quantity: addedVol,
           unit: invFormUnitType,
           amount: addedAmt,
-          timestamp: invFormUseCustomDate && invFormCustomDate ? new Date(invFormCustomDate).toISOString() : new Date().toISOString()
+          timestamp: timestampIso
         };
         const updated = [newOwn, ...ownershipRecords];
         setOwnershipRecords(updated);
@@ -1691,8 +1844,26 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         });
         setPkgSelectTab('existing');
       } else if (selectedPartnerForInvest) {
+        let ownId = `own-pkg-manual-${Date.now()}`;
+        const timestampIso = pkgFormUseCustomDate && pkgFormCustomDate ? new Date(pkgFormCustomDate).toISOString() : new Date().toISOString();
+        try {
+          const res = await createInvestStockOwnership({
+            partnerId: selectedPartnerForInvest.id,
+            partnerName: selectedPartnerForInvest.name,
+            itemType: 'packaging',
+            itemId: resolvedPkgId,
+            itemName: containerName,
+            quantity: unitSizeNum,
+            unit: pkgFormUnitType,
+            amount: totalPriceNum,
+            timestamp: timestampIso
+          });
+          if (res?.id) ownId = String(res.id);
+        } catch (e) {
+          console.warn('Backend stock ownership error:', e);
+        }
         const newOwn: StockOwnershipRecord = {
-          id: `own-pkg-manual-${Date.now()}`,
+          id: ownId,
           partnerId: selectedPartnerForInvest.id,
           partnerName: selectedPartnerForInvest.name,
           itemType: 'packaging',
@@ -1701,7 +1872,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           quantity: unitSizeNum,
           unit: pkgFormUnitType,
           amount: totalPriceNum,
-          timestamp: pkgFormUseCustomDate && pkgFormCustomDate ? new Date(pkgFormCustomDate).toISOString() : new Date().toISOString()
+          timestamp: timestampIso
         };
         const updated = [newOwn, ...ownershipRecords];
         setOwnershipRecords(updated);
@@ -1900,9 +2071,59 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         }
       }
 
+      // Try backend persistence
+      let resolvedPlanId = planId;
+      try {
+        const planPayload = {
+          partnerId: partner.id,
+          partnerName: partner.name,
+          planTitle,
+          investmentMode: 'food_item',
+          selectedCategoryIds: investSelectedCategoryIds,
+          selectedFoodItemIds: investSelectedFoodItemIds,
+          selectedVariantKeys: investSelectedVariantKeys,
+          selectedVariantNames: currentAggregation.effectiveTargets.map(t => t.variantName).filter(Boolean) as string[],
+          selectedItemNames: targetNames,
+          targetPlates: investTargetPlates,
+          totalInvestment: currentAggregation.totalInvestment,
+          projectedRevenue: currentAggregation.projectedRevenue,
+          targetProfit: currentAggregation.targetProfit,
+          roiPercentage: currentAggregation.roiPercentage,
+          estimatedDays: currentAggregation.estimatedDays,
+          dailySalesVelocity: currentAggregation.velocityPerDay,
+          ingredients: currentAggregation.ingredientsList,
+          packagings: currentAggregation.packagingList,
+          stockFunded: invAlreadyInDb || autoAddInventoryIfMissing || pkgAlreadyInDb || autoAddPackagingIfMissing,
+          stockFundedAt: new Date().toISOString(),
+          inventoryAlreadyInDb: invAlreadyInDb,
+          inventoryAddedDate: invAlreadyInDb ? invAddedDate : undefined,
+          packagingAlreadyInDb: pkgAlreadyInDb,
+          packagingAddedDate: pkgAlreadyInDb ? pkgAddedDate : undefined,
+          status: 'ACTIVE',
+          ownershipRecords: newOwnershipRecords.map(o => ({
+            partnerId: o.partnerId,
+            partnerName: o.partnerName,
+            itemType: o.itemType,
+            itemId: o.itemId,
+            itemName: o.itemName,
+            quantity: o.quantity,
+            unit: o.unit,
+            amount: o.amount,
+            timestamp: o.timestamp
+          }))
+        };
+
+        const backendPlan = await createInvestmentPlan(planPayload as any);
+        if (backendPlan && backendPlan.id) {
+          resolvedPlanId = String(backendPlan.id);
+        }
+      } catch (backendErr) {
+        console.warn('Backend plan creation error, saved locally:', backendErr);
+      }
+
       // Save Plan
       const newPlan: InvestmentPlan = {
-        id: planId,
+        id: resolvedPlanId,
         partnerId: partner.id,
         partnerName: partner.name,
         partnerPhoto: partner.photo,
@@ -2164,8 +2385,56 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         });
       }
 
+      // Try backend persistence
+      let resolvedPlanId = planId;
+      try {
+        const planPayload = {
+          partnerId: partner.id,
+          partnerName: partner.name,
+          planTitle,
+          investmentMode: 'inventory_packaging',
+          selectedCategoryIds: investSelectedCategoryIds,
+          selectedFoodItemIds: investSelectedFoodItemIds,
+          selectedVariantKeys: investSelectedVariantKeys,
+          selectedVariantNames: currentAggregation.effectiveTargets.map(t => t.variantName).filter(Boolean) as string[],
+          selectedItemNames: targetNames,
+          targetPlates: currentAggregation.effectiveTargets.length || 1,
+          totalInvestment,
+          projectedRevenue: totalInvestment,
+          targetProfit: totalInvestment,
+          roiPercentage: 100,
+          estimatedDays: currentAggregation.estimatedDays || 1,
+          dailySalesVelocity: currentAggregation.velocityPerDay || 1,
+          ingredients: ingredientsList,
+          packagings: packagingList,
+          stockFunded: true,
+          stockFundedAt: nowIso,
+          inventoryAlreadyInDb: !recordExistingStockInDbOnFinish,
+          packagingAlreadyInDb: !recordExistingStockInDbOnFinish,
+          status: 'ACTIVE',
+          ownershipRecords: newOwnershipRecords.map(o => ({
+            partnerId: o.partnerId,
+            partnerName: o.partnerName,
+            itemType: o.itemType,
+            itemId: o.itemId,
+            itemName: o.itemName,
+            quantity: o.quantity,
+            unit: o.unit,
+            amount: o.amount,
+            timestamp: o.timestamp
+          }))
+        };
+
+        const backendPlan = await createInvestmentPlan(planPayload as any);
+        if (backendPlan && backendPlan.id) {
+          resolvedPlanId = String(backendPlan.id);
+        }
+      } catch (backendErr) {
+        console.warn('Backend packaging plan creation error, saved locally:', backendErr);
+      }
+
       const newPlan: InvestmentPlan = {
-        id: planId,
+        id: resolvedPlanId,
         partnerId: partner.id,
         partnerName: partner.name,
         partnerPhoto: partner.photo,
@@ -2854,11 +3123,22 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
 
                       <button
                         type="button"
-                        onClick={() => {
+                        onClick={async () => {
                           if (window.confirm('Delete this investment plan?')) {
+                            try {
+                              const numericId = Number(plan.id);
+                              if (!isNaN(numericId) && numericId > 0) {
+                                await deleteInvestmentPlan(numericId).catch(e => console.warn('Backend delete plan warn:', e));
+                              }
+                            } catch (err) {
+                              console.warn('Backend delete plan error:', err);
+                            }
                             const updated = plans.filter(p => p.id !== plan.id);
                             setPlans(updated);
                             saveStoredPlans(updated);
+                            const updatedOwnership = ownershipRecords.filter(o => o.planId !== plan.id);
+                            setOwnershipRecords(updatedOwnership);
+                            saveStoredOwnership(updatedOwnership);
                             triggerToast('Plan deleted');
                           }
                         }}
@@ -2915,6 +3195,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                       <th className="py-3 px-4">Quantity / Volume</th>
                       <th className="py-3 px-4">Funded Amount</th>
                       <th className="py-3 px-4">Timestamp</th>
+                      <th className="py-3 px-4 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-900">
@@ -2944,6 +3225,31 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                         </td>
                         <td className="py-3 px-4 font-mono text-zinc-500 whitespace-nowrap">
                           {new Date(rec.timestamp).toLocaleString()}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (window.confirm(`Delete this stock ownership record for ${rec.itemName}?`)) {
+                                try {
+                                  const numericId = Number(rec.id);
+                                  if (!isNaN(numericId) && numericId > 0) {
+                                    await deleteInvestStockOwnership(numericId).catch(e => console.warn('Backend delete ownership warn:', e));
+                                  }
+                                } catch (err) {
+                                  console.warn('Backend delete ownership error:', err);
+                                }
+                                const updated = ownershipRecords.filter(o => o.id !== rec.id);
+                                setOwnershipRecords(updated);
+                                saveStoredOwnership(updated);
+                                triggerToast('Ownership record removed');
+                              }
+                            }}
+                            className="text-zinc-600 hover:text-red-400 p-1 cursor-pointer transition"
+                            title="Delete Ownership Lot"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </td>
                       </tr>
                     ))}

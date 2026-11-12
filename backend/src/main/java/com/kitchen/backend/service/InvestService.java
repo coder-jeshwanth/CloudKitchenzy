@@ -1,0 +1,28 @@
+package com.kitchen.backend.service;
+
+import com.kitchen.backend.dto.*;
+
+import java.util.List;
+
+public interface InvestService {
+
+    // Partners
+    InvestPartnerResponse createPartner(InvestPartnerRequest request);
+    List<InvestPartnerResponse> getAllPartners();
+    InvestPartnerResponse getPartnerById(Long id);
+    InvestPartnerResponse updatePartner(Long id, InvestPartnerRequest request);
+    ApiResponse deletePartner(Long id);
+
+    // Plans
+    InvestmentPlanResponse createPlan(InvestmentPlanRequest request);
+    List<InvestmentPlanResponse> getAllPlans();
+    InvestmentPlanResponse getPlanById(Long id);
+    ApiResponse deletePlan(Long id);
+
+    // Stock Ownership
+    InvestStockOwnershipResponse createStockOwnership(InvestStockOwnershipRequest request);
+    List<InvestStockOwnershipResponse> createStockOwnershipBatch(List<InvestStockOwnershipRequest> requests);
+    List<InvestStockOwnershipResponse> getAllStockOwnership();
+    List<InvestStockOwnershipResponse> getStockOwnershipByPartnerId(Long partnerId);
+    ApiResponse deleteStockOwnership(Long id);
+}

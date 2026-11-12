@@ -1480,6 +1480,207 @@ export const deleteStaffSalaryPayment = async (paymentId: number) => {
   return data;
 };
 
+// ==========================================
+// INVEST MORE API CLIENT
+// ==========================================
+
+export interface InvestPartnerApiData {
+  id?: number | string;
+  name: string;
+  photo?: string;
+  phone?: string;
+  email?: string;
+  notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface InvestmentPlanApiData {
+  id?: number | string;
+  partnerId: number | string;
+  partnerName?: string;
+  partnerPhoto?: string;
+  planTitle: string;
+  investmentMode?: string;
+  selectedCategoryIds?: number[];
+  selectedFoodItemIds?: number[];
+  selectedVariantKeys?: string[];
+  selectedVariantNames?: string[];
+  selectedItemNames?: string[];
+  targetPlates?: number;
+  totalInvestment: number;
+  projectedRevenue?: number;
+  targetProfit?: number;
+  roiPercentage?: number;
+  estimatedDays?: number;
+  dailySalesVelocity?: number;
+  ingredients?: any[];
+  packagings?: any[];
+  stockFunded?: boolean;
+  stockFundedAt?: string;
+  inventoryAlreadyInDb?: boolean;
+  inventoryAddedDate?: string;
+  packagingAlreadyInDb?: boolean;
+  packagingAddedDate?: string;
+  status?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  ownershipRecords?: any[];
+}
+
+export interface InvestStockOwnershipApiData {
+  id?: number | string;
+  partnerId: number | string;
+  partnerName?: string;
+  planId?: number | string;
+  itemType: 'inventory' | 'packaging';
+  itemId: number;
+  itemName: string;
+  quantity: number;
+  unit?: string;
+  amount: number;
+  timestamp?: string;
+  createdAt?: string;
+}
+
+export const fetchInvestPartners = async (): Promise<any[]> => {
+  const response = await fetch(`${BASE_URL}/api/admin/invest/partners/all`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json().catch(() => []);
+  if (!response.ok) {
+    throw new Error((data && data.message) || 'Failed to fetch investment partners');
+  }
+  return Array.isArray(data) ? data : [];
+};
+
+export const createInvestPartner = async (partnerData: InvestPartnerApiData): Promise<any> => {
+  const response = await fetch(`${BASE_URL}/api/admin/invest/partners/create`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(partnerData)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to create partner');
+  }
+  return data;
+};
+
+export const updateInvestPartner = async (id: number | string, partnerData: InvestPartnerApiData): Promise<any> => {
+  const response = await fetch(`${BASE_URL}/api/admin/invest/partners/${id}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(partnerData)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to update partner');
+  }
+  return data;
+};
+
+export const deleteInvestPartner = async (id: number | string): Promise<any> => {
+  const response = await fetch(`${BASE_URL}/api/admin/invest/partners/${id}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to delete partner');
+  }
+  return data;
+};
+
+export const fetchInvestmentPlans = async (): Promise<any[]> => {
+  const response = await fetch(`${BASE_URL}/api/admin/invest/plans/all`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json().catch(() => []);
+  if (!response.ok) {
+    throw new Error((data && data.message) || 'Failed to fetch investment plans');
+  }
+  return Array.isArray(data) ? data : [];
+};
+
+export const createInvestmentPlan = async (planData: InvestmentPlanApiData): Promise<any> => {
+  const response = await fetch(`${BASE_URL}/api/admin/invest/plans/create`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(planData)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to create investment plan');
+  }
+  return data;
+};
+
+export const deleteInvestmentPlan = async (id: number | string): Promise<any> => {
+  const response = await fetch(`${BASE_URL}/api/admin/invest/plans/${id}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to delete investment plan');
+  }
+  return data;
+};
+
+export const fetchInvestStockOwnership = async (): Promise<any[]> => {
+  const response = await fetch(`${BASE_URL}/api/admin/invest/ownership/all`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json().catch(() => []);
+  if (!response.ok) {
+    throw new Error((data && data.message) || 'Failed to fetch stock ownership records');
+  }
+  return Array.isArray(data) ? data : [];
+};
+
+export const createInvestStockOwnership = async (ownershipData: InvestStockOwnershipApiData): Promise<any> => {
+  const response = await fetch(`${BASE_URL}/api/admin/invest/ownership/create`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(ownershipData)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to record stock ownership');
+  }
+  return data;
+};
+
+export const createInvestStockOwnershipBatch = async (batch: InvestStockOwnershipApiData[]): Promise<any[]> => {
+  const response = await fetch(`${BASE_URL}/api/admin/invest/ownership/batch`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(batch)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to record stock ownership batch');
+  }
+  return Array.isArray(data) ? data : [];
+};
+
+export const deleteInvestStockOwnership = async (id: number | string): Promise<any> => {
+  const response = await fetch(`${BASE_URL}/api/admin/invest/ownership/${id}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to delete stock ownership record');
+  }
+  return data;
+};
+
+
 
 
 
