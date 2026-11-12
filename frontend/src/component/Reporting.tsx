@@ -52,6 +52,7 @@ import {
 import PriceHistoryTab from './PriceHistoryTab';
 import FoodPerformanceTab from './FoodPerformanceTab';
 import BestCombosTab from './BestCombosTab';
+import ForecastProjectionsTab from './ForecastProjectionsTab';
 
 export interface PayoutRecord {
   id: number;
@@ -195,7 +196,7 @@ const MONTH_SHORT = [
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
 ];
 
-type ReportingTab = 'timeslot' | 'sales_profit' | 'profit_expenses' | 'platform_wise' | 'minute_based' | 'hour_based' | 'week_based' | 'payout' | 'inventory' | 'price_history' | 'food_performance' | 'best_combos';
+type ReportingTab = 'timeslot' | 'sales_profit' | 'profit_expenses' | 'platform_wise' | 'minute_based' | 'hour_based' | 'week_based' | 'forecast' | 'payout' | 'inventory' | 'price_history' | 'food_performance' | 'best_combos';
 
 export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
   const [activeTab, setActiveTab] = useState<ReportingTab>('timeslot');
@@ -4467,6 +4468,24 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
           >
             <Calendar className="w-4 h-4" />
             <span>Week based</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('forecast')}
+            className={`flex items-center gap-2 px-4 md:px-5 py-2.5 rounded-xl text-xs md:text-sm font-bold transition cursor-pointer shrink-0 whitespace-nowrap ${
+              activeTab === 'forecast'
+                ? 'bg-yellow-400 text-black shadow-lg shadow-yellow-400/20'
+                : 'text-zinc-400 hover:text-white hover:bg-zinc-900/80'
+            }`}
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>Projections & Forecast</span>
+            <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-extrabold ${
+              activeTab === 'forecast' ? 'bg-black/20 text-black' : 'bg-yellow-400/20 text-yellow-400'
+            }`}>
+              AI Future
+            </span>
           </button>
 
           <button
@@ -11435,6 +11454,19 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
         <BestCombosTab
           orders={orders}
           foodItems={foodItems}
+          availablePlatforms={availablePlatforms}
+          deliveryAppsList={deliveryAppsList}
+          onRefresh={loadData}
+          isLoading={isLoading}
+        />
+      )}
+
+      {/* =========================================================================
+          AI PREDICTIVE FORECAST & PROJECTIONS
+          ========================================================================= */}
+      {activeTab === 'forecast' && (
+        <ForecastProjectionsTab
+          orders={orders}
           availablePlatforms={availablePlatforms}
           deliveryAppsList={deliveryAppsList}
           onRefresh={loadData}

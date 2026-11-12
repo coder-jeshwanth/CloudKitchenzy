@@ -28,7 +28,11 @@ import {
   ChevronDown,
   ChevronUp,
   Calendar,
-  AlertTriangle
+  AlertTriangle,
+  Receipt,
+  ShoppingBag,
+  Box,
+  Utensils
 } from 'lucide-react';
 import {
   fetchAllFoodItems,
@@ -38,6 +42,7 @@ import {
   fetchPackagingAll,
   fetchAllPackagingPurchases,
   fetchOrdersAll,
+  fetchDeliveryApps,
   addIncomingInventory,
   addPackaging,
   fetchRecipes,
@@ -84,12 +89,64 @@ export interface AggregatedPackaging {
   totalEstimatedCost: number;
 }
 
+export interface SelectedInvestInventoryItem {
+  inventoryItemId: number;
+  itemName: string;
+  categoryName?: string;
+  categoryId?: number;
+  volume: number;
+  unit: string;
+  costPerUnit: number;
+  stdUnit: string;
+  investedAmount: number;
+  source: 'existing' | 'newly_added';
+}
+
+export interface SelectedInvestPackagingItem {
+  packagingItemId: number;
+  name: string;
+  quantity: number;
+  unitType: string;
+  pricePerPiece: number;
+  investedAmount: number;
+  source: 'existing' | 'newly_added';
+}
+
+export interface CapturedOrderItemDetail {
+  foodItemId: number;
+  foodItemName: string;
+  variantName?: string;
+  quantity: number;
+  grossAmount: number;
+  commissionAmount: number;
+  kitchenRevenue: number;
+}
+
+export interface CapturedOrderDetail {
+  orderId: number;
+  orderNumber: string;
+  platformName: string;
+  commissionRate: number;
+  createdAt: string;
+  orderTotalAmount: number;
+  fullOrderKitchenRevenue: number;
+  otherItemsCount: number;
+  matchedItems: CapturedOrderItemDetail[];
+  matchedItemGross: number;
+  matchedItemCommission: number;
+  matchedKitchenRevenue: number;
+  matchedPlates: number;
+  runningKitchenRevenue: number;
+  runningStatus: 'recovering' | 'profit';
+}
+
 export interface InvestmentPlan {
   id: string;
   partnerId: string;
   partnerName: string;
   partnerPhoto?: string;
   planTitle: string;
+  investmentMode?: 'food_item' | 'inventory_packaging';
   selectedCategoryIds: number[];
   selectedFoodItemIds: number[];
   selectedVariantKeys?: string[];
@@ -315,6 +372,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   const [allIncomingTxs, setAllIncomingTxs] = useState<any[]>([]);
   const [allPackagingPurchases, setAllPackagingPurchases] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
+  const [deliveryApps, setDeliveryApps] = useState<any[]>([]);
   const [availableRecipes, setAvailableRecipes] = useState<any[]>([]);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(true);
 
@@ -323,6 +381,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   const [isInvestModalOpen, setIsInvestModalOpen] = useState<boolean>(false);
   const [selectedPartnerForInvest, setSelectedPartnerForInvest] = useState<Partner | null>(null);
   const [viewingPlanDetails, setViewingPlanDetails] = useState<InvestmentPlan | null>(null);
+  const [viewingPlanOrders, setViewingPlanOrders] = useState<InvestmentPlan | null>(null);
 
   // Add Inventory Modal State (Matching Inventory.tsx)
   const [isAddInventoryModalOpen, setIsAddInventoryModalOpen] = useState<boolean>(false);
@@ -366,7 +425,8 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   const partnerPhotoInputRef = useRef<HTMLInputElement>(null);
 
   // Invest Wizard / Form State
-  const [investStep, setInvestStep] = useState<1 | 2 | 3 | 4>(1);
+  const [investStep, setInvestStep] = useState<1 | 2 | 3 | 4 | 5>(1);
+  const [investMode, setInvestMode] = useState<'food_item' | 'inventory_packaging'>('food_item');
   const [investPartnerId, setInvestPartnerId] = useState<string>('');
   const [investSelectedCategoryIds, setInvestSelectedCategoryIds] = useState<number[]>([]);
   const [investSelectedFoodItemIds, setInvestSelectedFoodItemIds] = useState<number[]>([]);
@@ -374,6 +434,15 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   const [expandedVariantItemIds, setExpandedVariantItemIds] = useState<number[]>([]);
   const [investSearchTerm, setInvestSearchTerm] = useState<string>('');
   const [investTargetPlates, setInvestTargetPlates] = useState<number>(20);
+
+  // Inventory & Packaging Selection Wizard State
+  const [invSelectTab, setInvSelectTab] = useState<'existing' | 'add'>('existing');
+  const [invOptionSearch, setInvOptionSearch] = useState<string>('');
+  const [selectedInvestInventories, setSelectedInvestInventories] = useState<SelectedInvestInventoryItem[]>([]);
+  const [pkgSelectTab, setPkgSelectTab] = useState<'existing' | 'add'>('existing');
+  const [pkgOptionSearch, setPkgOptionSearch] = useState<string>('');
+  const [selectedInvestPackagings, setSelectedInvestPackagings] = useState<SelectedInvestPackagingItem[]>([]);
+  const [recordExistingStockInDbOnFinish, setRecordExistingStockInDbOnFinish] = useState<boolean>(false);
 
   // DB Stock Verification Checkboxes & Dates
   const [invAlreadyInDb, setInvAlreadyInDb] = useState<boolean>(false);
@@ -406,7 +475,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       setOwnershipRecords(storedOwnership);
 
       // 2. Fetch Remote API Data
-      const [cats, items, invCatsData, incomingTxs, pkgs, pkgPurchases, ordersData, recipesData] = await Promise.all([
+      const [cats, items, invCatsData, incomingTxs, pkgs, pkgPurchases, ordersData, recipesData, appsData] = await Promise.all([
         fetchMenuCategories().catch(() => []),
         fetchAllFoodItems().catch(() => []),
         fetchCategoriesAndItems().catch(() => []),
@@ -414,12 +483,14 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         fetchPackagingAll().catch(() => []),
         fetchAllPackagingPurchases().catch(() => []),
         fetchOrdersAll().catch(() => []),
-        fetchRecipes().catch(() => [])
+        fetchRecipes().catch(() => []),
+        fetchDeliveryApps().catch(() => [])
       ]);
 
       setCategories(Array.isArray(cats) ? cats : []);
       setFoodItems(Array.isArray(items) ? items : []);
       setOrders(Array.isArray(ordersData) ? ordersData : []);
+      setDeliveryApps(Array.isArray(appsData) ? appsData : []);
       setRawDbCategories(Array.isArray(invCatsData) ? invCatsData : []);
       setAvailableRecipes(Array.isArray(recipesData) ? recipesData : []);
       setAllIncomingTxs(Array.isArray(incomingTxs) ? incomingTxs : []);
@@ -479,6 +550,211 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     loadCoreData();
   }, []);
 
+  // Parse ISO / Space-separated timestamps safely
+  const parseDateMs = (dateStr?: string | null): number => {
+    if (!dateStr) return NaN;
+    const normalized = dateStr.includes(' ') && !dateStr.includes('T')
+      ? dateStr.replace(' ', 'T')
+      : dateStr;
+    return new Date(normalized).getTime();
+  };
+
+  // ==========================================
+  // ORDER CAPTURE & FOOD-ITEM KITCHEN REVENUE (POST-COMMISSION)
+  // ==========================================
+  const planOrderStats = useMemo(() => {
+    const map: Record<string, {
+      capturedOrders: CapturedOrderDetail[];
+      totalKitchenRevenue: number;
+      totalMatchedGross: number;
+      totalMatchedCommission: number;
+      totalMatchedPlates: number;
+      remainingToRecover: number;
+      profitAmount: number;
+      isInProfit: boolean;
+      loaderPercent: number;
+    }> = {};
+
+    const platformCommissionMap = new Map<string, number>();
+    deliveryApps.forEach((app: any) => {
+      const nameKey = String(app.name || app.appName || '').trim().toUpperCase();
+      if (nameKey) {
+        const rate = Number(app.commission ?? app.overallPercentage ?? app.overallPercentrage ?? 0) || 0;
+        platformCommissionMap.set(nameKey, rate);
+      }
+    });
+
+    const getOrderCommissionRate = (orderMode?: string): number => {
+      const modeKey = String(orderMode || 'WALKIN').trim().toUpperCase();
+      if (platformCommissionMap.has(modeKey)) return platformCommissionMap.get(modeKey) || 0;
+      for (const [k, v] of platformCommissionMap.entries()) {
+        if (k.includes(modeKey) || modeKey.includes(k)) return v;
+      }
+      return 0;
+    };
+
+    const foodItemCategoryMap = new Map<number, number[]>();
+    foodItems.forEach((fi: any) => {
+      if (fi.id !== undefined) {
+        const catIds: number[] = [];
+        if (Array.isArray(fi.categoryIds)) {
+          fi.categoryIds.forEach((cid: any) => catIds.push(Number(cid)));
+        }
+        if (fi.categoryId !== undefined && fi.categoryId !== null) {
+          catIds.push(Number(fi.categoryId));
+        }
+        foodItemCategoryMap.set(Number(fi.id), catIds);
+      }
+    });
+
+    plans.forEach(plan => {
+      const planCreatedMs = parseDateMs(plan.createdAt);
+      const selectedCatSet = new Set((plan.selectedCategoryIds || []).map(Number));
+      const selectedItemSet = new Set((plan.selectedFoodItemIds || []).map(Number));
+      const variantKeys = plan.selectedVariantKeys || [];
+      const variantNames = plan.selectedVariantNames || [];
+
+      const rawCaptured: CapturedOrderDetail[] = [];
+
+      orders.forEach(order => {
+        const statusUpper = String(order.status || '').toUpperCase();
+        if (statusUpper === 'CANCELLED' || statusUpper === 'VOID') return;
+
+        const orderMs = parseDateMs(order.createdAt);
+        if (!isNaN(orderMs) && !isNaN(planCreatedMs) && orderMs < planCreatedMs) return;
+        if (!Array.isArray(order.items) || order.items.length === 0) return;
+
+        const commRate = getOrderCommissionRate(order.orderMode);
+        const itemsSum = order.items.reduce(
+          (acc: number, it: any) => acc + (Number(it.totalPrice ?? (Number(it.unitPrice || 0) * (Number(it.quantity) || 1))) || 0),
+          0
+        );
+        const rawSubtotal = Number(order.subtotal) || itemsSum;
+        const orderTotal = Number(order.totalAmount) || rawSubtotal;
+        const discountRatio = rawSubtotal > 0 ? orderTotal / rawSubtotal : 1;
+
+        const matchedItems: CapturedOrderItemDetail[] = [];
+        let matchedItemGross = 0;
+        let matchedItemCommission = 0;
+        let matchedKitchenRevenue = 0;
+        let matchedPlates = 0;
+
+        order.items.forEach((oi: any) => {
+          const fiId = Number(oi.foodItemId);
+          const fiCatIds = foodItemCategoryMap.get(fiId) || [];
+          const isItemSelected = selectedItemSet.has(fiId) || (selectedItemSet.size === 0 && fiCatIds.some(cid => selectedCatSet.has(cid)));
+          if (!isItemSelected) return;
+
+          let isVariantMatch = true;
+          const itemVariantKeyPrefix = `${fiId}_`;
+          const hasSpecificVariantKeysForItem = variantKeys.some(k => String(k).startsWith(itemVariantKeyPrefix));
+          if (hasSpecificVariantKeysForItem) {
+            const oiVarId = oi.variantId ? `${fiId}_${oi.variantId}` : '';
+            const oiVarName = oi.variantName ? String(oi.variantName).trim().toLowerCase() : '';
+            const matchedById = oiVarId ? variantKeys.includes(oiVarId) : false;
+            const matchedByName = oiVarName
+              ? variantNames.some(vn => String(vn).trim().toLowerCase() === oiVarName)
+              : false;
+            isVariantMatch = matchedById || matchedByName;
+          } else if (variantNames.length > 0 && oi.variantName) {
+            isVariantMatch = variantNames.includes(oi.variantName);
+          }
+
+          if (!isVariantMatch) return;
+
+          const qty = Number(oi.quantity) || 1;
+          const rawItemPrice = Number(oi.totalPrice ?? (Number(oi.unitPrice || 0) * qty)) || 0;
+          const scaledGross = rawItemPrice * discountRatio;
+          const itemComm = (scaledGross * commRate) / 100;
+          const itemKitchenRev = Math.max(0, scaledGross - itemComm);
+
+          matchedItems.push({
+            foodItemId: fiId,
+            foodItemName: oi.foodItemName || 'Food Item',
+            variantName: oi.variantName,
+            quantity: qty,
+            grossAmount: scaledGross,
+            commissionAmount: itemComm,
+            kitchenRevenue: itemKitchenRev
+          });
+
+          matchedItemGross += scaledGross;
+          matchedItemCommission += itemComm;
+          matchedKitchenRevenue += itemKitchenRev;
+          matchedPlates += qty;
+        });
+
+        if (matchedItems.length === 0) return;
+
+        const fullOrderComm = (orderTotal * commRate) / 100;
+        const fullOrderKitchenRevenue = Math.max(0, orderTotal - fullOrderComm);
+
+        rawCaptured.push({
+          orderId: Number(order.id) || 0,
+          orderNumber: order.orderNumber || `#${order.id || 'ORD'}`,
+          platformName: order.orderMode || 'WALKIN',
+          commissionRate: commRate,
+          createdAt: order.createdAt || '',
+          orderTotalAmount: orderTotal,
+          fullOrderKitchenRevenue,
+          otherItemsCount: Math.max(0, order.items.length - matchedItems.length),
+          matchedItems,
+          matchedItemGross,
+          matchedItemCommission,
+          matchedKitchenRevenue,
+          matchedPlates,
+          runningKitchenRevenue: 0,
+          runningStatus: 'recovering'
+        });
+      });
+
+      rawCaptured.sort((a, b) => {
+        const diff = (parseDateMs(a.createdAt) || 0) - (parseDateMs(b.createdAt) || 0);
+        return diff !== 0 ? diff : a.orderId - b.orderId;
+      });
+
+      const totalInvestment = Number(plan.totalInvestment) || 0;
+      let running = 0;
+      let totalMatchedGross = 0;
+      let totalMatchedCommission = 0;
+      let totalMatchedPlates = 0;
+
+      const capturedOrders = rawCaptured.map(entry => {
+        running += entry.matchedKitchenRevenue;
+        totalMatchedGross += entry.matchedItemGross;
+        totalMatchedCommission += entry.matchedItemCommission;
+        totalMatchedPlates += entry.matchedPlates;
+        return {
+          ...entry,
+          runningKitchenRevenue: running,
+          runningStatus: (running > totalInvestment ? 'profit' : 'recovering') as 'recovering' | 'profit'
+        };
+      });
+
+      const totalKitchenRevenue = running;
+      const remainingToRecover = Math.max(0, totalInvestment - totalKitchenRevenue);
+      const profitAmount = Math.max(0, totalKitchenRevenue - totalInvestment);
+      const isInProfit = totalKitchenRevenue > totalInvestment;
+      const loaderPercent = totalInvestment > 0
+        ? Math.min(100, Math.round((totalKitchenRevenue / totalInvestment) * 100))
+        : (totalKitchenRevenue > 0 ? 100 : 0);
+
+      map[plan.id] = {
+        capturedOrders,
+        totalKitchenRevenue,
+        totalMatchedGross,
+        totalMatchedCommission,
+        totalMatchedPlates,
+        remainingToRecover,
+        profitAmount,
+        isInProfit,
+        loaderPercent
+      };
+    });
+
+    return map;
+  }, [plans, orders, deliveryApps, foodItems]);
+
   // ==========================================
   // REALIZED PROFIT ENGINE (BASED ON ORDERS)
   // ==========================================
@@ -486,37 +762,9 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     const stats: Record<string, { platesSold: number; realizedProfit: number; percentReached: number }> = {};
 
     plans.forEach(plan => {
-      let platesSold = 0;
-      let realizedProfit = 0;
-
-      const planCreatedMs = new Date(plan.createdAt).getTime();
-
-      // Find valid orders created after plan start
-      orders.forEach(order => {
-        if (order.status === 'CANCELLED' || order.status === 'VOID') return;
-        const orderMs = new Date(order.createdAt).getTime();
-        if (!isNaN(orderMs) && !isNaN(planCreatedMs) && orderMs < planCreatedMs) return;
-
-        if (Array.isArray(order.items)) {
-          order.items.forEach((oi: any) => {
-            if (plan.selectedFoodItemIds.includes(Number(oi.foodItemId))) {
-              // If plan specified variants, verify variant match if provided
-              let isVariantMatch = true;
-              if (plan.selectedVariantNames && plan.selectedVariantNames.length > 0 && oi.variantName) {
-                isVariantMatch = plan.selectedVariantNames.includes(oi.variantName);
-              }
-
-              if (isVariantMatch) {
-                platesSold += Number(oi.quantity) || 1;
-                const itemProfit = oi.profitAmount !== undefined && oi.profitAmount !== null
-                  ? Number(oi.profitAmount)
-                  : ((Number(oi.unitPrice) || 0) * 0.4);
-                realizedProfit += itemProfit;
-              }
-            }
-          });
-        }
-      });
+      const orderInfo = planOrderStats[plan.id];
+      const platesSold = orderInfo?.totalMatchedPlates || 0;
+      const realizedProfit = orderInfo?.totalKitchenRevenue || 0;
 
       const targetPlates = plan.targetPlates > 0 ? plan.targetPlates : 1;
       const targetProfit = plan.targetProfit > 0 ? plan.targetProfit : 1;
@@ -532,7 +780,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     });
 
     return stats;
-  }, [plans, orders]);
+  }, [plans, planOrderStats]);
 
   // Aggregate stats per partner
   const partnerOverallStats = useMemo(() => {
@@ -1287,8 +1535,44 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       await addIncomingInventory(payload, invFormImageFile);
       triggerToast(`Inventory item "${invFormItemName}" added to stock successfully!`);
 
-      // Record immediate ownership if partner selected
-      if (selectedPartnerForInvest) {
+      const addedVol = parseFloat(invFormUnitValue) || 0;
+      const addedAmt = parseFloat(invFormAmount) || 0;
+
+      // If creating inside Inventory & Packaging wizard, auto-select this newly added inventory item
+      if (isInvestModalOpen && investMode === 'inventory_packaging') {
+        const rateInfo = calculateStandardUnitRate(addedVol || 1, invFormUnitType, addedAmt);
+        const effRate = rateInfo.rate > 0 ? rateInfo.rate : (addedVol > 0 ? addedAmt / addedVol : 0);
+        const stdU = rateInfo.stdUnit || invFormUnitType || 'Kg';
+
+        setSelectedInvestInventories(prev => {
+          const existingIdx = prev.findIndex(x => Number(x.inventoryItemId) === Number(item.id));
+          const entry: SelectedInvestInventoryItem = {
+            inventoryItemId: Number(item.id),
+            itemName: item.name,
+            categoryName: cat.name,
+            categoryId: Number(cat.id),
+            volume: addedVol,
+            unit: invFormUnitType || 'Kg',
+            costPerUnit: effRate,
+            stdUnit: stdU,
+            investedAmount: Math.round(addedAmt * 100) / 100,
+            source: 'newly_added'
+          };
+          if (existingIdx >= 0) {
+            const copy = [...prev];
+            copy[existingIdx] = {
+              ...copy[existingIdx],
+              volume: Math.round((copy[existingIdx].volume + addedVol) * 1000) / 1000,
+              investedAmount: Math.round((copy[existingIdx].investedAmount + addedAmt) * 100) / 100,
+              source: 'newly_added'
+            };
+            return copy;
+          }
+          return [...prev, entry];
+        });
+        setInvSelectTab('existing');
+      } else if (selectedPartnerForInvest) {
+        // Record immediate ownership if partner selected (outside inventory_packaging wizard, which records on Finish)
         const newOwn: StockOwnershipRecord = {
           id: `own-manual-${Date.now()}`,
           partnerId: selectedPartnerForInvest.id,
@@ -1296,9 +1580,9 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           itemType: 'inventory',
           itemId: item.id,
           itemName: item.name,
-          quantity: parseFloat(invFormUnitValue),
+          quantity: addedVol,
           unit: invFormUnitType,
-          amount: parseFloat(invFormAmount),
+          amount: addedAmt,
           timestamp: invFormUseCustomDate && invFormCustomDate ? new Date(invFormCustomDate).toISOString() : new Date().toISOString()
         };
         const updated = [newOwn, ...ownershipRecords];
@@ -1372,13 +1656,47 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       await addPackaging(payload, pkgFormImageFile);
       triggerToast(`Packaging container "${containerName}" added to stock successfully!`);
 
-      if (selectedPartnerForInvest) {
+      // Resolve created packaging item ID from backend
+      const latestPkgs = await fetchPackagingAll().catch(() => []);
+      const matchedPkg = Array.isArray(latestPkgs)
+        ? latestPkgs
+            .filter((p: any) => String(p.name || '').trim().toLowerCase() === containerName.toLowerCase())
+            .sort((a: any, b: any) => (Number(b.id) || 0) - (Number(a.id) || 0))[0]
+        : null;
+      const resolvedPkgId = Number(matchedPkg?.id) || Date.now();
+
+      if (isInvestModalOpen && investMode === 'inventory_packaging') {
+        setSelectedInvestPackagings(prev => {
+          const existingIdx = prev.findIndex(x => Number(x.packagingItemId) === resolvedPkgId);
+          const entry: SelectedInvestPackagingItem = {
+            packagingItemId: resolvedPkgId,
+            name: containerName,
+            quantity: unitSizeNum,
+            unitType: pkgFormUnitType || 'Piece',
+            pricePerPiece: Math.round(pricePerPieceNum * 100) / 100,
+            investedAmount: Math.round(totalPriceNum * 100) / 100,
+            source: 'newly_added'
+          };
+          if (existingIdx >= 0) {
+            const copy = [...prev];
+            copy[existingIdx] = {
+              ...copy[existingIdx],
+              quantity: Math.round((copy[existingIdx].quantity + unitSizeNum) * 100) / 100,
+              investedAmount: Math.round((copy[existingIdx].investedAmount + totalPriceNum) * 100) / 100,
+              source: 'newly_added'
+            };
+            return copy;
+          }
+          return [...prev, entry];
+        });
+        setPkgSelectTab('existing');
+      } else if (selectedPartnerForInvest) {
         const newOwn: StockOwnershipRecord = {
           id: `own-pkg-manual-${Date.now()}`,
           partnerId: selectedPartnerForInvest.id,
           partnerName: selectedPartnerForInvest.name,
           itemType: 'packaging',
-          itemId: Date.now(),
+          itemId: resolvedPkgId,
           itemName: containerName,
           quantity: unitSizeNum,
           unit: pkgFormUnitType,
@@ -1421,11 +1739,20 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       setInvestPartnerId('');
     }
     setInvestStep(1);
+    setInvestMode('food_item');
     setInvestSelectedCategoryIds([]);
     setInvestSelectedFoodItemIds([]);
     setInvestSelectedVariantKeys([]);
     setExpandedVariantItemIds([]);
+    setInvestSearchTerm('');
     setInvestTargetPlates(20);
+    setInvSelectTab('existing');
+    setInvOptionSearch('');
+    setSelectedInvestInventories([]);
+    setPkgSelectTab('existing');
+    setPkgOptionSearch('');
+    setSelectedInvestPackagings([]);
+    setRecordExistingStockInDbOnFinish(false);
     setInvAlreadyInDb(false);
     setInvAddedDate(new Date().toISOString().split('T')[0]);
     setAutoAddInventoryIfMissing(true);
@@ -1620,6 +1947,268 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     } catch (err: any) {
       console.error('Failed to create investment plan', err);
       triggerToast(err.message || 'Failed to finalize investment plan');
+    } finally {
+      setIsSubmittingInvestment(false);
+    }
+  };
+
+  // Helpers for Inventory & Packaging Selection Mode
+  const toggleSelectInvestInventory = (opt: any) => {
+    const itemId = Number(opt.id);
+    setSelectedInvestInventories(prev => {
+      if (prev.some(x => Number(x.inventoryItemId) === itemId)) {
+        return prev.filter(x => Number(x.inventoryItemId) !== itemId);
+      }
+      const defaultUnit = opt.unit || 'Kg';
+      const defaultRate = Number(opt.costPerUnit) || 40;
+      const defaultVol = 1;
+      const defaultAmt = Math.round(calculateVolumeCost(defaultVol, defaultUnit, defaultRate, defaultUnit) * 100) / 100;
+      return [
+        ...prev,
+        {
+          inventoryItemId: itemId,
+          itemName: opt.name || `Item #${itemId}`,
+          categoryName: opt.categoryName,
+          categoryId: opt.categoryId ? Number(opt.categoryId) : undefined,
+          volume: defaultVol,
+          unit: defaultUnit,
+          costPerUnit: defaultRate,
+          stdUnit: defaultUnit,
+          investedAmount: defaultAmt,
+          source: 'existing'
+        }
+      ];
+    });
+  };
+
+  const updateInvestInventoryField = (
+    itemId: number,
+    patch: Partial<{ volume: number; unit: string; investedAmount: number }>,
+    recalcAmount = false
+  ) => {
+    setSelectedInvestInventories(prev =>
+      prev.map(item => {
+        if (Number(item.inventoryItemId) !== Number(itemId)) return item;
+        const nextVol = patch.volume !== undefined ? patch.volume : item.volume;
+        const nextUnit = patch.unit !== undefined ? patch.unit : item.unit;
+        let nextAmount = patch.investedAmount !== undefined ? patch.investedAmount : item.investedAmount;
+        if (recalcAmount) {
+          nextAmount = Math.round(calculateVolumeCost(nextVol, nextUnit, item.costPerUnit, item.stdUnit) * 100) / 100;
+        }
+        return { ...item, ...patch, volume: nextVol, unit: nextUnit, investedAmount: nextAmount };
+      })
+    );
+  };
+
+  const toggleSelectInvestPackaging = (opt: any) => {
+    const pkgId = Number(opt.id);
+    setSelectedInvestPackagings(prev => {
+      if (prev.some(x => Number(x.packagingItemId) === pkgId)) {
+        return prev.filter(x => Number(x.packagingItemId) !== pkgId);
+      }
+      const rate = Number(opt.pricePerPiece) || 5;
+      const defaultQty = 50;
+      const defaultAmt = Math.round(defaultQty * rate * 100) / 100;
+      return [
+        ...prev,
+        {
+          packagingItemId: pkgId,
+          name: opt.name || `Pkg #${pkgId}`,
+          quantity: defaultQty,
+          unitType: opt.unitType || 'Piece',
+          pricePerPiece: rate,
+          investedAmount: defaultAmt,
+          source: 'existing'
+        }
+      ];
+    });
+  };
+
+  const updateInvestPackagingField = (
+    pkgId: number,
+    patch: Partial<{ quantity: number; unitType: string; investedAmount: number }>,
+    recalcAmount = false
+  ) => {
+    setSelectedInvestPackagings(prev =>
+      prev.map(pkg => {
+        if (Number(pkg.packagingItemId) !== Number(pkgId)) return pkg;
+        const nextQty = patch.quantity !== undefined ? patch.quantity : pkg.quantity;
+        let nextAmount = patch.investedAmount !== undefined ? patch.investedAmount : pkg.investedAmount;
+        if (recalcAmount) {
+          nextAmount = Math.round(nextQty * (pkg.pricePerPiece || 0) * 100) / 100;
+        }
+        return { ...pkg, ...patch, quantity: nextQty, investedAmount: nextAmount };
+      })
+    );
+  };
+
+  const handleFinalizeInventoryPackagingPlan = async () => {
+    if (!investPartnerId) {
+      triggerToast('Please select a partner');
+      return;
+    }
+    if (selectedInvestInventories.length === 0 && selectedInvestPackagings.length === 0) {
+      triggerToast('Please select or add at least one inventory or packaging item');
+      return;
+    }
+    if (investSelectedFoodItemIds.length === 0) {
+      triggerToast('Please select at least one food item, variant, or category');
+      return;
+    }
+
+    const partner = partners.find(p => p.id === investPartnerId);
+    if (!partner) {
+      triggerToast('Selected partner not found');
+      return;
+    }
+
+    setIsSubmittingInvestment(true);
+    try {
+      const planId = `plan-${Date.now()}`;
+      const invSum = selectedInvestInventories.reduce((acc, i) => acc + (Number(i.investedAmount) || 0), 0);
+      const pkgSum = selectedInvestPackagings.reduce((acc, p) => acc + (Number(p.investedAmount) || 0), 0);
+      const totalInvestment = Math.round((invSum + pkgSum) * 100) / 100;
+
+      const targetNames = currentAggregation.effectiveTargets.map(t => t.displayName);
+      const itemLabel = targetNames.length === 1
+        ? targetNames[0]
+        : `${targetNames[0] || 'Menu Items'} + ${Math.max(0, targetNames.length - 1)} more`;
+      const planTitle = `${itemLabel} (₹${Math.round(totalInvestment)} Stock)`;
+
+      const ingredientsList: AggregatedIngredient[] = selectedInvestInventories.map(inv => ({
+        inventoryItemId: inv.inventoryItemId,
+        itemName: inv.itemName,
+        categoryName: inv.categoryName,
+        inventoryCategoryId: inv.categoryId,
+        volumePerPlate: 0,
+        unit: inv.unit,
+        costPerUnit: inv.costPerUnit,
+        stdUnit: inv.stdUnit,
+        costPerPlate: 0,
+        totalRequiredVolume: inv.volume,
+        totalEstimatedCost: inv.investedAmount
+      }));
+
+      const packagingList: AggregatedPackaging[] = selectedInvestPackagings.map(pkg => ({
+        packagingItemId: pkg.packagingItemId,
+        name: pkg.name,
+        quantityPerPlate: 0,
+        unitType: pkg.unitType,
+        pricePerPiece: pkg.pricePerPiece,
+        costPerPlate: 0,
+        totalRequiredQuantity: pkg.quantity,
+        totalEstimatedCost: pkg.investedAmount
+      }));
+
+      const newOwnershipRecords: StockOwnershipRecord[] = [];
+      const nowIso = new Date().toISOString();
+
+      for (const inv of selectedInvestInventories) {
+        if (recordExistingStockInDbOnFinish && inv.source === 'existing') {
+          const catId = inv.categoryId || rawDbCategories.find((c: any) => c.items?.some((it: any) => Number(it.id) === Number(inv.inventoryItemId)))?.id;
+          if (catId) {
+            await addIncomingInventory({
+              is_customDate: 'False',
+              timestamp: '',
+              Inventory_category_id: catId,
+              Inventory_Item_id: inv.inventoryItemId,
+              unit_size: inv.volume,
+              unit_type: (inv.unit || 'KG').toUpperCase(),
+              amount: inv.investedAmount,
+              has_expiry: false,
+              expiry_date: null,
+              supplierName: `Partner - ${partner.name}`
+            }, null).catch(e => console.warn('Inv sync warn:', e));
+          }
+        }
+        newOwnershipRecords.push({
+          id: `own-inv-${Date.now()}-${inv.inventoryItemId}`,
+          partnerId: partner.id,
+          partnerName: partner.name,
+          planId,
+          itemType: 'inventory',
+          itemId: inv.inventoryItemId,
+          itemName: inv.itemName,
+          quantity: inv.volume,
+          unit: inv.unit,
+          amount: inv.investedAmount,
+          timestamp: nowIso
+        });
+      }
+
+      for (const pkg of selectedInvestPackagings) {
+        if (recordExistingStockInDbOnFinish && pkg.source === 'existing') {
+          await addPackaging({
+            name: pkg.name,
+            unitSize: pkg.quantity,
+            unitType: pkg.unitType || 'Piece',
+            totalPrice: pkg.investedAmount,
+            pricePerPiece: pkg.quantity > 0 ? pkg.investedAmount / pkg.quantity : pkg.pricePerPiece,
+            isCustomDate: 'false',
+            timestamp: undefined,
+            supplierName: `Partner - ${partner.name}`
+          }, null).catch(e => console.warn('Pkg sync warn:', e));
+        }
+        newOwnershipRecords.push({
+          id: `own-pkg-${Date.now()}-${pkg.packagingItemId}`,
+          partnerId: partner.id,
+          partnerName: partner.name,
+          planId,
+          itemType: 'packaging',
+          itemId: pkg.packagingItemId,
+          itemName: pkg.name,
+          quantity: pkg.quantity,
+          unit: pkg.unitType,
+          amount: pkg.investedAmount,
+          timestamp: nowIso
+        });
+      }
+
+      const newPlan: InvestmentPlan = {
+        id: planId,
+        partnerId: partner.id,
+        partnerName: partner.name,
+        partnerPhoto: partner.photo,
+        planTitle,
+        investmentMode: 'inventory_packaging',
+        selectedCategoryIds: investSelectedCategoryIds,
+        selectedFoodItemIds: investSelectedFoodItemIds,
+        selectedVariantKeys: investSelectedVariantKeys,
+        selectedVariantNames: currentAggregation.effectiveTargets.map(t => t.variantName).filter(Boolean) as string[],
+        selectedItemNames: targetNames,
+        targetPlates: currentAggregation.effectiveTargets.length || 1,
+        totalInvestment,
+        projectedRevenue: totalInvestment,
+        targetProfit: totalInvestment,
+        roiPercentage: 100,
+        estimatedDays: currentAggregation.estimatedDays || 1,
+        dailySalesVelocity: currentAggregation.velocityPerDay || 1,
+        ingredients: ingredientsList,
+        packagings: packagingList,
+        stockFunded: true,
+        stockFundedAt: nowIso,
+        inventoryAlreadyInDb: !recordExistingStockInDbOnFinish,
+        packagingAlreadyInDb: !recordExistingStockInDbOnFinish,
+        status: 'ACTIVE',
+        createdAt: nowIso
+      };
+
+      const updatedPlans = [newPlan, ...plans];
+      setPlans(updatedPlans);
+      saveStoredPlans(updatedPlans);
+
+      if (newOwnershipRecords.length > 0) {
+        const updatedOwnership = [...newOwnershipRecords, ...ownershipRecords];
+        setOwnershipRecords(updatedOwnership);
+        saveStoredOwnership(updatedOwnership);
+      }
+
+      await loadCoreData();
+      triggerToast(`Investment plan "${planTitle}" saved for ${partner.name}!`);
+      setIsInvestModalOpen(false);
+    } catch (err: any) {
+      console.error('Failed to finalize inventory & packaging plan:', err);
+      triggerToast(err?.message || 'Failed to save investment plan');
     } finally {
       setIsSubmittingInvestment(false);
     }
@@ -2075,6 +2664,20 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {filteredPlans.map(plan => {
                 const stat = planProfitStats[plan.id] || { platesSold: 0, realizedProfit: 0, percentReached: 0 };
+                const orderStat = planOrderStats[plan.id] || {
+                  capturedOrders: [],
+                  totalKitchenRevenue: 0,
+                  totalMatchedGross: 0,
+                  totalMatchedCommission: 0,
+                  totalMatchedPlates: 0,
+                  remainingToRecover: plan.totalInvestment,
+                  profitAmount: 0,
+                  isInProfit: false,
+                  loaderPercent: 0
+                };
+                const createdDateLabel = plan.createdAt
+                  ? new Date(plan.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+                  : 'N/A';
 
                 return (
                   <div
@@ -2085,41 +2688,88 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                       {/* Top Info */}
                       <div className="flex items-start justify-between gap-3 pb-3 border-b border-zinc-900">
                         <div>
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-yellow-400/10 text-yellow-400 border border-yellow-400/20 font-bold uppercase tracking-wider inline-block mb-1">
-                            Partner: {plan.partnerName}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-yellow-400/10 text-yellow-400 border border-yellow-400/20 font-bold uppercase tracking-wider inline-block">
+                              Partner: {plan.partnerName}
+                            </span>
+                            {plan.investmentMode === 'inventory_packaging' && (
+                              <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20 font-semibold">
+                                Inventory & Pkg
+                              </span>
+                            )}
+                          </div>
                           <h3 className="text-sm font-bold text-white">{plan.planTitle}</h3>
-                          <div className="flex items-center gap-3 text-xs text-zinc-500 mt-1 font-mono">
-                            <span className="flex items-center gap-1">
-                              <Clock className="w-3.5 h-3.5" />
-                              ~{plan.estimatedDays} Days to Goal
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500 mt-1 font-mono">
+                            <span className="flex items-center gap-1 text-zinc-400">
+                              <Calendar className="w-3.5 h-3.5 text-yellow-400/80" />
+                              Created: {createdDateLabel}
                             </span>
                             <span>•</span>
-                            <span>Target: {plan.targetPlates} Plates</span>
+                            <span className="flex items-center gap-1">
+                              <Clock className="w-3.5 h-3.5" />
+                              ~{plan.estimatedDays} Days
+                            </span>
+                            {plan.investmentMode !== 'inventory_packaging' && (
+                              <>
+                                <span>•</span>
+                                <span>Target: {plan.targetPlates} Plates</span>
+                              </>
+                            )}
                           </div>
                         </div>
 
-                        {renderProgressCircle(stat.percentReached, 60, 5)}
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setViewingPlanOrders(plan)}
+                            title="View Related Orders & Kitchen Revenue Split"
+                            className="relative p-2.5 rounded-xl bg-zinc-900 hover:bg-yellow-400/15 border border-zinc-800 hover:border-yellow-400/40 text-zinc-300 hover:text-yellow-400 transition cursor-pointer"
+                          >
+                            <Receipt className="w-4 h-4" />
+                            {orderStat.capturedOrders.length > 0 && (
+                              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-yellow-400 text-black text-[10px] font-bold flex items-center justify-center">
+                                {orderStat.capturedOrders.length}
+                              </span>
+                            )}
+                          </button>
+                          {renderProgressCircle(
+                            plan.investmentMode === 'inventory_packaging' ? orderStat.loaderPercent : stat.percentReached,
+                            56,
+                            5
+                          )}
+                        </div>
                       </div>
 
                       {/* Financial Breakdown Grid */}
                       <div className="grid grid-cols-3 gap-2.5 py-3 text-xs border-b border-zinc-900/80">
                         <div className="p-2.5 rounded-xl bg-zinc-900/60 border border-zinc-800/80">
-                          <span className="text-[10px] text-zinc-500 block">Investment</span>
+                          <span className="text-[10px] text-zinc-500 block">Invested</span>
                           <span className="text-sm font-bold text-white font-mono">
                             ₹{plan.totalInvestment.toLocaleString('en-IN')}
                           </span>
                         </div>
                         <div className="p-2.5 rounded-xl bg-zinc-900/60 border border-zinc-800/80">
-                          <span className="text-[10px] text-zinc-500 block">Target Profit</span>
-                          <span className="text-sm font-bold text-yellow-400 font-mono">
-                            ₹{plan.targetProfit.toLocaleString('en-IN')}
+                          <span className="text-[10px] text-zinc-500 block">Item Kitchen Rev</span>
+                          <span className={`text-sm font-bold font-mono ${
+                            orderStat.isInProfit
+                              ? 'text-emerald-400'
+                              : orderStat.totalKitchenRevenue > 0
+                                ? 'text-rose-400'
+                                : 'text-zinc-400'
+                          }`}>
+                            ₹{Math.round(orderStat.totalKitchenRevenue).toLocaleString('en-IN')}
                           </span>
                         </div>
                         <div className="p-2.5 rounded-xl bg-zinc-900/60 border border-zinc-800/80">
-                          <span className="text-[10px] text-zinc-500 block">Realized Profit</span>
-                          <span className="text-sm font-bold text-emerald-400 font-mono">
-                            ₹{stat.realizedProfit.toLocaleString('en-IN')}
+                          <span className="text-[10px] text-zinc-500 block">
+                            {orderStat.isInProfit ? 'Net Profit' : 'To Recover'}
+                          </span>
+                          <span className={`text-sm font-bold font-mono ${
+                            orderStat.isInProfit ? 'text-emerald-400' : 'text-yellow-400'
+                          }`}>
+                            {orderStat.isInProfit
+                              ? `+₹${Math.round(orderStat.profitAmount).toLocaleString('en-IN')}`
+                              : `₹${Math.round(orderStat.remainingToRecover).toLocaleString('en-IN')}`}
                           </span>
                         </div>
                       </div>
@@ -2130,7 +2780,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                           {plan.stockFunded ? (
                             <span className="flex items-center gap-1 text-emerald-400 font-semibold text-[11px]">
                               <ShieldCheck className="w-3.5 h-3.5" />
-                              Stock Linked & Recorded in DB
+                              Stock Linked & Recorded
                             </span>
                           ) : (
                             <span className="flex items-center gap-1 text-zinc-500 text-[11px]">
@@ -2140,9 +2790,54 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                           )}
                         </div>
 
-                        <span className="text-[11px] text-zinc-500 font-mono">
-                          {stat.platesSold} / {plan.targetPlates} Sold
+                        <button
+                          type="button"
+                          onClick={() => setViewingPlanOrders(plan)}
+                          className="text-[11px] text-yellow-400 hover:text-yellow-300 font-mono flex items-center gap-1 cursor-pointer"
+                        >
+                          <ShoppingBag className="w-3 h-3" />
+                          <span>{orderStat.capturedOrders.length} Orders ({orderStat.totalMatchedPlates} Sold)</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Horizontal Capital Recovery / Profit Loader (0 to Investment) */}
+                    <div className="pt-2.5 pb-1 border-t border-zinc-900/80 space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-mono text-zinc-400">
+                          ₹0
                         </span>
+                        <span className={`font-semibold text-[11px] ${
+                          orderStat.totalKitchenRevenue <= 0
+                            ? 'text-zinc-500'
+                            : orderStat.isInProfit
+                              ? 'text-emerald-400'
+                              : 'text-rose-400'
+                        }`}>
+                          {orderStat.totalKitchenRevenue <= 0
+                            ? 'Waiting for orders...'
+                            : orderStat.isInProfit
+                              ? `In Profit (+₹${Math.round(orderStat.profitAmount).toLocaleString('en-IN')})`
+                              : `Recovering ₹${Math.round(orderStat.totalKitchenRevenue).toLocaleString('en-IN')} / ₹${plan.totalInvestment.toLocaleString('en-IN')}`}
+                        </span>
+                        <span className="font-mono text-zinc-400">
+                          ₹{plan.totalInvestment.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+
+                      <div className="w-full h-3 bg-zinc-900 border border-zinc-800 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${
+                            orderStat.totalKitchenRevenue <= 0
+                              ? 'w-0'
+                              : orderStat.isInProfit
+                                ? 'bg-gradient-to-r from-emerald-500 to-green-400 shadow-[0_0_12px_rgba(16,185,129,0.5)]'
+                                : 'bg-gradient-to-r from-red-600 to-rose-500 shadow-[0_0_10px_rgba(239,68,68,0.45)]'
+                          }`}
+                          style={{
+                            width: `${orderStat.totalKitchenRevenue <= 0 ? 0 : orderStat.isInProfit ? 100 : Math.max(4, orderStat.loaderPercent)}%`
+                          }}
+                        />
                       </div>
                     </div>
 
@@ -2425,20 +3120,40 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
             </div>
 
             {/* Step Wizard Bar */}
-            <div className="grid grid-cols-4 gap-2 text-xs font-semibold text-center flex-shrink-0">
-              <div className={`p-2 rounded-xl border ${investStep >= 1 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-zinc-900/50 border-zinc-900 text-zinc-500'}`}>
-                1. Select Partner
+            {investMode === 'food_item' ? (
+              <div className="grid grid-cols-4 gap-2 text-xs font-semibold text-center flex-shrink-0">
+                <div className={`p-2 rounded-xl border ${investStep >= 1 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-zinc-900/50 border-zinc-900 text-zinc-500'}`}>
+                  1. Select Partner
+                </div>
+                <div className={`p-2 rounded-xl border ${investStep >= 2 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-zinc-900/50 border-zinc-900 text-zinc-500'}`}>
+                  2. Select Items & Variants
+                </div>
+                <div className={`p-2 rounded-xl border ${investStep >= 3 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-zinc-900/50 border-zinc-900 text-zinc-500'}`}>
+                  3. Materials Breakdown
+                </div>
+                <div className={`p-2 rounded-xl border ${investStep >= 4 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-zinc-900/50 border-zinc-900 text-zinc-500'}`}>
+                  4. Projection & Fund
+                </div>
               </div>
-              <div className={`p-2 rounded-xl border ${investStep >= 2 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-zinc-900/50 border-zinc-900 text-zinc-500'}`}>
-                2. Select Items & Variants
+            ) : (
+              <div className="grid grid-cols-5 gap-1.5 text-[11px] font-semibold text-center flex-shrink-0">
+                <div className={`p-2 rounded-xl border ${investStep >= 1 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-zinc-900/50 border-zinc-900 text-zinc-500'}`}>
+                  1. Partner
+                </div>
+                <div className={`p-2 rounded-xl border ${investStep >= 2 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-zinc-900/50 border-zinc-900 text-zinc-500'}`}>
+                  2. Inventories
+                </div>
+                <div className={`p-2 rounded-xl border ${investStep >= 3 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-zinc-900/50 border-zinc-900 text-zinc-500'}`}>
+                  3. Packaging
+                </div>
+                <div className={`p-2 rounded-xl border ${investStep >= 4 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-zinc-900/50 border-zinc-900 text-zinc-500'}`}>
+                  4. Food Items
+                </div>
+                <div className={`p-2 rounded-xl border ${investStep >= 5 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-zinc-900/50 border-zinc-900 text-zinc-500'}`}>
+                  5. Preview & Finish
+                </div>
               </div>
-              <div className={`p-2 rounded-xl border ${investStep >= 3 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-zinc-900/50 border-zinc-900 text-zinc-500'}`}>
-                3. Materials Breakdown
-              </div>
-              <div className={`p-2 rounded-xl border ${investStep >= 4 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-zinc-900/50 border-zinc-900 text-zinc-500'}`}>
-                4. Projection & Fund
-              </div>
-            </div>
+            )}
 
             {/* Modal Body (Scrollable) */}
             <div className="flex-1 overflow-y-auto pr-1 space-y-5 text-xs">
@@ -2482,9 +3197,457 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 </div>
               )}
 
-              {/* STEP 2: CATEGORY, FOOD ITEM & VARIANT CHECKBOX SELECTION */}
+              {/* STEP 2 MODE SWITCHER */}
               {investStep === 2 && (
+                <div className="p-3 bg-zinc-900/50 border border-zinc-800 rounded-2xl space-y-2.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block">
+                    Choose How Partner Wants to Invest
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setInvestMode('food_item')}
+                      className={`p-3 rounded-xl border text-left transition cursor-pointer flex items-start gap-3 ${
+                        investMode === 'food_item'
+                          ? 'bg-yellow-400/15 border-yellow-400 text-white shadow-sm'
+                          : 'bg-zinc-950/70 border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                      }`}
+                    >
+                      <div className={`p-2 rounded-lg flex-shrink-0 ${investMode === 'food_item' ? 'bg-yellow-400 text-black' : 'bg-zinc-900 text-zinc-400'}`}>
+                        <Utensils className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <span className="font-bold text-xs block text-white">Select by Food Item Name</span>
+                        <span className="text-[11px] text-zinc-400 mt-0.5 block">
+                          Choose dishes/variants & auto-calculate required ingredients, packaging, and plates.
+                        </span>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setInvestMode('inventory_packaging')}
+                      className={`p-3 rounded-xl border text-left transition cursor-pointer flex items-start gap-3 ${
+                        investMode === 'inventory_packaging'
+                          ? 'bg-yellow-400/15 border-yellow-400 text-white shadow-sm'
+                          : 'bg-zinc-950/70 border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                      }`}
+                    >
+                      <div className={`p-2 rounded-lg flex-shrink-0 ${investMode === 'inventory_packaging' ? 'bg-yellow-400 text-black' : 'bg-zinc-900 text-zinc-400'}`}>
+                        <Package className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <span className="font-bold text-xs block text-white">Select by Inventories & Packaging</span>
+                        <span className="text-[11px] text-zinc-400 mt-0.5 block">
+                          Add/select inventories & packaging with invested unit sizes, then assign covered food items.
+                        </span>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* INVENTORY & PACKAGING MODE — STEP 2: INVENTORY SELECTION */}
+              {investStep === 2 && investMode === 'inventory_packaging' && (
                 <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                        <Package className="w-4 h-4 text-yellow-400" />
+                        <span>Step 2: Select or Add Partner Inventories</span>
+                      </h3>
+                      <p className="text-[11px] text-zinc-400 mt-0.5">
+                        Choose existing inventories with invested volume & unit size, or add a new inventory item.
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setInvSelectTab('existing')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                          invSelectTab === 'existing'
+                            ? 'bg-yellow-400 text-black border-yellow-400'
+                            : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
+                        }`}
+                      >
+                        Select Existing ({inventoryOptions.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInvSelectTab('add');
+                          setInvFormCategory('');
+                          setInvFormItemName('');
+                          setInvFormUnitValue('');
+                          setInvFormAmount('');
+                          setInvFormHasExpiry(false);
+                          setInvFormExpiryDate('');
+                          setIsAddInventoryModalOpen(true);
+                        }}
+                        className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 flex items-center gap-1.5 transition cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add New Inventory</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Search Bar */}
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
+                    <input
+                      type="text"
+                      placeholder="Search existing inventory items by name or category..."
+                      value={invOptionSearch}
+                      onChange={e => setInvOptionSearch(e.target.value)}
+                      className="w-full bg-zinc-900 border border-zinc-800 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-yellow-400/60"
+                    />
+                  </div>
+
+                  {/* Existing Inventory Multi-Select List */}
+                  <div className="max-h-64 overflow-y-auto pr-1 grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {inventoryOptions
+                      .filter(opt =>
+                        !invOptionSearch.trim() ||
+                        String(opt.name || '').toLowerCase().includes(invOptionSearch.toLowerCase()) ||
+                        String(opt.categoryName || '').toLowerCase().includes(invOptionSearch.toLowerCase())
+                      )
+                      .map(opt => {
+                        const sel = selectedInvestInventories.find(x => Number(x.inventoryItemId) === Number(opt.id));
+                        const isChecked = Boolean(sel);
+                        return (
+                          <div
+                            key={opt.id}
+                            className={`p-3 rounded-xl border transition space-y-2.5 ${
+                              isChecked
+                                ? 'bg-yellow-400/5 border-yellow-400/50'
+                                : 'bg-zinc-900/60 border-zinc-800/80 hover:border-zinc-700'
+                            }`}
+                          >
+                            <div
+                              onClick={() => toggleSelectInvestInventory(opt)}
+                              className="flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                {isChecked ? (
+                                  <CheckSquare className="w-4 h-4 text-yellow-400 flex-shrink-0" />
+                                ) : (
+                                  <Square className="w-4 h-4 text-zinc-600 flex-shrink-0" />
+                                )}
+                                <div className="min-w-0">
+                                  <span className="font-bold text-white text-xs block truncate">{opt.name}</span>
+                                  <span className="text-[10px] text-zinc-400">
+                                    {opt.categoryName || 'Inventory'} • Est. ₹{Number(opt.costPerUnit || 0).toFixed(2)}/{opt.unit || 'Kg'}
+                                  </span>
+                                </div>
+                              </div>
+                              {sel?.source === 'newly_added' && (
+                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-bold">
+                                  Newly Added
+                                </span>
+                              )}
+                            </div>
+
+                            {sel && (
+                              <div className="pt-2 border-t border-zinc-800/80 grid grid-cols-3 gap-2">
+                                <div>
+                                  <label className="text-[10px] text-zinc-400 block mb-0.5">Volume / Size</label>
+                                  <input
+                                    type="number"
+                                    step="any"
+                                    min="0.01"
+                                    value={sel.volume}
+                                    onChange={e => updateInvestInventoryField(opt.id, { volume: parseFloat(e.target.value) || 0 }, true)}
+                                    className="w-full bg-zinc-950 border border-zinc-700 text-white font-mono rounded-lg px-2 py-1 text-xs focus:outline-none focus:border-yellow-400"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[10px] text-zinc-400 block mb-0.5">Unit</label>
+                                  <select
+                                    value={normalizeUnit(sel.unit).toLowerCase()}
+                                    onChange={e => updateInvestInventoryField(opt.id, { unit: e.target.value }, true)}
+                                    className="w-full bg-zinc-950 border border-zinc-700 text-white rounded-lg px-2 py-1 text-xs focus:outline-none focus:border-yellow-400"
+                                  >
+                                    <option value="kg">Kg</option>
+                                    <option value="gm">Gm</option>
+                                    <option value="litre">Litre</option>
+                                    <option value="ml">ML</option>
+                                    <option value="piece">Piece</option>
+                                  </select>
+                                </div>
+                                <div>
+                                  <label className="text-[10px] text-zinc-400 block mb-0.5">Invested (₹)</label>
+                                  <input
+                                    type="number"
+                                    step="any"
+                                    min="0"
+                                    value={sel.investedAmount}
+                                    onChange={e => updateInvestInventoryField(opt.id, { investedAmount: parseFloat(e.target.value) || 0 }, false)}
+                                    className="w-full bg-zinc-950 border border-zinc-700 text-emerald-400 font-mono font-bold rounded-lg px-2 py-1 text-xs focus:outline-none focus:border-yellow-400"
+                                  />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                  </div>
+
+                  {/* Preview Selected Inventories */}
+                  <div className="p-3.5 bg-zinc-900/50 border border-zinc-800 rounded-xl space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                        <Eye className="w-3.5 h-3.5 text-yellow-400" />
+                        <span>Selected Inventories Preview ({selectedInvestInventories.length})</span>
+                      </span>
+                      <span className="text-xs font-mono font-bold text-emerald-400">
+                        Total: ₹{Math.round(selectedInvestInventories.reduce((acc, i) => acc + (Number(i.investedAmount) || 0), 0)).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+
+                    {selectedInvestInventories.length === 0 ? (
+                      <p className="text-[11px] text-zinc-500">
+                        No inventories selected yet. Select existing item(s) above or click "Add New Inventory". You can also proceed to Packaging.
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        {selectedInvestInventories.map(inv => (
+                          <div
+                            key={inv.inventoryItemId}
+                            className="px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center gap-2 text-xs"
+                          >
+                            <span className="font-semibold text-white">{inv.itemName}</span>
+                            <span className="text-yellow-400 font-mono">{inv.volume} {inv.unit}</span>
+                            <span className="text-emerald-400 font-mono font-bold">₹{inv.investedAmount}</span>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedInvestInventories(prev => prev.filter(x => Number(x.inventoryItemId) !== Number(inv.inventoryItemId)))}
+                              className="text-zinc-500 hover:text-rose-400 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* INVENTORY & PACKAGING MODE — STEP 3: PACKAGING SELECTION */}
+              {investStep === 3 && investMode === 'inventory_packaging' && (
+                <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                        <Box className="w-4 h-4 text-purple-400" />
+                        <span>Step 3: Select or Add Partner Packaging</span>
+                      </h3>
+                      <p className="text-[11px] text-zinc-400 mt-0.5">
+                        Select existing packaging containers with invested unit size / quantity, or add a new container.
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPkgSelectTab('existing')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                          pkgSelectTab === 'existing'
+                            ? 'bg-purple-500 text-white border-purple-500'
+                            : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
+                        }`}
+                      >
+                        Select Existing ({packagingOptions.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPkgSelectTab('add');
+                          setPkgFormContainer('');
+                          setPkgIsAddingCustomContainer(false);
+                          setPkgCustomContainerInput('');
+                          setPkgFormUnitSize('');
+                          setPkgFormTotalPrice('');
+                          setIsAddPackagingModalOpen(true);
+                        }}
+                        className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 flex items-center gap-1.5 transition cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add New Packaging</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Search Bar */}
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
+                    <input
+                      type="text"
+                      placeholder="Search existing packaging containers by name..."
+                      value={pkgOptionSearch}
+                      onChange={e => setPkgOptionSearch(e.target.value)}
+                      className="w-full bg-zinc-900 border border-zinc-800 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-purple-400/60"
+                    />
+                  </div>
+
+                  {/* Existing Packaging Multi-Select List */}
+                  <div className="max-h-64 overflow-y-auto pr-1 grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {packagingOptions
+                      .filter(pkg =>
+                        !pkgOptionSearch.trim() ||
+                        String(pkg.name || '').toLowerCase().includes(pkgOptionSearch.toLowerCase())
+                      )
+                      .map(pkg => {
+                        const sel = selectedInvestPackagings.find(x => Number(x.packagingItemId) === Number(pkg.id));
+                        const isChecked = Boolean(sel);
+                        return (
+                          <div
+                            key={pkg.id}
+                            className={`p-3 rounded-xl border transition space-y-2.5 ${
+                              isChecked
+                                ? 'bg-purple-500/5 border-purple-400/50'
+                                : 'bg-zinc-900/60 border-zinc-800/80 hover:border-zinc-700'
+                            }`}
+                          >
+                            <div
+                              onClick={() => toggleSelectInvestPackaging(pkg)}
+                              className="flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                {isChecked ? (
+                                  <CheckSquare className="w-4 h-4 text-purple-400 flex-shrink-0" />
+                                ) : (
+                                  <Square className="w-4 h-4 text-zinc-600 flex-shrink-0" />
+                                )}
+                                <div className="min-w-0">
+                                  <span className="font-bold text-white text-xs block truncate">{pkg.name}</span>
+                                  <span className="text-[10px] text-zinc-400">
+                                    Stock: {pkg.currentStock || 0} {pkg.unitType} • ₹{Number(pkg.pricePerPiece || 0).toFixed(2)}/{pkg.unitType}
+                                  </span>
+                                </div>
+                              </div>
+                              {sel?.source === 'newly_added' && (
+                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-bold">
+                                  Newly Added
+                                </span>
+                              )}
+                            </div>
+
+                            {sel && (
+                              <div className="pt-2 border-t border-zinc-800/80 grid grid-cols-3 gap-2">
+                                <div>
+                                  <label className="text-[10px] text-zinc-400 block mb-0.5">Unit Size / Qty</label>
+                                  <input
+                                    type="number"
+                                    step="any"
+                                    min="0.01"
+                                    value={sel.quantity}
+                                    onChange={e => updateInvestPackagingField(pkg.id, { quantity: parseFloat(e.target.value) || 0 }, true)}
+                                    className="w-full bg-zinc-950 border border-zinc-700 text-white font-mono rounded-lg px-2 py-1 text-xs focus:outline-none focus:border-purple-400"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[10px] text-zinc-400 block mb-0.5">Unit Type</label>
+                                  <select
+                                    value={sel.unitType || 'Piece'}
+                                    onChange={e => updateInvestPackagingField(pkg.id, { unitType: e.target.value }, false)}
+                                    className="w-full bg-zinc-950 border border-zinc-700 text-white rounded-lg px-2 py-1 text-xs focus:outline-none focus:border-purple-400"
+                                  >
+                                    <option value="Piece">Piece</option>
+                                    <option value="Box">Box</option>
+                                    <option value="Kg">Kg</option>
+                                    <option value="Gm">Gm</option>
+                                    <option value="ML">ML</option>
+                                    <option value="Litre">Litre</option>
+                                  </select>
+                                </div>
+                                <div>
+                                  <label className="text-[10px] text-zinc-400 block mb-0.5">Invested (₹)</label>
+                                  <input
+                                    type="number"
+                                    step="any"
+                                    min="0"
+                                    value={sel.investedAmount}
+                                    onChange={e => updateInvestPackagingField(pkg.id, { investedAmount: parseFloat(e.target.value) || 0 }, false)}
+                                    className="w-full bg-zinc-950 border border-zinc-700 text-emerald-400 font-mono font-bold rounded-lg px-2 py-1 text-xs focus:outline-none focus:border-purple-400"
+                                  />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                  </div>
+
+                  {/* Preview Selected Packaging & Combined Investment */}
+                  <div className="p-3.5 bg-zinc-900/50 border border-zinc-800 rounded-xl space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                        <Eye className="w-3.5 h-3.5 text-purple-400" />
+                        <span>Selected Packaging Preview ({selectedInvestPackagings.length})</span>
+                      </span>
+                      <div className="flex items-center gap-3 text-xs font-mono">
+                        <span className="text-purple-400 font-bold">
+                          Pkg: ₹{Math.round(selectedInvestPackagings.reduce((acc, p) => acc + (Number(p.investedAmount) || 0), 0)).toLocaleString('en-IN')}
+                        </span>
+                        <span className="text-emerald-400 font-extrabold">
+                          Combined Total: ₹{Math.round(
+                            selectedInvestInventories.reduce((acc, i) => acc + (Number(i.investedAmount) || 0), 0) +
+                            selectedInvestPackagings.reduce((acc, p) => acc + (Number(p.investedAmount) || 0), 0)
+                          ).toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    </div>
+
+                    {selectedInvestPackagings.length === 0 ? (
+                      <p className="text-[11px] text-zinc-500">
+                        No packaging items selected yet. Select container(s) above or click "Add New Packaging".
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        {selectedInvestPackagings.map(pkg => (
+                          <div
+                            key={pkg.packagingItemId}
+                            className="px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center gap-2 text-xs"
+                          >
+                            <span className="font-semibold text-white">{pkg.name}</span>
+                            <span className="text-purple-400 font-mono">{pkg.quantity} {pkg.unitType}</span>
+                            <span className="text-emerald-400 font-mono font-bold">₹{pkg.investedAmount}</span>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedInvestPackagings(prev => prev.filter(x => Number(x.packagingItemId) !== Number(pkg.packagingItemId)))}
+                              className="text-zinc-500 hover:text-rose-400 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* CATEGORY, FOOD ITEM & VARIANT CHECKBOX SELECTION (Step 2 for food_item OR Step 4 for inventory_packaging) */}
+              {((investStep === 2 && investMode === 'food_item') || (investStep === 4 && investMode === 'inventory_packaging')) && (
+                <div className="space-y-4">
+                  {investMode === 'inventory_packaging' && (
+                    <div className="p-3 rounded-xl bg-yellow-400/10 border border-yellow-400/25 flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs">
+                        <span className="font-bold text-yellow-400 block">
+                          Assign Covered Food Items, Variants or Entire Categories
+                        </span>
+                        <span className="text-[11px] text-zinc-300">
+                          {selectedInvestInventories.length} inventories + {selectedInvestPackagings.length} packaging selected (₹{Math.round(
+                            selectedInvestInventories.reduce((acc, i) => acc + (Number(i.investedAmount) || 0), 0) +
+                            selectedInvestPackagings.reduce((acc, p) => acc + (Number(p.investedAmount) || 0), 0)
+                          ).toLocaleString('en-IN')}). Orders for selected dishes below will count into this plan's loader.
+                        </span>
+                      </div>
+                    </div>
+                  )}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                       <span className="text-sm font-bold text-white block">
@@ -2681,7 +3844,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
               )}
 
               {/* STEP 3: AGGREGATED INGREDIENT & PACKAGING MATERIALS */}
-              {investStep === 3 && (
+              {investStep === 3 && investMode === 'food_item' && (
                 <div className="space-y-5">
                   {/* Selected Targets Badge Bar */}
                   <div className="p-3 bg-zinc-900/50 border border-zinc-800 rounded-xl space-y-2">
@@ -2829,7 +3992,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
               )}
 
               {/* STEP 4: PROJECTION, DB CHECKBOXES, DATE VERIFICATION & STOCK INFLOW */}
-              {investStep === 4 && (
+              {investStep === 4 && investMode === 'food_item' && (
                 <div className="space-y-4">
                   {/* Top Cards: Total Invested & Total Profit prominently featured */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -3202,6 +4365,189 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                   </div>
                 </div>
               )}
+
+              {/* INVENTORY & PACKAGING MODE — STEP 5: PREVIEW ALL & FINISH */}
+              {investStep === 5 && investMode === 'inventory_packaging' && (() => {
+                const selectedPartnerObj = partners.find(p => p.id === investPartnerId);
+                const invSubtotal = selectedInvestInventories.reduce((acc, i) => acc + (Number(i.investedAmount) || 0), 0);
+                const pkgSubtotal = selectedInvestPackagings.reduce((acc, p) => acc + (Number(p.investedAmount) || 0), 0);
+                const grandTotalInvestment = Math.round((invSubtotal + pkgSubtotal) * 100) / 100;
+                const hasExistingSelected =
+                  selectedInvestInventories.some(i => i.source === 'existing') ||
+                  selectedInvestPackagings.some(p => p.source === 'existing');
+
+                return (
+                  <div className="space-y-4">
+                    {/* Partner + Grand Total Preview Header */}
+                    <div className="p-4 rounded-2xl bg-gradient-to-br from-yellow-500/15 via-zinc-900 to-zinc-950 border-2 border-yellow-400/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="flex items-center gap-3">
+                        {selectedPartnerObj?.photo ? (
+                          <img src={selectedPartnerObj.photo} alt={selectedPartnerObj.name} className="w-12 h-12 rounded-xl object-cover border border-zinc-700" />
+                        ) : (
+                          <div className="w-12 h-12 rounded-xl bg-zinc-800 flex items-center justify-center font-bold text-lg text-yellow-400">
+                            {selectedPartnerObj?.name?.charAt(0) || 'P'}
+                          </div>
+                        )}
+                        <div>
+                          <span className="text-[10px] uppercase tracking-wider font-bold text-yellow-400 block">
+                            Investment Preview • Partner
+                          </span>
+                          <h3 className="text-base font-extrabold text-white">
+                            {selectedPartnerObj?.name || 'Partner'}
+                          </h3>
+                          {selectedPartnerObj?.phone && (
+                            <span className="text-[11px] text-zinc-400">{selectedPartnerObj.phone}</span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="sm:text-right">
+                        <span className="text-[10px] uppercase tracking-wider font-bold text-zinc-400 block">
+                          Total Partner Investment
+                        </span>
+                        <span className="text-3xl font-black text-emerald-400 font-mono">
+                          ₹{grandTotalInvestment.toLocaleString('en-IN')}
+                        </span>
+                        <span className="text-[11px] text-zinc-400 block font-mono">
+                          Inv: ₹{Math.round(invSubtotal).toLocaleString('en-IN')} + Pkg: ₹{Math.round(pkgSubtotal).toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Preview Grid: Inventories & Packaging */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {/* Invested Inventories */}
+                      <div className="p-3.5 bg-zinc-900/50 border border-zinc-800 rounded-xl space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-white text-xs flex items-center gap-1.5">
+                            <Package className="w-3.5 h-3.5 text-yellow-400" />
+                            <span>Invested Inventories ({selectedInvestInventories.length})</span>
+                          </span>
+                          <span className="font-mono font-bold text-yellow-400 text-xs">
+                            ₹{Math.round(invSubtotal).toLocaleString('en-IN')}
+                          </span>
+                        </div>
+
+                        {selectedInvestInventories.length === 0 ? (
+                          <p className="text-[11px] text-zinc-500">No inventory items selected.</p>
+                        ) : (
+                          <div className="border border-zinc-800/80 rounded-lg overflow-hidden bg-zinc-950">
+                            <table className="w-full text-left text-[11px]">
+                              <thead className="bg-zinc-900/70 text-zinc-400 border-b border-zinc-800">
+                                <tr>
+                                  <th className="py-1.5 px-2.5">Item</th>
+                                  <th className="py-1.5 px-2.5">Volume / Size</th>
+                                  <th className="py-1.5 px-2.5 text-right">Amount</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-zinc-900 font-mono">
+                                {selectedInvestInventories.map(inv => (
+                                  <tr key={inv.inventoryItemId}>
+                                    <td className="py-1.5 px-2.5 text-white font-sans">
+                                      {inv.itemName}
+                                      {inv.source === 'newly_added' && (
+                                        <span className="ml-1.5 text-[9px] px-1 py-0.5 rounded bg-emerald-500/15 text-emerald-400">New</span>
+                                      )}
+                                    </td>
+                                    <td className="py-1.5 px-2.5 text-zinc-300">{inv.volume} {inv.unit}</td>
+                                    <td className="py-1.5 px-2.5 text-emerald-400 font-bold text-right">₹{inv.investedAmount}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Invested Packaging */}
+                      <div className="p-3.5 bg-zinc-900/50 border border-zinc-800 rounded-xl space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-white text-xs flex items-center gap-1.5">
+                            <Box className="w-3.5 h-3.5 text-purple-400" />
+                            <span>Invested Packaging ({selectedInvestPackagings.length})</span>
+                          </span>
+                          <span className="font-mono font-bold text-purple-400 text-xs">
+                            ₹{Math.round(pkgSubtotal).toLocaleString('en-IN')}
+                          </span>
+                        </div>
+
+                        {selectedInvestPackagings.length === 0 ? (
+                          <p className="text-[11px] text-zinc-500">No packaging items selected.</p>
+                        ) : (
+                          <div className="border border-zinc-800/80 rounded-lg overflow-hidden bg-zinc-950">
+                            <table className="w-full text-left text-[11px]">
+                              <thead className="bg-zinc-900/70 text-zinc-400 border-b border-zinc-800">
+                                <tr>
+                                  <th className="py-1.5 px-2.5">Container</th>
+                                  <th className="py-1.5 px-2.5">Unit Size / Qty</th>
+                                  <th className="py-1.5 px-2.5 text-right">Amount</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-zinc-900 font-mono">
+                                {selectedInvestPackagings.map(pkg => (
+                                  <tr key={pkg.packagingItemId}>
+                                    <td className="py-1.5 px-2.5 text-white font-sans">
+                                      {pkg.name}
+                                      {pkg.source === 'newly_added' && (
+                                        <span className="ml-1.5 text-[9px] px-1 py-0.5 rounded bg-emerald-500/15 text-emerald-400">New</span>
+                                      )}
+                                    </td>
+                                    <td className="py-1.5 px-2.5 text-zinc-300">{pkg.quantity} {pkg.unitType}</td>
+                                    <td className="py-1.5 px-2.5 text-emerald-400 font-bold text-right">₹{pkg.investedAmount}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Covered Food Items / Variants Preview */}
+                    <div className="p-3.5 bg-zinc-900/50 border border-zinc-800 rounded-xl space-y-2.5">
+                      <span className="font-bold text-white text-xs flex items-center gap-1.5">
+                        <Utensils className="w-3.5 h-3.5 text-yellow-400" />
+                        <span>Covered Food Items & Variants ({currentAggregation.effectiveTargets.length})</span>
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {currentAggregation.effectiveTargets.map(t => (
+                          <span
+                            key={`${t.foodItemId}_${t.variantId || t.variantName}`}
+                            className="px-2.5 py-1 rounded-lg bg-yellow-400/10 border border-yellow-400/25 text-yellow-400 text-xs font-semibold flex items-center gap-1.5"
+                          >
+                            <span>{t.displayName}</span>
+                            <span className="text-[10px] text-zinc-400 font-mono">₹{t.sellingPrice}</span>
+                          </span>
+                        ))}
+                      </div>
+                      <p className="text-[11px] text-zinc-400">
+                        Any future order containing these food items/variants will automatically capture the item-level Kitchen Revenue (after platform commission) into the plan's loader (₹0 → ₹{grandTotalInvestment.toLocaleString('en-IN')}).
+                      </p>
+                    </div>
+
+                    {/* Optional DB Sync Checkbox for Existing Selected Stock */}
+                    {hasExistingSelected && (
+                      <div className="p-3 bg-zinc-900/60 border border-zinc-800 rounded-xl flex items-start gap-2.5">
+                        <input
+                          type="checkbox"
+                          id="recordExistingStockDb"
+                          checked={recordExistingStockInDbOnFinish}
+                          onChange={e => setRecordExistingStockInDbOnFinish(e.target.checked)}
+                          className="w-4 h-4 mt-0.5 rounded accent-yellow-400 cursor-pointer"
+                        />
+                        <label htmlFor="recordExistingStockDb" className="text-xs text-zinc-300 cursor-pointer">
+                          <span className="font-semibold text-white block">
+                            Also record selected existing inventory/packaging quantities as new purchases in kitchen stock DB
+                          </span>
+                          <span className="text-[11px] text-zinc-400">
+                            Leave unchecked if those existing items are already entered in stock DB (newly added items were already saved to DB).
+                          </span>
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Modal Footer Controls */}
@@ -3222,39 +4568,57 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
               </button>
 
               <div className="flex items-center gap-2">
-                {investStep < 4 ? (
-                  <button
-                    type="button"
-                    disabled={
+                {(() => {
+                  const maxStep = investMode === 'food_item' ? 4 : 5;
+                  if (investStep < maxStep) {
+                    const isNextDisabled =
                       (investStep === 1 && !investPartnerId) ||
-                      (investStep === 2 && investSelectedFoodItemIds.length === 0)
-                    }
-                    onClick={() => setInvestStep((investStep + 1) as any)}
-                    className="flex items-center gap-1.5 px-5 py-2 bg-yellow-400 hover:bg-yellow-500 disabled:opacity-40 disabled:cursor-not-allowed text-black font-bold rounded-xl text-xs transition cursor-pointer shadow-md shadow-yellow-500/10"
-                  >
-                    <span>Next Step</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={isSubmittingInvestment}
-                    onClick={handleFinalizeInvestmentPlan}
-                    className="flex items-center gap-2 px-6 py-2.5 bg-yellow-400 hover:bg-yellow-500 disabled:opacity-50 text-black font-extrabold rounded-xl text-xs transition cursor-pointer shadow-lg shadow-yellow-500/20"
-                  >
-                    {isSubmittingInvestment ? (
-                      <>
-                        <RefreshCw className="w-4 h-4 animate-spin" />
-                        <span>Updating Stock & Saving Plan...</span>
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle2 className="w-4 h-4 text-black" />
-                        <span>Confirm & Launch Investment Plan</span>
-                      </>
-                    )}
-                  </button>
-                )}
+                      (investMode === 'food_item' && investStep === 2 && investSelectedFoodItemIds.length === 0) ||
+                      (investMode === 'inventory_packaging' && investStep === 2 && selectedInvestInventories.some(i => (Number(i.volume) || 0) <= 0 || (Number(i.investedAmount) || 0) <= 0)) ||
+                      (investMode === 'inventory_packaging' && investStep === 3 && (
+                        (selectedInvestInventories.length === 0 && selectedInvestPackagings.length === 0) ||
+                        selectedInvestPackagings.some(p => (Number(p.quantity) || 0) <= 0 || (Number(p.investedAmount) || 0) <= 0)
+                      )) ||
+                      (investMode === 'inventory_packaging' && investStep === 4 && investSelectedFoodItemIds.length === 0);
+
+                    return (
+                      <button
+                        type="button"
+                        disabled={isNextDisabled}
+                        onClick={() => setInvestStep((investStep + 1) as any)}
+                        className="flex items-center gap-1.5 px-5 py-2 bg-yellow-400 hover:bg-yellow-500 disabled:opacity-40 disabled:cursor-not-allowed text-black font-bold rounded-xl text-xs transition cursor-pointer shadow-md shadow-yellow-500/10"
+                      >
+                        <span>Next Step</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    );
+                  }
+
+                  return (
+                    <button
+                      type="button"
+                      disabled={isSubmittingInvestment}
+                      onClick={investMode === 'food_item' ? handleFinalizeInvestmentPlan : handleFinalizeInventoryPackagingPlan}
+                      className="flex items-center gap-2 px-6 py-2.5 bg-yellow-400 hover:bg-yellow-500 disabled:opacity-50 text-black font-extrabold rounded-xl text-xs transition cursor-pointer shadow-lg shadow-yellow-500/20"
+                    >
+                      {isSubmittingInvestment ? (
+                        <>
+                          <RefreshCw className="w-4 h-4 animate-spin" />
+                          <span>Saving Plan...</span>
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 className="w-4 h-4 text-black" />
+                          <span>
+                            {investMode === 'food_item'
+                              ? 'Confirm & Launch Investment Plan'
+                              : 'Finish & Save Investment'}
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -3406,6 +4770,230 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           </div>
         </div>
       )}
+
+      {/* ==========================================
+          MODAL: RELATED ORDERS & KITCHEN REVENUE SPLIT
+      ========================================== */}
+      {viewingPlanOrders && (() => {
+        const orderInfo = planOrderStats[viewingPlanOrders.id] || {
+          capturedOrders: [],
+          totalKitchenRevenue: 0,
+          totalMatchedGross: 0,
+          totalMatchedCommission: 0,
+          totalMatchedPlates: 0,
+          remainingToRecover: viewingPlanOrders.totalInvestment,
+          profitAmount: 0,
+          isInProfit: false,
+          loaderPercent: 0
+        };
+        const createdDateLabel = viewingPlanOrders.createdAt
+          ? new Date(viewingPlanOrders.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+          : 'N/A';
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
+            <div className="bg-zinc-950 border border-zinc-800 rounded-2xl w-full max-w-4xl p-5 md:p-6 space-y-5 shadow-2xl relative max-h-[90vh] flex flex-col">
+              {/* Header */}
+              <div className="flex items-start justify-between pb-3 border-b border-zinc-900 flex-shrink-0">
+                <div>
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-yellow-400/10 text-yellow-400 font-bold uppercase tracking-wider">
+                      Partner: {viewingPlanOrders.partnerName}
+                    </span>
+                    <span className="text-[11px] text-zinc-400 font-mono flex items-center gap-1">
+                      <Calendar className="w-3 h-3 text-yellow-400/80" />
+                      Created: {createdDateLabel}
+                    </span>
+                  </div>
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    <Receipt className="w-4 h-4 text-yellow-400" />
+                    <span>Captured Orders & Food-Item Kitchen Revenue — {viewingPlanOrders.planTitle}</span>
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setViewingPlanOrders(null)}
+                  className="text-zinc-500 hover:text-white p-1 rounded-lg transition cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Summary Strip + Loader */}
+              <div className="space-y-3 flex-shrink-0">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                  <div className="p-3 bg-zinc-900/70 rounded-xl border border-zinc-800">
+                    <span className="text-zinc-500 block text-[10px] uppercase">Partner Invested</span>
+                    <span className="font-bold text-white font-mono text-sm">
+                      ₹{viewingPlanOrders.totalInvestment.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <div className="p-3 bg-zinc-900/70 rounded-xl border border-zinc-800">
+                    <span className="text-zinc-500 block text-[10px] uppercase">Item Kitchen Revenue</span>
+                    <span className={`font-bold font-mono text-sm ${
+                      orderInfo.isInProfit ? 'text-emerald-400' : orderInfo.totalKitchenRevenue > 0 ? 'text-rose-400' : 'text-zinc-400'
+                    }`}>
+                      ₹{Math.round(orderInfo.totalKitchenRevenue).toLocaleString('en-IN')}
+                    </span>
+                    <span className="text-[10px] text-zinc-500 block">
+                      After ₹{Math.round(orderInfo.totalMatchedCommission).toLocaleString('en-IN')} platform comm.
+                    </span>
+                  </div>
+                  <div className="p-3 bg-zinc-900/70 rounded-xl border border-zinc-800">
+                    <span className="text-zinc-500 block text-[10px] uppercase">
+                      {orderInfo.isInProfit ? 'Partner Profit' : 'Remaining to Recover'}
+                    </span>
+                    <span className={`font-bold font-mono text-sm ${orderInfo.isInProfit ? 'text-emerald-400' : 'text-yellow-400'}`}>
+                      {orderInfo.isInProfit
+                        ? `+₹${Math.round(orderInfo.profitAmount).toLocaleString('en-IN')}`
+                        : `₹${Math.round(orderInfo.remainingToRecover).toLocaleString('en-IN')}`}
+                    </span>
+                  </div>
+                  <div className="p-3 bg-zinc-900/70 rounded-xl border border-zinc-800">
+                    <span className="text-zinc-500 block text-[10px] uppercase">Captured Orders</span>
+                    <span className="font-bold text-white font-mono text-sm">
+                      {orderInfo.capturedOrders.length} ({orderInfo.totalMatchedPlates} Plates)
+                    </span>
+                  </div>
+                </div>
+
+                {/* Horizontal Loader inside Modal */}
+                <div className="p-3 bg-zinc-900/50 border border-zinc-800 rounded-xl space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-mono">
+                    <span className="text-zinc-400">₹0</span>
+                    <span className={`font-bold ${
+                      orderInfo.totalKitchenRevenue <= 0
+                        ? 'text-zinc-400'
+                        : orderInfo.isInProfit
+                          ? 'text-emerald-400'
+                          : 'text-rose-400'
+                    }`}>
+                      {orderInfo.totalKitchenRevenue <= 0
+                        ? '0% — No matching item orders since plan creation'
+                        : orderInfo.isInProfit
+                          ? `100%+ GREEN PROFIT — ₹${Math.round(orderInfo.totalKitchenRevenue).toLocaleString('en-IN')} (Profit +₹${Math.round(orderInfo.profitAmount).toLocaleString('en-IN')})`
+                          : `${orderInfo.loaderPercent}% RECOVERING — ₹${Math.round(orderInfo.totalKitchenRevenue).toLocaleString('en-IN')} / ₹${viewingPlanOrders.totalInvestment.toLocaleString('en-IN')}`}
+                    </span>
+                    <span className="text-zinc-400">₹{viewingPlanOrders.totalInvestment.toLocaleString('en-IN')}</span>
+                  </div>
+                  <div className="w-full h-3 bg-zinc-950 border border-zinc-800 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${
+                        orderInfo.totalKitchenRevenue <= 0
+                          ? 'w-0'
+                          : orderInfo.isInProfit
+                            ? 'bg-gradient-to-r from-emerald-500 to-green-400'
+                            : 'bg-gradient-to-r from-red-600 to-rose-500'
+                      }`}
+                      style={{
+                        width: `${orderInfo.totalKitchenRevenue <= 0 ? 0 : orderInfo.isInProfit ? 100 : Math.max(4, orderInfo.loaderPercent)}%`
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Orders Table / List */}
+              <div className="flex-1 overflow-y-auto pr-1 space-y-2.5 text-xs">
+                {orderInfo.capturedOrders.length === 0 ? (
+                  <div className="p-10 text-center border border-dashed border-zinc-800 rounded-2xl bg-zinc-900/30">
+                    <Receipt className="w-8 h-8 text-zinc-600 mx-auto mb-2" />
+                    <p className="text-sm font-bold text-white">No Related Orders Captured Yet</p>
+                    <p className="text-xs text-zinc-400 mt-1 max-w-md mx-auto">
+                      When an order is placed on or after {createdDateLabel} containing any covered food item/variant, only that food item's kitchen revenue (after platform commission) will appear here.
+                    </p>
+                  </div>
+                ) : (
+                  [...orderInfo.capturedOrders].reverse().map(ord => {
+                    const ordDateStr = ord.createdAt
+                      ? new Date(ord.createdAt.includes(' ') && !ord.createdAt.includes('T') ? ord.createdAt.replace(' ', 'T') : ord.createdAt)
+                          .toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+                      : 'N/A';
+
+                    return (
+                      <div
+                        key={ord.orderId || ord.orderNumber}
+                        className="p-3.5 rounded-xl bg-zinc-900/60 border border-zinc-800 space-y-2.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-800/80">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono font-bold text-white text-xs">{ord.orderNumber}</span>
+                            <span className="px-2 py-0.5 rounded bg-zinc-800 text-yellow-400 font-semibold text-[10px] uppercase">
+                              {ord.platformName} ({ord.commissionRate}% Comm.)
+                            </span>
+                            <span className="text-[11px] text-zinc-500 font-mono">{ordDateStr}</span>
+                            {ord.otherItemsCount > 0 && (
+                              <span className="text-[10px] px-2 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                                Excludes {ord.otherItemsCount} other non-invested item(s)
+                              </span>
+                            )}
+                          </div>
+
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold font-mono ${
+                            ord.runningStatus === 'profit'
+                              ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                              : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                          }`}>
+                            Running Total: ₹{Math.round(ord.runningKitchenRevenue).toLocaleString('en-IN')} / ₹{viewingPlanOrders.totalInvestment.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+
+                        {/* Matched Items inside Order */}
+                        <div className="space-y-1">
+                          {ord.matchedItems.map((mi, idx) => (
+                            <div key={`${mi.foodItemId}-${idx}`} className="flex items-center justify-between text-[11px] bg-zinc-950/70 px-2.5 py-1.5 rounded-lg border border-zinc-800/70">
+                              <span className="text-zinc-200 font-medium">
+                                {mi.foodItemName}{mi.variantName ? ` (${mi.variantName})` : ''} × {mi.quantity}
+                              </span>
+                              <div className="flex items-center gap-3 font-mono">
+                                <span className="text-zinc-500">Gross: ₹{Math.round(mi.grossAmount)}</span>
+                                <span className="text-amber-400">Comm: -₹{Math.round(mi.commissionAmount)}</span>
+                                <span className="text-emerald-400 font-bold">Item Kitchen Rev: ₹{Math.round(mi.kitchenRevenue)}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Order Split Breakdown */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px]">
+                          <div className="p-2 rounded-lg bg-zinc-950 border border-zinc-900">
+                            <span className="text-zinc-500 block text-[10px]">Full Order Kitchen Rev</span>
+                            <span className="font-mono font-semibold text-zinc-400">₹{Math.round(ord.fullOrderKitchenRevenue).toLocaleString('en-IN')}</span>
+                          </div>
+                          <div className="p-2 rounded-lg bg-zinc-950 border border-zinc-900">
+                            <span className="text-zinc-500 block text-[10px]">Matched Item Kitchen Rev</span>
+                            <span className="font-mono font-bold text-white">₹{Math.round(ord.matchedKitchenRevenue).toLocaleString('en-IN')}</span>
+                          </div>
+                          <div className="p-2 rounded-lg bg-zinc-950 border border-zinc-900">
+                            <span className="text-zinc-500 block text-[10px]">Partner Invested Pool</span>
+                            <span className="font-mono font-semibold text-yellow-400">₹{viewingPlanOrders.totalInvestment.toLocaleString('en-IN')}</span>
+                          </div>
+                          <div className="p-2 rounded-lg bg-zinc-950 border border-zinc-900">
+                            <span className="text-zinc-500 block text-[10px]">Partner Gets From Order</span>
+                            <span className={`font-mono font-bold ${ord.runningStatus === 'profit' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                              ₹{Math.round(ord.matchedKitchenRevenue).toLocaleString('en-IN')} ({ord.runningStatus === 'profit' ? 'Profit/Recovery' : 'Capital Recovery'})
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="pt-3 border-t border-zinc-900 flex justify-end flex-shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setViewingPlanOrders(null)}
+                  className="px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-white font-bold rounded-xl text-xs transition cursor-pointer"
+                >
+                  Close Orders View
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ==========================================
           MODAL: ADD INVENTORY ITEM (MATCHING INVENTORY.TSX)
