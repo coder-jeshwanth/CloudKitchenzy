@@ -38,6 +38,9 @@ public class InvestmentPlanResponse {
     private Boolean packagingAlreadyInDb;
     private String packagingAddedDate;
     private String status;
+    private Double amountReceived;
+    private Double extraAmount;
+    private String remainingPackaging;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     private List<InvestStockOwnershipResponse> ownershipRecords;

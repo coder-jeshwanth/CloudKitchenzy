@@ -145,6 +145,9 @@ public class InvestServiceImpl implements InvestService {
                 .packagingAlreadyInDb(request.getPackagingAlreadyInDb())
                 .packagingAddedDate(request.getPackagingAddedDate())
                 .status(request.getStatus() != null && !request.getStatus().isBlank() ? request.getStatus().trim() : "ACTIVE")
+                .amountReceived(request.getAmountReceived())
+                .extraAmount(request.getExtraAmount())
+                .remainingPackaging(request.getRemainingPackaging())
                 .ingredients(new ArrayList<>())
                 .packagings(new ArrayList<>())
                 .build();
@@ -234,6 +237,53 @@ public class InvestServiceImpl implements InvestService {
         String photo = partner != null ? partner.getPhoto() : null;
 
         return mapToPlanResponse(plan, photo, null);
+    }
+
+    @Override
+    @Transactional
+    public InvestmentPlanResponse updatePlan(Long id, InvestmentPlanRequest request) {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        InvestmentPlan plan = planRepository.findByIdAndKitchenId(id, kitchenId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Investment plan not found with id: " + id));
+
+        if (request.getPlanTitle() != null && !request.getPlanTitle().isBlank()) {
+            plan.setPlanTitle(request.getPlanTitle().trim());
+        }
+        if (request.getTotalInvestment() != null) {
+            plan.setTotalInvestment(request.getTotalInvestment());
+        }
+        if (request.getProjectedRevenue() != null) {
+            plan.setProjectedRevenue(request.getProjectedRevenue());
+        }
+        if (request.getTargetProfit() != null) {
+            plan.setTargetProfit(request.getTargetProfit());
+        }
+        if (request.getRoiPercentage() != null) {
+            plan.setRoiPercentage(request.getRoiPercentage());
+        }
+        if (request.getEstimatedDays() != null) {
+            plan.setEstimatedDays(request.getEstimatedDays());
+        }
+        if (request.getTargetPlates() != null) {
+            plan.setTargetPlates(request.getTargetPlates());
+        }
+        if (request.getStatus() != null && !request.getStatus().isBlank()) {
+            plan.setStatus(request.getStatus().trim());
+        }
+        if (request.getAmountReceived() != null) {
+            plan.setAmountReceived(request.getAmountReceived());
+        }
+        if (request.getExtraAmount() != null) {
+            plan.setExtraAmount(request.getExtraAmount());
+        }
+        if (request.getRemainingPackaging() != null) {
+            plan.setRemainingPackaging(request.getRemainingPackaging());
+        }
+
+        InvestmentPlan saved = planRepository.save(plan);
+        InvestPartner partner = partnerRepository.findByIdAndKitchenId(saved.getPartnerId(), kitchenId).orElse(null);
+        String photo = partner != null ? partner.getPhoto() : null;
+        return mapToPlanResponse(saved, photo, null);
     }
 
     @Override
@@ -399,6 +449,9 @@ public class InvestServiceImpl implements InvestService {
                 .packagingAlreadyInDb(plan.getPackagingAlreadyInDb())
                 .packagingAddedDate(plan.getPackagingAddedDate())
                 .status(plan.getStatus())
+                .amountReceived(plan.getAmountReceived())
+                .extraAmount(plan.getExtraAmount())
+                .remainingPackaging(plan.getRemainingPackaging())
                 .createdAt(plan.getCreatedAt())
                 .updatedAt(plan.getUpdatedAt())
                 .ownershipRecords(ownerships)

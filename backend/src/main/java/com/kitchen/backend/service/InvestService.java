@@ -17,6 +17,7 @@ public interface InvestService {
     InvestmentPlanResponse createPlan(InvestmentPlanRequest request);
     List<InvestmentPlanResponse> getAllPlans();
     InvestmentPlanResponse getPlanById(Long id);
+    InvestmentPlanResponse updatePlan(Long id, InvestmentPlanRequest request);
     ApiResponse deletePlan(Long id);
 
     // Stock Ownership

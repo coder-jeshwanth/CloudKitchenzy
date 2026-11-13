@@ -111,6 +111,15 @@ public class InvestmentPlan {
     @Column(name = "packaging_added_date")
     private String packagingAddedDate;
 
+    @Column(name = "amount_received")
+    private Double amountReceived;
+
+    @Column(name = "extra_amount")
+    private Double extraAmount;
+
+    @Column(name = "remaining_packaging", length = 1000)
+    private String remainingPackaging;
+
     @Column(nullable = false)
     @Builder.Default
     private String status = "ACTIVE"; // ACTIVE | COMPLETED | PAUSED

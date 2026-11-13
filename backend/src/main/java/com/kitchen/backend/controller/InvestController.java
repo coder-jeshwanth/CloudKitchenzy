@@ -64,6 +64,13 @@ public class InvestController {
         return ResponseEntity.ok(investService.getPlanById(id));
     }
 
+    @PutMapping("/plans/{id}")
+    public ResponseEntity<InvestmentPlanResponse> updatePlan(
+            @PathVariable Long id,
+            @RequestBody InvestmentPlanRequest request) {
+        return ResponseEntity.ok(investService.updatePlan(id, request));
+    }
+
     @DeleteMapping("/plans/{id}")
     public ResponseEntity<ApiResponse> deletePlan(@PathVariable Long id) {
         return ResponseEntity.ok(investService.deletePlan(id));

@@ -65,5 +65,11 @@ public class InvestmentPlanRequest {
 
     private String status;
 
+    private Double amountReceived;
+
+    private Double extraAmount;
+
+    private String remainingPackaging;
+
     private List<InvestStockOwnershipRequest> ownershipRecords;
 }

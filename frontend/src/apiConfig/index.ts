@@ -1523,6 +1523,9 @@ export interface InvestmentPlanApiData {
   packagingAlreadyInDb?: boolean;
   packagingAddedDate?: string;
   status?: string;
+  amountReceived?: number;
+  extraAmount?: number;
+  remainingPackaging?: string;
   createdAt?: string;
   updatedAt?: string;
   ownershipRecords?: any[];
@@ -1614,6 +1617,19 @@ export const createInvestmentPlan = async (planData: InvestmentPlanApiData): Pro
   const data = await response.json();
   if (!response.ok) {
     throw new Error(data.message || 'Failed to create investment plan');
+  }
+  return data;
+};
+
+export const updateInvestmentPlan = async (id: number | string, planData: Partial<InvestmentPlanApiData>): Promise<any> => {
+  const response = await fetch(`${BASE_URL}/api/admin/invest/plans/${id}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(planData)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to update investment plan');
   }
   return data;
 };
