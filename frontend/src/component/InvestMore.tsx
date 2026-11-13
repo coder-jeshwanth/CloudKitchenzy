@@ -369,6 +369,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   const [activeTab, setActiveTab] = useState<'partners' | 'plans'>('partners');
   const [selectedPartnerFilter, setSelectedPartnerFilter] = useState<string>('all');
   const [selectedPlatformFilter, setSelectedPlatformFilter] = useState<string>('all');
+  const [openStocksPlans, setOpenStocksPlans] = useState<Record<string, boolean>>({});
 
   // Core Data States
   const [partners, setPartners] = useState<Partner[]>([]);
@@ -1021,6 +1022,62 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
             consumedQuantity: consumed,
             remainingQuantity: remaining,
             pricePerPiece: funded > 0 ? (Number(r.amount) || 0) / funded : 0,
+            totalEstimatedCost: Number(r.amount) || 0
+          };
+        });
+      }
+    }
+
+    return [];
+  }, [planOrderStats]);
+
+  // Auto-calculate inventory consumption and remaining volume from live orders
+  const getPlanInventoryBreakdown = useCallback((plan: InvestmentPlan) => {
+    const orderInfo = planOrderStats[plan.id];
+    const platesSold = orderInfo ? (orderInfo.totalMatchedPlates || 0) : 0;
+
+    if (Array.isArray(plan.ingredients) && plan.ingredients.length > 0) {
+      return plan.ingredients.map((ing: any, idx: number) => {
+        const funded = Number(ing.totalRequiredVolume) || Number((ing as any).volume) || 0;
+        const perPlate = Number(ing.volumePerPlate) > 0
+          ? Number(ing.volumePerPlate)
+          : (plan.targetPlates > 0 ? funded / plan.targetPlates : 0);
+        const consumed = perPlate > 0
+          ? Math.min(funded, Math.round(platesSold * perPlate * 100) / 100)
+          : 0;
+        const remaining = Math.max(0, Math.round((funded - consumed) * 100) / 100);
+        return {
+          id: ing.inventoryItemId || `${plan.id}-ing-${idx}`,
+          name: ing.itemName || 'Inventory Item',
+          categoryName: ing.categoryName,
+          unit: ing.unit || 'Kg',
+          fundedVolume: funded,
+          consumedVolume: consumed,
+          remainingVolume: remaining,
+          costPerUnit: Number(ing.costPerUnit) || 0,
+          totalEstimatedCost: Number(ing.totalEstimatedCost) || 0
+        };
+      });
+    }
+
+    if (Array.isArray(plan.ownershipRecords)) {
+      const invRecords = plan.ownershipRecords.filter((r: any) => r.itemType === 'inventory');
+      if (invRecords.length > 0) {
+        return invRecords.map((r: any, idx: number) => {
+          const funded = Number(r.quantity) || 0;
+          const perPlate = plan.targetPlates > 0 ? funded / plan.targetPlates : 0;
+          const consumed = perPlate > 0
+            ? Math.min(funded, Math.round(platesSold * perPlate * 100) / 100)
+            : 0;
+          const remaining = Math.max(0, Math.round((funded - consumed) * 100) / 100);
+          return {
+            id: r.itemId || `${plan.id}-owning-${idx}`,
+            name: r.itemName,
+            unit: r.unit || 'Kg',
+            fundedVolume: funded,
+            consumedVolume: consumed,
+            remainingVolume: remaining,
+            costPerUnit: funded > 0 ? (Number(r.amount) || 0) / funded : 0,
             totalEstimatedCost: Number(r.amount) || 0
           };
         });
@@ -2945,47 +3002,123 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                         </div>
                       </div>
 
-                      {/* Auto-Calculated Packaging List & Consumption Tracker */}
+                      {/* Collapsible Dropdown: Inventories & Packaging Stocks (Closed by Default) */}
                       {(() => {
+                        const invBreakdown = getPlanInventoryBreakdown(plan);
                         const pkgBreakdown = getPlanPackagingBreakdown(plan);
-                        if (pkgBreakdown.length === 0) return null;
-                        const totalRemaining = pkgBreakdown.reduce((sum: number, p: any) => sum + p.remainingQuantity, 0);
+                        if (invBreakdown.length === 0 && pkgBreakdown.length === 0) return null;
+
+                        const isStocksOpen = Boolean(openStocksPlans[plan.id]);
+                        const totalRemainingPkg = pkgBreakdown.reduce((sum: number, p: any) => sum + p.remainingQuantity, 0);
+
                         return (
-                          <div className="mt-2.5 p-3 rounded-xl bg-black border border-zinc-800 space-y-2">
-                            <div className="flex items-center justify-between text-xs">
-                              <span className="font-bold text-zinc-300 flex items-center gap-1.5 uppercase tracking-wider">
-                                <Package className="w-3.5 h-3.5 text-yellow-400" />
-                                <span>Packaging Stock ({pkgBreakdown.length} items)</span>
-                              </span>
-                              <span className="text-xs text-yellow-400 font-mono font-bold">
-                                {totalRemaining} Units Remaining
-                              </span>
-                            </div>
-                            <div className="space-y-1.5">
-                              {pkgBreakdown.map((pkg: any) => (
-                                <div key={pkg.id} className="flex items-center justify-between text-xs bg-zinc-950 p-2 rounded-lg border border-zinc-900 font-mono">
-                                  <div className="truncate pr-2 font-sans">
-                                    <span className="font-semibold text-white truncate block">{pkg.name}</span>
-                                    <span className="text-[11px] text-zinc-400 font-mono">
-                                      Funded: {pkg.fundedQuantity} {pkg.unit} • Consumed: {pkg.consumedQuantity}
-                                    </span>
-                                  </div>
-                                  <div className="text-right flex-shrink-0">
-                                    <span className={`font-mono font-bold text-xs ${pkg.remainingQuantity > 0 ? 'text-yellow-400' : 'text-zinc-500'}`}>
-                                      {pkg.remainingQuantity} {pkg.unit} Left
-                                    </span>
-                                    {isCompleted && pkg.remainingQuantity > 0 && (
-                                      <span className="block text-[10px] text-zinc-400 font-sans">
-                                        Carry forward
+                          <div className="mt-2.5 rounded-xl bg-black border border-zinc-800 overflow-hidden">
+                            {/* Dropdown Header Toggle (Closed by Default) */}
+                            <button
+                              type="button"
+                              onClick={() => setOpenStocksPlans(prev => ({ ...prev, [plan.id]: !prev[plan.id] }))}
+                              className="w-full p-2.5 bg-zinc-950 hover:bg-zinc-900 transition flex items-center justify-between text-xs cursor-pointer group"
+                            >
+                              <div className="flex items-center gap-2 truncate pr-2">
+                                <Package className="w-3.5 h-3.5 text-yellow-400 flex-shrink-0" />
+                                <span className="font-bold text-white uppercase tracking-wider text-xs truncate">
+                                  Invested Stocks & Materials
+                                </span>
+                                <span className="text-[11px] px-2 py-0.5 rounded-full bg-black border border-zinc-800 text-yellow-400 font-mono font-bold flex-shrink-0">
+                                  {invBreakdown.length} Inv • {pkgBreakdown.length} Pkg
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 text-zinc-400 group-hover:text-yellow-400 flex-shrink-0">
+                                <span className="text-[11px] font-mono">
+                                  {isStocksOpen ? 'Hide' : 'Show'}
+                                </span>
+                                {isStocksOpen ? (
+                                  <ChevronUp className="w-4 h-4 text-yellow-400" />
+                                ) : (
+                                  <ChevronDown className="w-4 h-4 text-zinc-400 group-hover:text-yellow-400" />
+                                )}
+                              </div>
+                            </button>
+
+                            {/* Dropdown Body: Inventories & Packaging Lists */}
+                            {isStocksOpen && (
+                              <div className="p-3 space-y-3.5 border-t border-zinc-900 animate-fade-in">
+                                {/* Inventories Section */}
+                                {invBreakdown.length > 0 && (
+                                  <div className="space-y-2">
+                                    <div className="flex items-center justify-between text-xs">
+                                      <span className="font-bold text-zinc-300 flex items-center gap-1.5 uppercase tracking-wider">
+                                        <Box className="w-3.5 h-3.5 text-yellow-400" />
+                                        <span>Funded Inventories ({invBreakdown.length})</span>
                                       </span>
+                                      <span className="text-[11px] text-zinc-400 font-mono">
+                                        Volume & Deductions
+                                      </span>
+                                    </div>
+                                    <div className="space-y-1.5">
+                                      {invBreakdown.map((inv: any) => (
+                                        <div key={inv.id} className="flex items-center justify-between text-xs bg-zinc-950 p-2 rounded-lg border border-zinc-900 font-mono">
+                                          <div className="truncate pr-2 font-sans">
+                                            <span className="font-semibold text-white truncate block">{inv.name}</span>
+                                            <span className="text-[11px] text-zinc-400 font-mono">
+                                              Funded: {inv.fundedVolume} {inv.unit} • Used: {inv.consumedVolume} {inv.unit}
+                                            </span>
+                                          </div>
+                                          <div className="text-right flex-shrink-0">
+                                            <span className={`font-mono font-bold text-xs ${inv.remainingVolume > 0 ? 'text-yellow-400' : 'text-zinc-500'}`}>
+                                              {inv.remainingVolume} {inv.unit} Left
+                                            </span>
+                                            <span className="block text-[10px] text-zinc-400 font-mono">
+                                              ₹{inv.totalEstimatedCost.toLocaleString('en-IN')}
+                                            </span>
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+
+                                {/* Packaging Section */}
+                                {pkgBreakdown.length > 0 && (
+                                  <div className={`space-y-2 ${invBreakdown.length > 0 ? 'pt-2.5 border-t border-zinc-900' : ''}`}>
+                                    <div className="flex items-center justify-between text-xs">
+                                      <span className="font-bold text-zinc-300 flex items-center gap-1.5 uppercase tracking-wider">
+                                        <Package className="w-3.5 h-3.5 text-yellow-400" />
+                                        <span>Funded Packaging ({pkgBreakdown.length})</span>
+                                      </span>
+                                      <span className="text-xs text-yellow-400 font-mono font-bold">
+                                        {totalRemainingPkg} Units Remaining
+                                      </span>
+                                    </div>
+                                    <div className="space-y-1.5">
+                                      {pkgBreakdown.map((pkg: any) => (
+                                        <div key={pkg.id} className="flex items-center justify-between text-xs bg-zinc-950 p-2 rounded-lg border border-zinc-900 font-mono">
+                                          <div className="truncate pr-2 font-sans">
+                                            <span className="font-semibold text-white truncate block">{pkg.name}</span>
+                                            <span className="text-[11px] text-zinc-400 font-mono">
+                                              Funded: {pkg.fundedQuantity} {pkg.unit} • Consumed: {pkg.consumedQuantity}
+                                            </span>
+                                          </div>
+                                          <div className="text-right flex-shrink-0">
+                                            <span className={`font-mono font-bold text-xs ${pkg.remainingQuantity > 0 ? 'text-yellow-400' : 'text-zinc-500'}`}>
+                                              {pkg.remainingQuantity} {pkg.unit} Left
+                                            </span>
+                                            {isCompleted && pkg.remainingQuantity > 0 && (
+                                              <span className="block text-[10px] text-zinc-400 font-sans">
+                                                Carry forward
+                                              </span>
+                                            )}
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                    {isCompleted && totalRemainingPkg > 0 && (
+                                      <div className="text-[11px] text-yellow-400 font-mono pt-1 border-t border-zinc-900 flex items-center justify-between">
+                                        <span>📦 Packaging carried forward to {plan.partnerName}'s next plan</span>
+                                      </div>
                                     )}
                                   </div>
-                                </div>
-                              ))}
-                            </div>
-                            {isCompleted && totalRemaining > 0 && (
-                              <div className="text-[11px] text-yellow-400 font-mono pt-1 border-t border-zinc-900 flex items-center justify-between">
-                                <span>📦 Carried forward to {plan.partnerName}'s next plan</span>
+                                )}
                               </div>
                             )}
                           </div>
@@ -4603,28 +4736,53 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 </div>
               </div>
 
-              {/* Ingredients Breakdown */}
+              {/* Ingredients Breakdown with Order Consumption */}
               <div className="space-y-2">
-                <span className="font-bold text-white uppercase tracking-wider text-[11px] block">
-                  Funded Ingredients
-                </span>
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-white uppercase tracking-wider text-[11px] block">
+                    Funded Inventories & Remaining Volume
+                  </span>
+                  <span className="text-xs text-yellow-400 font-mono">
+                    Auto-Deducted from Orders
+                  </span>
+                </div>
                 <div className="border border-zinc-900 rounded-xl overflow-hidden bg-zinc-950">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-zinc-900/60 text-zinc-400 font-semibold border-b border-zinc-900">
+                    <thead className="bg-zinc-900/60 text-zinc-400 font-semibold border-b border-zinc-900 text-[10px] uppercase tracking-wider">
                       <tr>
                         <th className="py-2 px-3">Item</th>
-                        <th className="py-2 px-3">Total Volume</th>
-                        <th className="py-2 px-3 text-right">Cost</th>
+                        <th className="py-2 px-3 text-center">Funded Volume</th>
+                        <th className="py-2 px-3 text-center">Used (Orders)</th>
+                        <th className="py-2 px-3 text-center">Remaining</th>
+                        <th className="py-2 px-3 text-right">Funded Cost</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-zinc-900 font-mono">
-                      {viewingPlanDetails.ingredients.map(ing => (
-                        <tr key={ing.inventoryItemId}>
-                          <td className="py-2 px-3 text-white font-sans">{ing.itemName}</td>
-                          <td className="py-2 px-3 text-zinc-400">{ing.totalRequiredVolume} {ing.unit}</td>
-                          <td className="py-2 px-3 text-emerald-400 font-bold text-right">₹{ing.totalEstimatedCost}</td>
-                        </tr>
-                      ))}
+                      {(() => {
+                        const invBreakdown = getPlanInventoryBreakdown(viewingPlanDetails);
+                        if (invBreakdown.length === 0) {
+                          return (
+                            <tr>
+                              <td colSpan={5} className="py-3 px-3 text-zinc-500 text-center font-sans">
+                                No inventory items funded in this plan
+                              </td>
+                            </tr>
+                          );
+                        }
+                        return invBreakdown.map((inv: any) => (
+                          <tr key={inv.id}>
+                            <td className="py-2 px-3 text-white font-sans">{inv.name}</td>
+                            <td className="py-2 px-3 text-zinc-400 text-center">{inv.fundedVolume} {inv.unit}</td>
+                            <td className="py-2 px-3 text-zinc-400 text-center">{inv.consumedVolume} {inv.unit}</td>
+                            <td className={`py-2 px-3 text-center font-bold ${inv.remainingVolume > 0 ? 'text-yellow-400' : 'text-zinc-500'}`}>
+                              {inv.remainingVolume} {inv.unit}
+                            </td>
+                            <td className="py-2 px-3 text-white font-bold text-right">
+                              ₹{(inv.totalEstimatedCost || 0).toLocaleString('en-IN')}
+                            </td>
+                          </tr>
+                        ));
+                      })()}
                     </tbody>
                   </table>
                 </div>
@@ -4783,60 +4941,110 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 </div>
               )}
 
-              {/* Auto-Calculated Remaining Packaging List */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="block font-semibold text-zinc-400 uppercase tracking-wider text-xs">
-                    Remaining Packaging (Auto-Calculated from Orders)
-                  </label>
-                  <span className="text-[11px] font-mono text-yellow-400">
-                    Live Order Deduction
-                  </span>
-                </div>
-                {(() => {
-                  const pkgBreakdown = getPlanPackagingBreakdown(editingPlan);
-                  if (pkgBreakdown.length === 0) {
-                    return (
-                      <div className="p-3 bg-black border border-zinc-800 rounded-xl text-zinc-400 text-xs">
-                        No packaging items invested in this plan.
+              {/* Auto-Calculated Inventories & Packaging Stocks Breakdown */}
+              {(() => {
+                const invBreakdown = getPlanInventoryBreakdown(editingPlan);
+                const pkgBreakdown = getPlanPackagingBreakdown(editingPlan);
+
+                return (
+                  <div className="space-y-3.5 pt-1 border-t border-zinc-900">
+                    {/* Inventories Section */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label className="block font-semibold text-zinc-400 uppercase tracking-wider text-xs flex items-center gap-1.5">
+                          <Box className="w-3.5 h-3.5 text-yellow-400" />
+                          <span>Funded Inventories Breakdown ({invBreakdown.length})</span>
+                        </label>
+                        <span className="text-[11px] font-mono text-yellow-400">
+                          Auto-Calculated from Orders
+                        </span>
                       </div>
-                    );
-                  }
-                  return (
-                    <div className="p-3 bg-black border border-zinc-800 rounded-xl space-y-2">
-                      <div className="grid grid-cols-12 text-[11px] font-bold uppercase tracking-wider text-zinc-400 pb-1.5 border-b border-zinc-900">
-                        <span className="col-span-5">Packaging Item</span>
-                        <span className="col-span-2 text-center">Funded</span>
-                        <span className="col-span-2 text-center">Used</span>
-                        <span className="col-span-3 text-right">Remaining</span>
-                      </div>
-                      <div className="space-y-1.5 divide-y divide-zinc-900/60">
-                        {pkgBreakdown.map((pkg: any) => (
-                          <div key={pkg.id} className="grid grid-cols-12 items-center text-xs pt-1.5 first:pt-0 font-mono">
-                            <span className="col-span-5 font-sans font-semibold text-white truncate pr-1">
-                              {pkg.name}
-                            </span>
-                            <span className="col-span-2 text-center text-zinc-400">
-                              {pkg.fundedQuantity} {pkg.unit}
-                            </span>
-                            <span className="col-span-2 text-center text-zinc-400">
-                              {pkg.consumedQuantity}
-                            </span>
-                            <span className={`col-span-3 text-right font-bold ${pkg.remainingQuantity > 0 ? 'text-yellow-400' : 'text-zinc-500'}`}>
-                              {pkg.remainingQuantity} {pkg.unit}
-                            </span>
+                      {invBreakdown.length === 0 ? (
+                        <div className="p-2.5 bg-black border border-zinc-800 rounded-xl text-zinc-400 text-xs">
+                          No inventory items funded in this plan.
+                        </div>
+                      ) : (
+                        <div className="p-3 bg-black border border-zinc-800 rounded-xl space-y-2">
+                          <div className="grid grid-cols-12 text-[11px] font-bold uppercase tracking-wider text-zinc-400 pb-1.5 border-b border-zinc-900">
+                            <span className="col-span-5">Inventory Item</span>
+                            <span className="col-span-2 text-center">Funded</span>
+                            <span className="col-span-2 text-center">Used</span>
+                            <span className="col-span-3 text-right">Remaining</span>
                           </div>
-                        ))}
-                      </div>
-                      <p className="text-[11px] text-zinc-400 pt-1 border-t border-zinc-900">
-                        {editPlanStatus === 'COMPLETED'
-                          ? `Plan is completed. These remaining packaging units will be carried forward to ${editingPlan.partnerName}'s next plan.`
-                          : `Remaining units are automatically deducted when orders arrive.`}
-                      </p>
+                          <div className="space-y-1.5 divide-y divide-zinc-900/60">
+                            {invBreakdown.map((inv: any) => (
+                              <div key={inv.id} className="grid grid-cols-12 items-center text-xs pt-1.5 first:pt-0 font-mono">
+                                <span className="col-span-5 font-sans font-semibold text-white truncate pr-1">
+                                  {inv.name}
+                                </span>
+                                <span className="col-span-2 text-center text-zinc-400">
+                                  {inv.fundedVolume} {inv.unit}
+                                </span>
+                                <span className="col-span-2 text-center text-zinc-400">
+                                  {inv.consumedVolume} {inv.unit}
+                                </span>
+                                <span className={`col-span-3 text-right font-bold ${inv.remainingVolume > 0 ? 'text-yellow-400' : 'text-zinc-500'}`}>
+                                  {inv.remainingVolume} {inv.unit}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  );
-                })()}
-              </div>
+
+                    {/* Packaging Section */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label className="block font-semibold text-zinc-400 uppercase tracking-wider text-xs flex items-center gap-1.5">
+                          <Package className="w-3.5 h-3.5 text-yellow-400" />
+                          <span>Funded Packaging Breakdown ({pkgBreakdown.length})</span>
+                        </label>
+                        <span className="text-[11px] font-mono text-yellow-400">
+                          Live Order Deduction
+                        </span>
+                      </div>
+                      {pkgBreakdown.length === 0 ? (
+                        <div className="p-2.5 bg-black border border-zinc-800 rounded-xl text-zinc-400 text-xs">
+                          No packaging items funded in this plan.
+                        </div>
+                      ) : (
+                        <div className="p-3 bg-black border border-zinc-800 rounded-xl space-y-2">
+                          <div className="grid grid-cols-12 text-[11px] font-bold uppercase tracking-wider text-zinc-400 pb-1.5 border-b border-zinc-900">
+                            <span className="col-span-5">Packaging Item</span>
+                            <span className="col-span-2 text-center">Funded</span>
+                            <span className="col-span-2 text-center">Used</span>
+                            <span className="col-span-3 text-right">Remaining</span>
+                          </div>
+                          <div className="space-y-1.5 divide-y divide-zinc-900/60">
+                            {pkgBreakdown.map((pkg: any) => (
+                              <div key={pkg.id} className="grid grid-cols-12 items-center text-xs pt-1.5 first:pt-0 font-mono">
+                                <span className="col-span-5 font-sans font-semibold text-white truncate pr-1">
+                                  {pkg.name}
+                                </span>
+                                <span className="col-span-2 text-center text-zinc-400">
+                                  {pkg.fundedQuantity} {pkg.unit}
+                                </span>
+                                <span className="col-span-2 text-center text-zinc-400">
+                                  {pkg.consumedQuantity}
+                                </span>
+                                <span className={`col-span-3 text-right font-bold ${pkg.remainingQuantity > 0 ? 'text-yellow-400' : 'text-zinc-500'}`}>
+                                  {pkg.remainingQuantity} {pkg.unit}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                          <p className="text-[11px] text-zinc-400 pt-1 border-t border-zinc-900">
+                            {editPlanStatus === 'COMPLETED'
+                              ? `Plan is completed. These remaining packaging units will be carried forward to ${editingPlan.partnerName}'s next plan.`
+                              : `Remaining units are automatically deducted when orders arrive.`}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-zinc-900">
                 <button
