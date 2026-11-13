@@ -177,6 +177,7 @@ export interface InvestmentPlan {
   amountReceived?: number;
   extraAmount?: number;
   remainingPackaging?: string;
+  completedAt?: string;
   ownershipRecords?: StockOwnershipRecord[];
   createdAt: string;
 }
@@ -320,6 +321,32 @@ const calculateVolumeCost = (volume: number | '', unit: string, rate: number, st
     effectiveVolume = effectiveVolume * 10;
   }
   return Math.round(effectiveVolume * rate * 100) / 100;
+};
+
+// Unit volume conversion helper
+const convertVolume = (volume: number, fromUnit: string, toUnit: string): number => {
+  if (!volume || isNaN(volume)) return 0;
+  const f = (fromUnit || '').toLowerCase().trim();
+  const t = (toUnit || '').toLowerCase().trim();
+  if (f === t || !f || !t) return volume;
+
+  // Weight: gm <-> kg
+  if ((f === 'gm' || f === 'g' || f === 'gram' || f === 'grams') && (t === 'kg' || t === 'kilogram' || t === 'kgs')) {
+    return volume / 1000;
+  }
+  if ((f === 'kg' || f === 'kilogram' || f === 'kgs') && (t === 'gm' || t === 'g' || t === 'gram' || t === 'grams')) {
+    return volume * 1000;
+  }
+
+  // Volume: ml <-> litre
+  if ((f === 'ml' || f === 'millilitre' || f === 'milliliter') && (t === 'litre' || t === 'liter' || t === 'l' || t === 'litres' || t === 'liters')) {
+    return volume / 1000;
+  }
+  if ((f === 'litre' || f === 'liter' || f === 'l' || f === 'litres' || f === 'liters') && (t === 'ml' || t === 'millilitre' || t === 'milliliter')) {
+    return volume * 1000;
+  }
+
+  return volume;
 };
 
 // Variant key helper
@@ -706,37 +733,106 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     });
 
     plans.forEach(plan => {
-      // If investment is completed, no live orders should go inside this investment
-      if (plan.status === 'COMPLETED') {
-        map[plan.id] = {
-          capturedOrders: [],
-          totalKitchenRevenue: plan.totalInvestment,
-          totalMatchedGross: plan.totalInvestment,
-          totalMatchedCommission: 0,
-          totalMatchedPlates: plan.targetPlates || 0,
-          remainingToRecover: 0,
-          profitAmount: plan.targetProfit || 0,
-          isInProfit: true,
-          loaderPercent: 100
-        };
-        return;
-      }
-
       const planCreatedMs = parseDateMs(plan.createdAt);
+      const planCompletedMs = plan.completedAt ? parseDateMs(plan.completedAt) : NaN;
       const selectedCatSet = new Set((plan.selectedCategoryIds || []).map(Number));
       const selectedItemSet = new Set((plan.selectedFoodItemIds || []).map(Number));
       const variantKeys = plan.selectedVariantKeys || [];
       const variantNames = plan.selectedVariantNames || [];
 
+      // Track funded inventory slots to stop capturing orders once stock is exhausted
+      let hasFundedInventories = false;
+      const fundedInvMap = new Map<number, { remaining: number; unit: string }>();
+      const fundedInvNameMap = new Map<string, { remaining: number; unit: string }>();
+
+      if (Array.isArray(plan.ingredients) && plan.ingredients.length > 0) {
+        plan.ingredients.forEach((ing: any) => {
+          const funded = Number(ing.totalRequiredVolume) || Number((ing as any).volume) || 0;
+          const unit = normalizeUnit(ing.unit || 'Kg');
+          if (funded > 0) {
+            hasFundedInventories = true;
+            if (ing.inventoryItemId) {
+              fundedInvMap.set(Number(ing.inventoryItemId), { remaining: funded, unit });
+            }
+            if (ing.itemName) {
+              fundedInvNameMap.set(String(ing.itemName).trim().toLowerCase(), { remaining: funded, unit });
+            }
+          }
+        });
+      } else if (Array.isArray(plan.ownershipRecords)) {
+        const invRecords = plan.ownershipRecords.filter((r: any) => r.itemType === 'inventory');
+        invRecords.forEach((r: any) => {
+          const funded = Number(r.quantity) || 0;
+          const unit = normalizeUnit(r.unit || 'Kg');
+          if (funded > 0) {
+            hasFundedInventories = true;
+            if (r.itemId) {
+              fundedInvMap.set(Number(r.itemId), { remaining: funded, unit });
+            }
+            if (r.itemName) {
+              fundedInvNameMap.set(String(r.itemName).trim().toLowerCase(), { remaining: funded, unit });
+            }
+          }
+        });
+      }
+
+      // Track funded packaging slots if no inventories were funded
+      let hasFundedPackagings = false;
+      const fundedPkgMap = new Map<number, number>();
+      const fundedPkgNameMap = new Map<string, number>();
+
+      if (!hasFundedInventories) {
+        if (Array.isArray(plan.packagings) && plan.packagings.length > 0) {
+          plan.packagings.forEach((pkg: any) => {
+            const funded = Number(pkg.totalRequiredQuantity) || Number((pkg as any).quantity) || 0;
+            if (funded > 0) {
+              hasFundedPackagings = true;
+              if (pkg.packagingItemId) {
+                fundedPkgMap.set(Number(pkg.packagingItemId), funded);
+              }
+              if (pkg.name) {
+                fundedPkgNameMap.set(String(pkg.name).trim().toLowerCase(), funded);
+              }
+            }
+          });
+        } else if (Array.isArray(plan.ownershipRecords)) {
+          const pkgRecords = plan.ownershipRecords.filter((r: any) => r.itemType === 'packaging');
+          pkgRecords.forEach((r: any) => {
+            const funded = Number(r.quantity) || 0;
+            if (funded > 0) {
+              hasFundedPackagings = true;
+              if (r.itemId) {
+                fundedPkgMap.set(Number(r.itemId), funded);
+              }
+              if (r.itemName) {
+                fundedPkgNameMap.set(String(r.itemName).trim().toLowerCase(), funded);
+              }
+            }
+          });
+        }
+      }
+
       const rawCaptured: CapturedOrderDetail[] = [];
+      let isStockFinished = false;
 
-      orders.forEach(order => {
-        const statusUpper = String(order.status || '').toUpperCase();
-        if (statusUpper === 'CANCELLED' || statusUpper === 'VOID') return;
+      // Chronological processing of live orders
+      const sortedOrders = [...orders]
+        .filter(order => {
+          const statusUpper = String(order.status || '').toUpperCase();
+          return statusUpper !== 'CANCELLED' && statusUpper !== 'VOID' && Array.isArray(order.items) && order.items.length > 0;
+        })
+        .sort((a, b) => {
+          const diff = (parseDateMs(a.createdAt) || 0) - (parseDateMs(b.createdAt) || 0);
+          return diff !== 0 ? diff : (Number(a.id) || 0) - (Number(b.id) || 0);
+        });
 
+      sortedOrders.forEach(order => {
         const orderMs = parseDateMs(order.createdAt);
         if (!isNaN(orderMs) && !isNaN(planCreatedMs) && orderMs < planCreatedMs) return;
-        if (!Array.isArray(order.items) || order.items.length === 0) return;
+        // Completed plan: do not capture orders placed after completion timestamp
+        if (plan.status === 'COMPLETED' && !isNaN(planCompletedMs) && orderMs > planCompletedMs) return;
+        // Stock exhausted: no live orders should go inside this investment
+        if (isStockFinished) return;
 
         const commRate = getOrderCommissionRate(order.orderMode);
         const itemsSum = order.items.reduce(
@@ -800,6 +896,149 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
 
         if (matchedItems.length === 0) return;
 
+        // Deduct from funded inventory or packaging tracking to detect exhaustion
+        if (hasFundedInventories) {
+          matchedItems.forEach(oi => {
+            const fiId = Number(oi.foodItemId);
+            const qty = Number(oi.quantity) || 1;
+            const foodItem = foodItems.find((f: any) => Number(f.id) === fiId);
+            if (!foodItem) return;
+
+            let itemIngs: any[] = [];
+            let itemRecs: any[] = [];
+            const hasVariants = Boolean(foodItem.variants && Array.isArray(foodItem.variants) && foodItem.variants.length > 0);
+            if (hasVariants) {
+              const oiVarName = String(oi.variantName || '').trim().toLowerCase();
+              let matchedVariant = oiVarName
+                ? foodItem.variants.find((v: any) => String(v.variantName || v.name || '').trim().toLowerCase() === oiVarName)
+                : null;
+              if (!matchedVariant && foodItem.variants.length === 1) matchedVariant = foodItem.variants[0];
+
+              if (matchedVariant) {
+                itemIngs = (matchedVariant.ingredients && matchedVariant.ingredients.length > 0)
+                  ? matchedVariant.ingredients
+                  : (matchedVariant.linkedIngredients || []);
+                itemRecs = (matchedVariant.linkedRecipes && matchedVariant.linkedRecipes.length > 0)
+                  ? matchedVariant.linkedRecipes
+                  : (matchedVariant.recipes || []);
+              } else {
+                itemIngs = foodItem.linkedIngredients || [];
+                itemRecs = foodItem.linkedRecipes || [];
+              }
+            } else {
+              itemIngs = foodItem.linkedIngredients || [];
+              itemRecs = foodItem.linkedRecipes || [];
+            }
+
+            // Direct ingredients deduction
+            itemIngs.forEach((ing: any) => {
+              const iId = Number(ing.inventoryItemId || ing.inventory_item_id || ing.itemId || ing.id);
+              const iName = String(ing.itemName || ing.name || '').trim().toLowerCase();
+              const rawUnit = normalizeUnit(ing.unitType || ing.unit || 'Kg');
+              let rawVol = (ing.unitSize !== undefined && ing.unitSize !== null && ing.unitSize !== '')
+                ? Number(ing.unitSize)
+                : (typeof ing.volume === 'number' ? ing.volume : (parseFloat(ing.volume) || 0));
+              if (rawVol <= 0 && rawUnit.toLowerCase() === 'piece') rawVol = 1;
+              const usedVol = qty * rawVol;
+
+              const slot = (iId && fundedInvMap.get(iId)) || (iName && fundedInvNameMap.get(iName));
+              if (slot) {
+                const converted = convertVolume(usedVol, rawUnit, slot.unit);
+                slot.remaining = Math.max(0, slot.remaining - converted);
+              }
+            });
+
+            // Recipe ingredients deduction
+            itemRecs.forEach((r: any) => {
+              const recId = Number(r.recipeId || r.id);
+              const portionUnits = typeof r.recipeUnits === 'number' ? r.recipeUnits : (parseFloat(r.recipeUnits) || 1);
+              const recipeDef = availableRecipes.find((ar: any) => Number(ar.id) === recId);
+              if (recipeDef && Array.isArray(recipeDef.ingredients)) {
+                const yieldVol = (recipeDef.yieldVolume && recipeDef.yieldVolume > 0) ? recipeDef.yieldVolume : 1;
+                const portionRatio = portionUnits / yieldVol;
+                recipeDef.ingredients.forEach((ring: any) => {
+                  const rInvId = Number(ring.inventoryItemId || ring.id);
+                  const rInvName = String(ring.ingredientName || ring.name || '').trim().toLowerCase();
+                  const rUnit = normalizeUnit(ring.unit || 'Kg');
+                  let rVol = (Number(ring.consumedUnits) || 0) * portionRatio;
+                  if (rVol <= 0 && rUnit.toLowerCase() === 'piece') rVol = 1;
+                  const usedVol = qty * rVol;
+
+                  const slot = (rInvId && fundedInvMap.get(rInvId)) || (rInvName && fundedInvNameMap.get(rInvName));
+                  if (slot) {
+                    const converted = convertVolume(usedVol, rUnit, slot.unit);
+                    slot.remaining = Math.max(0, slot.remaining - converted);
+                  }
+                });
+              }
+            });
+          });
+
+          // Check if all funded inventory items are exhausted
+          let totalRem = 0;
+          fundedInvMap.forEach(slot => { totalRem += slot.remaining; });
+          fundedInvNameMap.forEach(slot => { totalRem += slot.remaining; });
+          if (totalRem <= 0.001) {
+            isStockFinished = true;
+          }
+        } else if (hasFundedPackagings) {
+          matchedItems.forEach(oi => {
+            const fiId = Number(oi.foodItemId);
+            const qty = Number(oi.quantity) || 1;
+            const foodItem = foodItems.find((f: any) => Number(f.id) === fiId);
+            if (!foodItem) return;
+
+            let itemPkgs: any[] = [];
+            const hasVariants = Boolean(foodItem.variants && Array.isArray(foodItem.variants) && foodItem.variants.length > 0);
+            if (hasVariants) {
+              const oiVarName = String(oi.variantName || '').trim().toLowerCase();
+              let matchedVariant = oiVarName
+                ? foodItem.variants.find((v: any) => String(v.variantName || v.name || '').trim().toLowerCase() === oiVarName)
+                : null;
+              if (!matchedVariant && foodItem.variants.length === 1) matchedVariant = foodItem.variants[0];
+
+              if (matchedVariant) {
+                itemPkgs = (matchedVariant.packagings && matchedVariant.packagings.length > 0)
+                  ? matchedVariant.packagings
+                  : (matchedVariant.linkedPackagings || []);
+                if (itemPkgs.length === 0 && (matchedVariant.packagingItemId || matchedVariant.packagingItemName)) {
+                  itemPkgs = [{
+                    packagingItemId: matchedVariant.packagingItemId,
+                    packagingItemName: matchedVariant.packagingItemName,
+                    quantity: 1,
+                    unitType: 'Piece'
+                  }];
+                }
+              } else {
+                itemPkgs = foodItem.linkedPackagings || [];
+              }
+            } else {
+              itemPkgs = foodItem.linkedPackagings || [];
+            }
+
+            itemPkgs.forEach((pkg: any) => {
+              const pId = Number(pkg.packagingItemId || pkg.id);
+              const pName = String(pkg.packagingItemName || pkg.name || '').trim().toLowerCase();
+              const pQty = typeof pkg.quantity === 'number' ? pkg.quantity : (parseFloat(pkg.quantity) || 1);
+              const used = qty * pQty;
+
+              if (pId && fundedPkgMap.has(pId)) {
+                fundedPkgMap.set(pId, Math.max(0, (fundedPkgMap.get(pId) || 0) - used));
+              }
+              if (pName && fundedPkgNameMap.has(pName)) {
+                fundedPkgNameMap.set(pName, Math.max(0, (fundedPkgNameMap.get(pName) || 0) - used));
+              }
+            });
+          });
+
+          let totalPkgRem = 0;
+          fundedPkgMap.forEach(rem => { totalPkgRem += rem; });
+          fundedPkgNameMap.forEach(rem => { totalPkgRem += rem; });
+          if (totalPkgRem <= 0.001) {
+            isStockFinished = true;
+          }
+        }
+
         const fullOrderComm = (orderTotal * commRate) / 100;
         const fullOrderKitchenRevenue = Math.max(0, orderTotal - fullOrderComm);
 
@@ -822,11 +1061,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         });
       });
 
-      rawCaptured.sort((a, b) => {
-        const diff = (parseDateMs(a.createdAt) || 0) - (parseDateMs(b.createdAt) || 0);
-        return diff !== 0 ? diff : a.orderId - b.orderId;
-      });
-
       const totalInvestment = Number(plan.totalInvestment) || 0;
       let running = 0;
       let totalMatchedGross = 0;
@@ -845,18 +1079,23 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         };
       });
 
-      const totalKitchenRevenue = running;
-      const remainingToRecover = Math.max(0, totalInvestment - totalKitchenRevenue);
-      const profitAmount = Math.max(0, totalKitchenRevenue - totalInvestment);
-      const isInProfit = totalKitchenRevenue > totalInvestment;
-      const loaderPercent = totalInvestment > 0
-        ? Math.min(100, Math.round((totalKitchenRevenue / totalInvestment) * 100))
-        : (totalKitchenRevenue > 0 ? 100 : 0);
+      const isCompleted = plan.status === 'COMPLETED';
+      const totalKitchenRevenue = isCompleted ? Math.max(totalInvestment, running) : running;
+      const remainingToRecover = isCompleted ? 0 : Math.max(0, totalInvestment - totalKitchenRevenue);
+      const profitAmount = isCompleted
+        ? (plan.targetProfit > 0 ? plan.targetProfit : Math.max(0, totalKitchenRevenue - totalInvestment))
+        : Math.max(0, totalKitchenRevenue - totalInvestment);
+      const isInProfit = isCompleted ? true : totalKitchenRevenue > totalInvestment;
+      const loaderPercent = isCompleted
+        ? 100
+        : (totalInvestment > 0
+          ? Math.min(100, Math.round((totalKitchenRevenue / totalInvestment) * 100))
+          : (totalKitchenRevenue > 0 ? 100 : 0));
 
       map[plan.id] = {
         capturedOrders,
         totalKitchenRevenue,
-        totalMatchedGross,
+        totalMatchedGross: isCompleted ? Math.max(totalInvestment, totalMatchedGross) : totalMatchedGross,
         totalMatchedCommission,
         totalMatchedPlates,
         remainingToRecover,
@@ -867,7 +1106,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     });
 
     return map;
-  }, [plans, orders, deliveryApps, foodItems]);
+  }, [plans, orders, deliveryApps, foodItems, availableRecipes]);
 
   // ==========================================
   // REALIZED PROFIT ENGINE (BASED ON ORDERS)
@@ -983,19 +1222,196 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     }, 0);
   }, [filteredPlansForStats, planOrderStats, selectedPlatformFilter]);
 
-  // Auto-calculate packaging consumption and remaining units from live orders
+  // Helper to extract menu-linked consumption of packaging & inventory from captured orders
+  const calculatePlanConsumedStocks = useCallback(
+    (capturedOrders: CapturedOrderDetail[]) => {
+      const pkgUsedById = new Map<number, number>();
+      const pkgUsedByName = new Map<string, number>();
+
+      const invUsedById = new Map<number, { volume: number; unit: string }>();
+      const invUsedByName = new Map<string, { volume: number; unit: string }>();
+
+      capturedOrders.forEach(order => {
+        (order.matchedItems || []).forEach(oi => {
+          const fiId = Number(oi.foodItemId);
+          const qty = Number(oi.quantity) || 1;
+          if (!fiId || qty <= 0) return;
+
+          const foodItem = foodItems.find((f: any) => Number(f.id) === fiId);
+          if (!foodItem) return;
+
+          // Extract linked packaging, ingredients, and recipes
+          let itemPkgs: any[] = [];
+          let itemIngs: any[] = [];
+          let itemRecs: any[] = [];
+
+          const hasVariants = Boolean(foodItem.variants && Array.isArray(foodItem.variants) && foodItem.variants.length > 0);
+          if (hasVariants) {
+            const oiVarName = String(oi.variantName || '').trim().toLowerCase();
+            let matchedVariant: any = null;
+            if (oiVarName) {
+              matchedVariant = foodItem.variants.find((v: any) =>
+                String(v.variantName || v.name || '').trim().toLowerCase() === oiVarName
+              );
+            }
+            if (!matchedVariant && foodItem.variants.length === 1) {
+              matchedVariant = foodItem.variants[0];
+            }
+
+            if (matchedVariant) {
+              itemPkgs = (matchedVariant.packagings && matchedVariant.packagings.length > 0)
+                ? matchedVariant.packagings
+                : (matchedVariant.linkedPackagings || []);
+              if (itemPkgs.length === 0 && (matchedVariant.packagingItemId || matchedVariant.packagingItemName)) {
+                itemPkgs = [{
+                  packagingItemId: matchedVariant.packagingItemId,
+                  packagingItemName: matchedVariant.packagingItemName,
+                  quantity: 1,
+                  unitType: 'Piece'
+                }];
+              }
+              itemIngs = (matchedVariant.ingredients && matchedVariant.ingredients.length > 0)
+                ? matchedVariant.ingredients
+                : (matchedVariant.linkedIngredients || []);
+              itemRecs = (matchedVariant.linkedRecipes && matchedVariant.linkedRecipes.length > 0)
+                ? matchedVariant.linkedRecipes
+                : (matchedVariant.recipes || []);
+            } else {
+              itemPkgs = foodItem.linkedPackagings || [];
+              itemIngs = foodItem.linkedIngredients || [];
+              itemRecs = foodItem.linkedRecipes || [];
+            }
+          } else {
+            itemPkgs = foodItem.linkedPackagings || [];
+            itemIngs = foodItem.linkedIngredients || [];
+            itemRecs = foodItem.linkedRecipes || [];
+          }
+
+          // 1. Packaging
+          itemPkgs.forEach((pkg: any) => {
+            const pId = Number(pkg.packagingItemId || pkg.id);
+            const pName = String(pkg.packagingItemName || pkg.name || '').trim().toLowerCase();
+            const pQtyPerDish = typeof pkg.quantity === 'number' ? pkg.quantity : (parseFloat(pkg.quantity) || 1);
+            const used = qty * pQtyPerDish;
+
+            if (pId) {
+              pkgUsedById.set(pId, (pkgUsedById.get(pId) || 0) + used);
+            }
+            if (pName) {
+              pkgUsedByName.set(pName, (pkgUsedByName.get(pName) || 0) + used);
+            }
+          });
+
+          // 2. Direct Ingredients
+          itemIngs.forEach((ing: any) => {
+            const iId = Number(ing.inventoryItemId || ing.inventory_item_id || ing.itemId || ing.id);
+            const iName = String(ing.itemName || ing.name || '').trim().toLowerCase();
+            const rawUnit = normalizeUnit(ing.unitType || ing.unit || 'Kg');
+
+            let rawVol = (ing.unitSize !== undefined && ing.unitSize !== null && ing.unitSize !== '')
+              ? Number(ing.unitSize)
+              : (typeof ing.volume === 'number' ? ing.volume : (parseFloat(ing.volume) || 0));
+
+            if (rawVol <= 0 && rawUnit.toLowerCase() === 'piece') {
+              rawVol = 1;
+            }
+
+            const used = qty * rawVol;
+
+            if (iId) {
+              const current = invUsedById.get(iId);
+              if (!current) {
+                invUsedById.set(iId, { volume: used, unit: rawUnit });
+              } else {
+                const converted = convertVolume(used, rawUnit, current.unit);
+                invUsedById.set(iId, { volume: current.volume + converted, unit: current.unit });
+              }
+            }
+            if (iName) {
+              const current = invUsedByName.get(iName);
+              if (!current) {
+                invUsedByName.set(iName, { volume: used, unit: rawUnit });
+              } else {
+                const converted = convertVolume(used, rawUnit, current.unit);
+                invUsedByName.set(iName, { volume: current.volume + converted, unit: current.unit });
+              }
+            }
+          });
+
+          // 3. Recipe Ingredients
+          itemRecs.forEach((r: any) => {
+            const recId = Number(r.recipeId || r.id);
+            const portionUnits = typeof r.recipeUnits === 'number' ? r.recipeUnits : (parseFloat(r.recipeUnits) || 1);
+            const recipeDef = availableRecipes.find((ar: any) => Number(ar.id) === recId);
+            if (recipeDef && Array.isArray(recipeDef.ingredients)) {
+              const yieldVol = (recipeDef.yieldVolume && recipeDef.yieldVolume > 0) ? recipeDef.yieldVolume : 1;
+              const portionRatio = portionUnits / yieldVol;
+
+              recipeDef.ingredients.forEach((ring: any) => {
+                const rInvId = Number(ring.inventoryItemId || ring.id);
+                const rInvName = String(ring.ingredientName || ring.name || '').trim().toLowerCase();
+                const rUnit = normalizeUnit(ring.unit || 'Kg');
+                let rVol = (Number(ring.consumedUnits) || 0) * portionRatio;
+                if (rVol <= 0 && rUnit.toLowerCase() === 'piece') {
+                  rVol = 1;
+                }
+
+                const used = qty * rVol;
+
+                if (rInvId) {
+                  const current = invUsedById.get(rInvId);
+                  if (!current) {
+                    invUsedById.set(rInvId, { volume: used, unit: rUnit });
+                  } else {
+                    const converted = convertVolume(used, rUnit, current.unit);
+                    invUsedById.set(rInvId, { volume: current.volume + converted, unit: current.unit });
+                  }
+                }
+                if (rInvName) {
+                  const current = invUsedByName.get(rInvName);
+                  if (!current) {
+                    invUsedByName.set(rInvName, { volume: used, unit: rUnit });
+                  } else {
+                    const converted = convertVolume(used, rUnit, current.unit);
+                    invUsedByName.set(rInvName, { volume: current.volume + converted, unit: current.unit });
+                  }
+                }
+              });
+            }
+          });
+        });
+      });
+
+      return { pkgUsedById, pkgUsedByName, invUsedById, invUsedByName };
+    },
+    [foodItems, availableRecipes]
+  );
+
+  // Auto-calculate packaging consumption and remaining units from live orders matching menu links
   const getPlanPackagingBreakdown = useCallback((plan: InvestmentPlan) => {
     const orderInfo = planOrderStats[plan.id];
-    const platesSold = orderInfo ? (orderInfo.totalMatchedPlates || 0) : 0;
+    const capturedOrders = orderInfo ? (orderInfo.capturedOrders || []) : [];
+
+    const { pkgUsedById, pkgUsedByName } = calculatePlanConsumedStocks(capturedOrders);
 
     if (Array.isArray(plan.packagings) && plan.packagings.length > 0) {
       return plan.packagings.map((pkg: any, idx: number) => {
+        const pId = Number(pkg.packagingItemId);
+        const pName = String(pkg.name || '').trim().toLowerCase();
         const funded = Number(pkg.totalRequiredQuantity) || Number((pkg as any).quantity) || 0;
-        const ratePerPlate = Number(pkg.quantityPerPlate) > 0 ? Number(pkg.quantityPerPlate) : 1;
-        const consumed = Math.min(funded, Math.round(platesSold * ratePerPlate));
+
+        let consumed = 0;
+        if (pId && pkgUsedById.has(pId)) {
+          consumed = pkgUsedById.get(pId)!;
+        } else if (pName && pkgUsedByName.has(pName)) {
+          consumed = pkgUsedByName.get(pName)!;
+        }
+
+        consumed = Math.min(funded, Math.round(consumed));
         const remaining = Math.max(0, funded - consumed);
         return {
           id: pkg.packagingItemId || `${plan.id}-pkg-${idx}`,
+          packagingItemId: pkg.packagingItemId,
           name: pkg.name || 'Packaging Item',
           unit: pkg.unitType || 'Pcs',
           fundedQuantity: funded,
@@ -1011,11 +1427,22 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       const pkgRecords = plan.ownershipRecords.filter((r: any) => r.itemType === 'packaging');
       if (pkgRecords.length > 0) {
         return pkgRecords.map((r: any, idx: number) => {
+          const pId = Number(r.itemId);
+          const pName = String(r.itemName || '').trim().toLowerCase();
           const funded = Number(r.quantity) || 0;
-          const consumed = Math.min(funded, platesSold);
+
+          let consumed = 0;
+          if (pId && pkgUsedById.has(pId)) {
+            consumed = pkgUsedById.get(pId)!;
+          } else if (pName && pkgUsedByName.has(pName)) {
+            consumed = pkgUsedByName.get(pName)!;
+          }
+
+          consumed = Math.min(funded, Math.round(consumed));
           const remaining = Math.max(0, funded - consumed);
           return {
             id: r.itemId || `${plan.id}-ownpkg-${idx}`,
+            packagingItemId: r.itemId,
             name: r.itemName,
             unit: r.unit || 'Pcs',
             fundedQuantity: funded,
@@ -1029,25 +1456,34 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     }
 
     return [];
-  }, [planOrderStats]);
+  }, [planOrderStats, calculatePlanConsumedStocks]);
 
-  // Auto-calculate inventory consumption and remaining volume from live orders
+  // Auto-calculate inventory consumption and remaining volume from live orders matching menu links
   const getPlanInventoryBreakdown = useCallback((plan: InvestmentPlan) => {
     const orderInfo = planOrderStats[plan.id];
-    const platesSold = orderInfo ? (orderInfo.totalMatchedPlates || 0) : 0;
+    const capturedOrders = orderInfo ? (orderInfo.capturedOrders || []) : [];
+
+    const { invUsedById, invUsedByName } = calculatePlanConsumedStocks(capturedOrders);
 
     if (Array.isArray(plan.ingredients) && plan.ingredients.length > 0) {
       return plan.ingredients.map((ing: any, idx: number) => {
+        const iId = Number(ing.inventoryItemId);
+        const iName = String(ing.itemName || '').trim().toLowerCase();
         const funded = Number(ing.totalRequiredVolume) || Number((ing as any).volume) || 0;
-        const perPlate = Number(ing.volumePerPlate) > 0
-          ? Number(ing.volumePerPlate)
-          : (plan.targetPlates > 0 ? funded / plan.targetPlates : 0);
-        const consumed = perPlate > 0
-          ? Math.min(funded, Math.round(platesSold * perPlate * 100) / 100)
-          : 0;
+        const ingUnit = normalizeUnit(ing.unit || 'Kg');
+
+        let consumed = 0;
+        const usedObj = (iId && invUsedById.get(iId)) || (iName && invUsedByName.get(iName));
+        if (usedObj) {
+          consumed = convertVolume(usedObj.volume, usedObj.unit, ingUnit);
+        }
+
+        consumed = Math.min(funded, Math.round(consumed * 100) / 100);
         const remaining = Math.max(0, Math.round((funded - consumed) * 100) / 100);
+
         return {
           id: ing.inventoryItemId || `${plan.id}-ing-${idx}`,
+          inventoryItemId: ing.inventoryItemId,
           name: ing.itemName || 'Inventory Item',
           categoryName: ing.categoryName,
           unit: ing.unit || 'Kg',
@@ -1064,14 +1500,23 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       const invRecords = plan.ownershipRecords.filter((r: any) => r.itemType === 'inventory');
       if (invRecords.length > 0) {
         return invRecords.map((r: any, idx: number) => {
+          const iId = Number(r.itemId);
+          const iName = String(r.itemName || '').trim().toLowerCase();
           const funded = Number(r.quantity) || 0;
-          const perPlate = plan.targetPlates > 0 ? funded / plan.targetPlates : 0;
-          const consumed = perPlate > 0
-            ? Math.min(funded, Math.round(platesSold * perPlate * 100) / 100)
-            : 0;
+          const rUnit = normalizeUnit(r.unit || 'Kg');
+
+          let consumed = 0;
+          const usedObj = (iId && invUsedById.get(iId)) || (iName && invUsedByName.get(iName));
+          if (usedObj) {
+            consumed = convertVolume(usedObj.volume, usedObj.unit, rUnit);
+          }
+
+          consumed = Math.min(funded, Math.round(consumed * 100) / 100);
           const remaining = Math.max(0, Math.round((funded - consumed) * 100) / 100);
+
           return {
             id: r.itemId || `${plan.id}-owning-${idx}`,
+            inventoryItemId: r.itemId,
             name: r.itemName,
             unit: r.unit || 'Kg',
             fundedVolume: funded,
@@ -1085,7 +1530,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     }
 
     return [];
-  }, [planOrderStats]);
+  }, [planOrderStats, calculatePlanConsumedStocks]);
 
   // Daily velocity estimation
   const calculateDailyVelocity = (targetFoodItemIds: number[]): { velocityPerDay: number; estimatedDays: number } => {
