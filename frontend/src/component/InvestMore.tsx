@@ -1137,7 +1137,18 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
 
   // Aggregate stats per partner
   const partnerOverallStats = useMemo(() => {
-    const map: Record<string, { totalInvested: number; targetProfit: number; realizedProfit: number; percentReached: number; activePlansCount: number }> = {};
+    const map: Record<
+      string,
+      {
+        totalInvested: number;
+        targetProfit: number;
+        realizedProfit: number;
+        percentReached: number;
+        activePlansCount: number;
+        totalExtraReceived: number;
+        totalAmountReceived: number;
+      }
+    > = {};
 
     partners.forEach(partner => {
       const partnerPlans = plans.filter(p => p.partnerId === partner.id);
@@ -1146,6 +1157,20 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       const realizedProfit = partnerPlans.reduce((sum, p) => {
         const stat = planProfitStats[p.id];
         return sum + (stat ? stat.realizedProfit : 0);
+      }, 0);
+
+      const totalAmountReceived = partnerPlans.reduce((sum, p) => {
+        const extra = (p.extraAmount !== undefined && p.extraAmount > 0)
+          ? p.extraAmount
+          : Math.max(0, (p.amountReceived ?? 0) - p.totalInvestment);
+        return sum + (p.amountReceived !== undefined ? p.amountReceived : (p.totalInvestment + extra));
+      }, 0);
+
+      const totalExtraReceived = partnerPlans.reduce((sum, p) => {
+        const extra = (p.extraAmount !== undefined && p.extraAmount > 0)
+          ? p.extraAmount
+          : Math.max(0, (p.amountReceived ?? 0) - p.totalInvestment);
+        return sum + extra;
       }, 0);
 
       const percentReached = targetProfit > 0
@@ -1157,7 +1182,9 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         targetProfit,
         realizedProfit,
         percentReached,
-        activePlansCount: partnerPlans.filter(p => p.status === 'ACTIVE' || p.status === 'ONGOING').length
+        activePlansCount: partnerPlans.filter(p => p.status === 'ACTIVE' || p.status === 'ONGOING').length,
+        totalExtraReceived,
+        totalAmountReceived
       };
     });
 
@@ -2418,7 +2445,12 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     setEditPlanTitle(plan.planTitle || '');
     setEditPlanStatus((plan.status as any) || 'ONGOING');
     setEditPlanTotalInvestment(plan.totalInvestment || 0);
-    setEditPlanAmountReceived(plan.amountReceived !== undefined ? plan.amountReceived : plan.totalInvestment || 0);
+    const planExtra = (plan.extraAmount !== undefined && plan.extraAmount > 0)
+      ? plan.extraAmount
+      : Math.max(0, (plan.amountReceived ?? 0) - (plan.totalInvestment || 0));
+    setEditPlanAmountReceived(
+      plan.amountReceived !== undefined ? plan.amountReceived : ((plan.totalInvestment || 0) + planExtra)
+    );
     setEditPlanEstimatedDays(plan.estimatedDays || 1);
   };
 
@@ -3103,7 +3135,9 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                   targetProfit: 0,
                   realizedProfit: 0,
                   percentReached: 0,
-                  activePlansCount: 0
+                  activePlansCount: 0,
+                  totalExtraReceived: 0,
+                  totalAmountReceived: 0
                 };
                 const partnerPlans = plans.filter(p => p.partnerId === partner.id);
 
@@ -3153,11 +3187,21 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                       {/* Financials & Circular Progress Loader */}
                       <div className="pt-3 flex items-center justify-between gap-4">
                         <div className="space-y-2 flex-1">
-                          <div>
-                            <span className="text-xs text-zinc-400 uppercase tracking-wider block font-medium">Capital Invested</span>
-                            <span className="text-sm font-bold text-white font-mono">
-                              ₹{stat.totalInvested.toLocaleString('en-IN')}
-                            </span>
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <span className="text-xs text-zinc-400 uppercase tracking-wider block font-medium">Capital Invested</span>
+                              <span className="text-sm font-bold text-white font-mono">
+                                ₹{stat.totalInvested.toLocaleString('en-IN')}
+                              </span>
+                            </div>
+                            {stat.totalExtraReceived > 0 && (
+                              <div className="text-right">
+                                <span className="text-xs text-zinc-400 uppercase tracking-wider block font-medium">Extra Received</span>
+                                <span className="text-xs font-bold text-yellow-400 font-mono px-2 py-0.5 rounded-lg bg-black border border-yellow-400/40 inline-block">
+                                  +₹{stat.totalExtraReceived.toLocaleString('en-IN')}
+                                </span>
+                              </div>
+                            )}
                           </div>
 
                           <div className="grid grid-cols-2 gap-2 text-xs">
@@ -3202,6 +3246,9 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                               const pCreatedDate = p.createdAt
                                 ? new Date(p.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
                                 : 'N/A';
+                              const pExtra = (p.extraAmount !== undefined && p.extraAmount > 0)
+                                ? p.extraAmount
+                                : Math.max(0, (p.amountReceived ?? 0) - p.totalInvestment);
 
                               return (
                                 <div
@@ -3222,7 +3269,12 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                                         {p.planTitle}
                                       </span>
                                     </div>
-                                    <div className="flex items-center gap-1 flex-shrink-0 font-mono font-bold text-xs">
+                                    <div className="flex items-center gap-1.5 flex-shrink-0 font-mono font-bold text-xs">
+                                      {pExtra > 0 && (
+                                        <span className="text-[10px] text-yellow-400 bg-black border border-yellow-400/40 px-1.5 py-0.5 rounded font-mono font-bold">
+                                          +₹{pExtra.toLocaleString('en-IN')} Extra
+                                        </span>
+                                      )}
                                       <span className={pOrderStat.isInProfit ? 'text-yellow-400' : 'text-white'}>
                                         ₹{Math.round(pOrderStat.totalKitchenRevenue).toLocaleString('en-IN')}
                                       </span>
@@ -3322,6 +3374,9 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                   ? new Date(plan.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
                   : 'N/A';
                 const isCompleted = plan.status === 'COMPLETED';
+                const planExtra = (plan.extraAmount !== undefined && plan.extraAmount > 0)
+                  ? plan.extraAmount
+                  : Math.max(0, (plan.amountReceived ?? 0) - plan.totalInvestment);
 
                 return (
                   <div
@@ -3336,6 +3391,12 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                             <span className="text-xs px-2 py-0.5 rounded-lg bg-black text-yellow-400 border border-zinc-800 font-bold uppercase tracking-wider inline-block">
                               Partner: {plan.partnerName}
                             </span>
+                            {planExtra > 0 && (
+                              <span className="text-xs px-2 py-0.5 rounded-lg bg-black text-yellow-400 border border-yellow-400/50 font-mono font-bold inline-flex items-center gap-1 shadow-sm">
+                                <Coins className="w-3 h-3 text-yellow-400" />
+                                <span>Extra: +₹{planExtra.toLocaleString('en-IN')}</span>
+                              </span>
+                            )}
                             {/* Status Button (Ongoing / Completed) */}
                             <button
                               type="button"
@@ -3447,6 +3508,21 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                           </span>
                         </div>
                       </div>
+
+                      {/* Extra Amount Received Highlight Banner */}
+                      {planExtra > 0 && (
+                        <div className="mt-2.5 p-2.5 rounded-xl bg-black border border-yellow-400/40 flex items-center justify-between text-xs">
+                          <div className="flex items-center gap-2">
+                            <Coins className="w-3.5 h-3.5 text-yellow-400 flex-shrink-0" />
+                            <span className="text-zinc-300 font-sans text-xs">
+                              Extra Amount Received:
+                            </span>
+                          </div>
+                          <span className="font-mono font-bold text-yellow-400 text-xs">
+                            +₹{planExtra.toLocaleString('en-IN')} <span className="text-zinc-500 font-sans font-normal text-[11px]">(Advance Recorded)</span>
+                          </span>
+                        </div>
+                      )}
 
                       {/* Collapsible Dropdown: Inventories & Packaging Stocks (Closed by Default) */}
                       {(() => {
@@ -5131,22 +5207,58 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
               })()}
 
               {/* Partner Payment & Extra Recorded Strip */}
-              {(viewingPlanDetails.amountReceived !== undefined || viewingPlanDetails.extraAmount !== undefined) && (
-                <div className="p-3 bg-black border border-zinc-800 rounded-xl grid grid-cols-2 gap-3 text-xs">
-                  <div>
-                    <span className="text-zinc-400 text-xs uppercase block font-medium">Total Amount Received from Partner</span>
-                    <span className="font-bold text-yellow-400 font-mono text-sm mt-0.5 block">
-                      ₹{(viewingPlanDetails.amountReceived ?? viewingPlanDetails.totalInvestment).toLocaleString('en-IN')}
-                    </span>
+              {(() => {
+                const planExtra = (viewingPlanDetails.extraAmount !== undefined && viewingPlanDetails.extraAmount > 0)
+                  ? viewingPlanDetails.extraAmount
+                  : Math.max(0, (viewingPlanDetails.amountReceived ?? 0) - viewingPlanDetails.totalInvestment);
+                const amtReceived = viewingPlanDetails.amountReceived ?? (viewingPlanDetails.totalInvestment + planExtra);
+
+                return (
+                  <div className="p-3.5 bg-black border border-zinc-800 rounded-2xl space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between border-b border-zinc-900 pb-2">
+                      <span className="font-bold text-white uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                        <Coins className="w-3.5 h-3.5 text-yellow-400" />
+                        <span>Partner Payment & Extra Amount Record</span>
+                      </span>
+                      {planExtra > 0 ? (
+                        <span className="text-[11px] font-mono font-bold text-yellow-400 bg-yellow-400/10 border border-yellow-400/30 px-2 py-0.5 rounded">
+                          EXTRA AMOUNT RECORDED
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-mono text-zinc-400 bg-zinc-900 border border-zinc-800 px-2 py-0.5 rounded">
+                          EXACT PAYMENT
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-2.5 text-center">
+                      <div className="p-2.5 bg-zinc-950 border border-zinc-800 rounded-xl">
+                        <span className="text-zinc-500 uppercase text-[10px] block font-mono">Plan Total</span>
+                        <span className="font-bold text-white font-mono text-sm mt-0.5 block">
+                          ₹{viewingPlanDetails.totalInvestment.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      <div className="p-2.5 bg-zinc-950 border border-zinc-800 rounded-xl">
+                        <span className="text-zinc-500 uppercase text-[10px] block font-mono">Total Received</span>
+                        <span className="font-bold text-yellow-400 font-mono text-sm mt-0.5 block">
+                          ₹{amtReceived.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      <div className="p-2.5 bg-zinc-950 border border-zinc-800 rounded-xl">
+                        <span className="text-zinc-500 uppercase text-[10px] block font-mono">Extra Received</span>
+                        <span className={`font-bold font-mono text-sm mt-0.5 block ${planExtra > 0 ? 'text-yellow-400' : 'text-zinc-500'}`}>
+                          {planExtra > 0 ? `+₹${planExtra.toLocaleString('en-IN')}` : '₹0'}
+                        </span>
+                      </div>
+                    </div>
+                    {planExtra > 0 && (
+                      <p className="text-[11px] text-yellow-400 font-mono pt-1.5 border-t border-zinc-900 flex items-center gap-1.5">
+                        <Coins className="w-3.5 h-3.5 flex-shrink-0 text-yellow-400" />
+                        <span>Partner gave ₹{planExtra.toLocaleString('en-IN')} more than the investment plan. This extra amount is safely recorded as surplus credit.</span>
+                      </p>
+                    )}
                   </div>
-                  <div>
-                    <span className="text-zinc-400 text-xs uppercase block font-medium">Extra Amount Given (Surplus)</span>
-                    <span className="font-bold text-white font-mono text-sm mt-0.5 block">
-                      ₹{(viewingPlanDetails.extraAmount ?? 0).toLocaleString('en-IN')}
-                    </span>
-                  </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* Dishes & Variants Included */}
               {viewingPlanDetails.selectedItemNames && viewingPlanDetails.selectedItemNames.length > 0 && (
@@ -5380,12 +5492,40 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 </div>
               </div>
 
-              {/* Real-time extra preview */}
-              {editPlanAmountReceived > editPlanTotalInvestment && (
-                <div className="p-2.5 rounded-xl bg-black border border-yellow-400/30 text-xs font-mono text-yellow-400">
-                  Extra Amount Given by Partner: +₹{(editPlanAmountReceived - editPlanTotalInvestment).toLocaleString('en-IN')} (Recorded as advance)
-                </div>
-              )}
+              {/* Extra Amount Received in Edit Modal */}
+              {(() => {
+                const liveExtra = Math.max(0, editPlanAmountReceived - editPlanTotalInvestment);
+                const recordedExtra = (editingPlan.extraAmount !== undefined && editingPlan.extraAmount > 0)
+                  ? editingPlan.extraAmount
+                  : Math.max(0, (editingPlan.amountReceived ?? 0) - editingPlan.totalInvestment);
+
+                if (liveExtra > 0) {
+                  return (
+                    <div className="p-3 rounded-xl bg-black border border-yellow-400/40 space-y-1 animate-fade-in">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
+                          <Coins className="w-3.5 h-3.5 text-yellow-400" />
+                          <span>Extra Amount Received (Surplus)</span>
+                        </span>
+                        <span className="font-bold text-yellow-400 font-mono text-sm">
+                          +₹{liveExtra.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-zinc-400 font-mono">
+                        Partner has given ₹{liveExtra.toLocaleString('en-IN')} more than the investment plan. This extra amount is recorded as partner advance credit.
+                      </p>
+                    </div>
+                  );
+                } else if (recordedExtra > 0 && editPlanAmountReceived === editPlanTotalInvestment) {
+                  return (
+                    <div className="p-2.5 rounded-xl bg-black border border-zinc-800 flex items-center justify-between text-xs font-mono">
+                      <span className="text-zinc-400 font-sans text-xs">Previously Recorded Extra Amount:</span>
+                      <span className="font-bold text-yellow-400">+₹{recordedExtra.toLocaleString('en-IN')}</span>
+                    </div>
+                  );
+                }
+                return null;
+              })()}
 
               {/* Auto-Calculated Inventories & Packaging Stocks Breakdown */}
               {(() => {
