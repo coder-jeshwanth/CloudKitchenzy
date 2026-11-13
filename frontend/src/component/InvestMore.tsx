@@ -2460,25 +2460,14 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           METRICS SUMMARY STRIP (5 CARDS)
       ========================================== */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5">
-        {/* Card 1: Total Partners with Platform Dropdown & Partner Dropdown */}
+        {/* Card 1: Total Partners with Partner Dropdown */}
         <div className="p-4 bg-zinc-950 border border-zinc-800 rounded-2xl relative overflow-hidden group hover:border-zinc-700 transition flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Total Partners</span>
-              {/* Platform Dropdown in place of icon */}
-              <select
-                value={selectedPlatformFilter}
-                onChange={e => setSelectedPlatformFilter(e.target.value)}
-                className="bg-black border border-zinc-800 text-[11px] text-yellow-400 font-bold rounded-lg px-2 py-1 focus:outline-none focus:border-yellow-400 cursor-pointer max-w-[110px] truncate"
-                title="Filter metrics by platform"
-              >
-                <option value="all" className="bg-zinc-950 text-white">All Platforms</option>
-                {distinctPlatforms.map(plat => (
-                  <option key={plat} value={plat} className="bg-zinc-950 text-white">
-                    {plat}
-                  </option>
-                ))}
-              </select>
+              <div className="p-1.5 rounded-lg bg-zinc-900 text-yellow-400 border border-zinc-800">
+                <Users className="w-4 h-4" />
+              </div>
             </div>
             <div className="mt-2">
               <span className="text-2xl font-bold text-white font-mono">{partners.length}</span>
@@ -2548,19 +2537,31 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           </div>
         </div>
 
-        {/* Card 5: Total Payout (NEW) */}
+        {/* Card 5: Total Payout with Platform Dropdown */}
         <div className="p-4 bg-zinc-950 border border-zinc-800 rounded-2xl relative overflow-hidden group hover:border-zinc-700 transition flex flex-col justify-between">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Total Payout</span>
-            <div className="p-1.5 rounded-lg bg-zinc-900 text-yellow-400 border border-zinc-800">
-              <Coins className="w-4 h-4" />
-            </div>
+            <select
+              value={selectedPlatformFilter}
+              onChange={e => setSelectedPlatformFilter(e.target.value)}
+              className="bg-black border border-zinc-800 text-[11px] text-yellow-400 font-bold rounded-lg px-2 py-1 focus:outline-none focus:border-yellow-400 cursor-pointer max-w-[120px] truncate"
+              title="Filter payout by platform"
+            >
+              <option value="all" className="bg-zinc-950 text-white">All Platforms</option>
+              {distinctPlatforms.map(plat => (
+                <option key={plat} value={plat} className="bg-zinc-950 text-white">
+                  {plat}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="mt-2">
             <span className="text-2xl font-bold text-yellow-400 font-mono">
               ₹{Math.round(statsTotalPayout).toLocaleString('en-IN')}
             </span>
-            <div className="text-xs text-zinc-400 mt-1 font-mono">Kitchen Live Payout</div>
+            <div className="text-xs text-zinc-400 mt-1 font-mono">
+              {selectedPlatformFilter !== 'all' ? `${selectedPlatformFilter} Payout` : 'Kitchen Live Payout'}
+            </div>
           </div>
         </div>
       </div>
