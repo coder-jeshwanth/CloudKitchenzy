@@ -561,36 +561,53 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
 
       // Sync Investment Plans from Backend
       if (Array.isArray(remotePlans)) {
-        const mappedPlans: InvestmentPlan[] = remotePlans.map(p => ({
-          id: String(p.id),
-          partnerId: String(p.partnerId),
-          partnerName: p.partnerName,
-          partnerPhoto: p.partnerPhoto || undefined,
-          planTitle: p.planTitle,
-          investmentMode: (p.investmentMode as any) || 'food_item',
-          selectedCategoryIds: Array.isArray(p.selectedCategoryIds) ? p.selectedCategoryIds.map(Number) : [],
-          selectedFoodItemIds: Array.isArray(p.selectedFoodItemIds) ? p.selectedFoodItemIds.map(Number) : [],
-          selectedVariantKeys: Array.isArray(p.selectedVariantKeys) ? p.selectedVariantKeys : [],
-          selectedVariantNames: Array.isArray(p.selectedVariantNames) ? p.selectedVariantNames : [],
-          selectedItemNames: Array.isArray(p.selectedItemNames) ? p.selectedItemNames : [],
-          targetPlates: Number(p.targetPlates) || 1,
-          totalInvestment: Number(p.totalInvestment) || 0,
-          projectedRevenue: Number(p.projectedRevenue) || 0,
-          targetProfit: Number(p.targetProfit) || 0,
-          roiPercentage: Number(p.roiPercentage) || 0,
-          estimatedDays: Number(p.estimatedDays) || 1,
-          dailySalesVelocity: Number(p.dailySalesVelocity) || 1,
-          ingredients: Array.isArray(p.ingredients) ? p.ingredients : [],
-          packagings: Array.isArray(p.packagings) ? p.packagings : [],
-          stockFunded: p.stockFunded !== false,
-          stockFundedAt: p.stockFundedAt || undefined,
-          inventoryAlreadyInDb: p.inventoryAlreadyInDb,
-          inventoryAddedDate: p.inventoryAddedDate || undefined,
-          packagingAlreadyInDb: p.packagingAlreadyInDb,
-          packagingAddedDate: p.packagingAddedDate || undefined,
-          status: p.status || 'ACTIVE',
-          createdAt: p.createdAt || new Date().toISOString()
-        }));
+        const mappedPlans: InvestmentPlan[] = remotePlans.map(p => {
+          const totInv = Number(p.totalInvestment) || 0;
+          const amtRecv = (p.amountReceived !== undefined && p.amountReceived !== null)
+            ? Number(p.amountReceived)
+            : ((p.amount_received !== undefined && p.amount_received !== null) ? Number(p.amount_received) : undefined);
+          const extAmt = (p.extraAmount !== undefined && p.extraAmount !== null)
+            ? Number(p.extraAmount)
+            : ((p.extra_amount !== undefined && p.extra_amount !== null) ? Number(p.extra_amount) : undefined);
+
+          const finalExtra = extAmt !== undefined ? extAmt : (amtRecv !== undefined ? Math.max(0, amtRecv - totInv) : 0);
+          const finalAmtRecv = amtRecv !== undefined ? amtRecv : (totInv + finalExtra);
+
+          return {
+            id: String(p.id),
+            partnerId: String(p.partnerId),
+            partnerName: p.partnerName,
+            partnerPhoto: p.partnerPhoto || undefined,
+            planTitle: p.planTitle,
+            investmentMode: (p.investmentMode as any) || 'food_item',
+            selectedCategoryIds: Array.isArray(p.selectedCategoryIds) ? p.selectedCategoryIds.map(Number) : [],
+            selectedFoodItemIds: Array.isArray(p.selectedFoodItemIds) ? p.selectedFoodItemIds.map(Number) : [],
+            selectedVariantKeys: Array.isArray(p.selectedVariantKeys) ? p.selectedVariantKeys : [],
+            selectedVariantNames: Array.isArray(p.selectedVariantNames) ? p.selectedVariantNames : [],
+            selectedItemNames: Array.isArray(p.selectedItemNames) ? p.selectedItemNames : [],
+            targetPlates: Number(p.targetPlates) || 1,
+            totalInvestment: totInv,
+            amountReceived: finalAmtRecv,
+            extraAmount: finalExtra,
+            remainingPackaging: p.remainingPackaging || p.remaining_packaging || undefined,
+            projectedRevenue: Number(p.projectedRevenue) || 0,
+            targetProfit: Number(p.targetProfit) || 0,
+            roiPercentage: Number(p.roiPercentage) || 0,
+            estimatedDays: Number(p.estimatedDays) || 1,
+            dailySalesVelocity: Number(p.dailySalesVelocity) || 1,
+            ingredients: Array.isArray(p.ingredients) ? p.ingredients : [],
+            packagings: Array.isArray(p.packagings) ? p.packagings : [],
+            stockFunded: p.stockFunded !== false,
+            stockFundedAt: p.stockFundedAt || undefined,
+            inventoryAlreadyInDb: p.inventoryAlreadyInDb,
+            inventoryAddedDate: p.inventoryAddedDate || undefined,
+            packagingAlreadyInDb: p.packagingAlreadyInDb,
+            packagingAddedDate: p.packagingAddedDate || undefined,
+            status: p.status || 'ACTIVE',
+            completedAt: p.completedAt || p.completed_at || undefined,
+            createdAt: p.createdAt || new Date().toISOString()
+          };
+        });
         setPlans(mappedPlans);
         saveStoredPlans(mappedPlans);
       }
@@ -2444,13 +2461,15 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     setEditingPlan(plan);
     setEditPlanTitle(plan.planTitle || '');
     setEditPlanStatus((plan.status as any) || 'ONGOING');
-    setEditPlanTotalInvestment(plan.totalInvestment || 0);
+    const totInv = Number(plan.totalInvestment) || 0;
+    setEditPlanTotalInvestment(totInv);
     const planExtra = (plan.extraAmount !== undefined && plan.extraAmount > 0)
-      ? plan.extraAmount
-      : Math.max(0, (plan.amountReceived ?? 0) - (plan.totalInvestment || 0));
-    setEditPlanAmountReceived(
-      plan.amountReceived !== undefined ? plan.amountReceived : ((plan.totalInvestment || 0) + planExtra)
-    );
+      ? Number(plan.extraAmount)
+      : Math.max(0, (Number(plan.amountReceived) || 0) - totInv);
+    const initialAmtRecv = (plan.amountReceived !== undefined && plan.amountReceived !== null)
+      ? Number(plan.amountReceived)
+      : (totInv + planExtra);
+    setEditPlanAmountReceived(initialAmtRecv);
     setEditPlanEstimatedDays(plan.estimatedDays || 1);
   };
 
@@ -2469,8 +2488,9 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
 
     try {
       const numericId = Number(editingPlan.id);
+      let backendPlan: any = null;
       if (!isNaN(numericId) && numericId > 0) {
-        await updateInvestmentPlan(numericId, {
+        backendPlan = await updateInvestmentPlan(numericId, {
           planTitle: editPlanTitle.trim(),
           status: editPlanStatus,
           totalInvestment: editPlanTotalInvestment,
@@ -2479,7 +2499,21 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           targetPlates: editingPlan.targetPlates || 1,
           estimatedDays: editPlanEstimatedDays,
           remainingPackaging: calculatedRemaining
-        } as any).catch(err => console.warn('Backend update error, saving locally:', err));
+        } as any).catch(err => {
+          console.warn('Backend update error, saving locally:', err);
+          return null;
+        });
+      }
+
+      let resolvedAmt = editPlanAmountReceived;
+      let resolvedExtra = extra;
+      if (backendPlan) {
+        if (backendPlan.amountReceived !== undefined && backendPlan.amountReceived !== null) {
+          resolvedAmt = Number(backendPlan.amountReceived);
+        }
+        if (backendPlan.extraAmount !== undefined && backendPlan.extraAmount !== null) {
+          resolvedExtra = Number(backendPlan.extraAmount);
+        }
       }
 
       const updated = plans.map(p => {
@@ -2489,8 +2523,8 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
             planTitle: editPlanTitle.trim(),
             status: editPlanStatus as any,
             totalInvestment: editPlanTotalInvestment,
-            amountReceived: editPlanAmountReceived,
-            extraAmount: extra,
+            amountReceived: resolvedAmt,
+            extraAmount: resolvedExtra,
             remainingPackaging: calculatedRemaining
           };
         }
@@ -5462,7 +5496,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-semibold text-zinc-400 mb-1 uppercase tracking-wider text-xs">
                     Total Plan Investment (₹) *
@@ -5490,14 +5524,29 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                     className="w-full bg-black border border-yellow-400/50 text-yellow-400 font-mono font-bold rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-yellow-400"
                   />
                 </div>
+
+                <div>
+                  <label className="block font-semibold text-zinc-400 mb-1 uppercase tracking-wider text-xs">
+                    Extra Amount (₹)
+                  </label>
+                  <div className="w-full bg-zinc-950 border border-zinc-800 text-yellow-400 font-mono font-bold rounded-xl px-3 py-2 text-xs flex items-center justify-between min-h-[38px]">
+                    <span>
+                      {editPlanAmountReceived > editPlanTotalInvestment
+                        ? `+₹${(editPlanAmountReceived - editPlanTotalInvestment).toLocaleString('en-IN')}`
+                        : '₹0'}
+                    </span>
+                    {editPlanAmountReceived > editPlanTotalInvestment && (
+                      <span className="text-[10px] bg-yellow-400/10 text-yellow-400 px-1.5 py-0.5 rounded border border-yellow-400/20 uppercase font-sans">
+                        Surplus
+                      </span>
+                    )}
+                  </div>
+                </div>
               </div>
 
               {/* Extra Amount Received in Edit Modal */}
               {(() => {
                 const liveExtra = Math.max(0, editPlanAmountReceived - editPlanTotalInvestment);
-                const recordedExtra = (editingPlan.extraAmount !== undefined && editingPlan.extraAmount > 0)
-                  ? editingPlan.extraAmount
-                  : Math.max(0, (editingPlan.amountReceived ?? 0) - editingPlan.totalInvestment);
 
                 if (liveExtra > 0) {
                   return (
@@ -5505,22 +5554,15 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-semibold text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
                           <Coins className="w-3.5 h-3.5 text-yellow-400" />
-                          <span>Extra Amount Received (Surplus)</span>
+                          <span>Extra Amount Given by Partner (Surplus)</span>
                         </span>
                         <span className="font-bold text-yellow-400 font-mono text-sm">
                           +₹{liveExtra.toLocaleString('en-IN')}
                         </span>
                       </div>
                       <p className="text-[11px] text-zinc-400 font-mono">
-                        Partner has given ₹{liveExtra.toLocaleString('en-IN')} more than the investment plan. This extra amount is recorded as partner advance credit.
+                        Partner has given ₹{liveExtra.toLocaleString('en-IN')} more than the investment plan. This extra amount is recorded in DB as extra_amount (partner credit/advance).
                       </p>
-                    </div>
-                  );
-                } else if (recordedExtra > 0 && editPlanAmountReceived === editPlanTotalInvestment) {
-                  return (
-                    <div className="p-2.5 rounded-xl bg-black border border-zinc-800 flex items-center justify-between text-xs font-mono">
-                      <span className="text-zinc-400 font-sans text-xs">Previously Recorded Extra Amount:</span>
-                      <span className="font-bold text-yellow-400">+₹{recordedExtra.toLocaleString('en-IN')}</span>
                     </div>
                   );
                 }
