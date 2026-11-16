@@ -30,8 +30,16 @@ import {
   fetchMenuCategories,
   fetchAllFoodItems,
   fetchDeliveryApps,
-  fetchPackagingAll
+  fetchPackagingAll,
+  fetchCategoriesAndItems,
+  fetchAllIncomingInventory,
+  fetchRecipes
 } from '../apiConfig';
+import {
+  calculatePlatformProfit,
+  calculateVolumeCost,
+  calculateStandardUnitRate
+} from './Menu';
 import { EditOrderDateTimeModal } from './EditOrderDateTimeModal';
 
 export interface PackagingCoverItem {
@@ -64,6 +72,28 @@ interface ChannelPrice {
   profitAmount?: number;
 }
 
+interface InventoryOption {
+  id: number;
+  name: string;
+  category?: string;
+  unit: string;
+  costPerUnit: number;
+}
+
+interface PackagingOption {
+  id: number;
+  name: string;
+  unitType?: string;
+  pricePerPiece: number;
+}
+
+interface RecipeOption {
+  id: number;
+  name: string;
+  unit?: string;
+  cost: number;
+}
+
 interface FoodItemVariant {
   id?: number;
   name: string;
@@ -71,8 +101,10 @@ interface FoodItemVariant {
   prices?: { [key: string]: number | string };
   channelPrices?: ChannelPrice[];
   packagingCost?: number;
+  packagingItemId?: number;
   ingredients?: any[];
   packagings?: any[];
+  linkedRecipes?: any[];
 }
 
 interface FoodItem {
@@ -89,6 +121,7 @@ interface FoodItem {
   variants?: FoodItemVariant[];
   linkedIngredients?: any[];
   linkedPackagings?: any[];
+  linkedRecipes?: any[];
   conditions?: { name: string; percentage: number }[];
 }
 
@@ -206,6 +239,9 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
   const [foodItems, setFoodItems] = useState<FoodItem[]>([]);
   const [deliveryApps, setDeliveryApps] = useState<DeliveryApp[]>([]);
   const [isLoadingMenu, setIsLoadingMenu] = useState<boolean>(false);
+  const [inventoryOptions, setInventoryOptions] = useState<InventoryOption[]>([]);
+  const [packagingOptions, setPackagingOptions] = useState<PackagingOption[]>([]);
+  const [recipeOptions, setRecipeOptions] = useState<RecipeOption[]>([]);
 
   // State: POS Selection & Filters
   const [selectedCategory, setSelectedCategory] = useState<number | 'ALL'>('ALL');
@@ -528,14 +564,39 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
   const loadMenuData = async () => {
     try {
       setIsLoadingMenu(true);
-      const [catData, itemData, appData, pkgData] = await Promise.all([
+      const [
+        catData,
+        itemData,
+        appData,
+        pkgData,
+        invCatsData,
+        incomingData,
+        recipesData
+      ] = await Promise.all([
         fetchMenuCategories().catch(() => []),
         fetchAllFoodItems().catch(() => []),
         fetchDeliveryApps().catch(() => []),
-        fetchPackagingAll().catch(() => [])
+        fetchPackagingAll().catch(() => []),
+        fetchCategoriesAndItems().catch(() => []),
+        fetchAllIncomingInventory().catch(() => []),
+        fetchRecipes().catch(() => [])
       ]);
+
+      // Set Categories
       setCategories(Array.isArray(catData) ? catData : []);
-      setPackagingCovers(Array.isArray(pkgData) ? pkgData : []);
+
+      // Set Packaging Covers & Options
+      const pkgs = Array.isArray(pkgData) ? pkgData : [];
+      setPackagingCovers(pkgs);
+      const mappedPkgOptions: PackagingOption[] = pkgs.map((p: any) => ({
+        id: p.id,
+        name: p.name,
+        unitType: p.unitType || 'Piece',
+        pricePerPiece: Number(p.pricePerPiece) || 0
+      }));
+      setPackagingOptions(mappedPkgOptions);
+
+      // Set Delivery Apps
       const apps: DeliveryApp[] = (Array.isArray(appData) ? appData : []).map((a: any) => ({
         ...a,
         imageUrl: a.imageUrl || a.logoUrl || ''
@@ -550,6 +611,46 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
         });
       }
 
+      // Map Inventory Options with latest incoming standard rate
+      const flatInvOptions: InventoryOption[] = [];
+      const incomingList = Array.isArray(incomingData) ? incomingData : [];
+      (Array.isArray(invCatsData) ? invCatsData : []).forEach((cat: any) => {
+        if (cat.items && Array.isArray(cat.items)) {
+          cat.items.forEach((item: any) => {
+            const txs = incomingList.filter((tx: any) => tx.itemId === item.id);
+            let costPerUnit = 40;
+            let unitType = 'Kg';
+
+            if (txs.length > 0) {
+              const sorted = [...txs].sort((a: any, b: any) => b.id - a.id);
+              const latest = sorted[0];
+              const rateInfo = calculateStandardUnitRate(latest.unitSize, latest.unitType, latest.amount);
+              costPerUnit = rateInfo.rate > 0 ? rateInfo.rate : (latest.amount / (latest.unitSize || 1));
+              unitType = rateInfo.stdUnit || latest.unitType || 'Kg';
+            }
+
+            flatInvOptions.push({
+              id: item.id,
+              name: item.name,
+              category: cat.name,
+              unit: unitType,
+              costPerUnit: costPerUnit
+            });
+          });
+        }
+      });
+      setInventoryOptions(flatInvOptions);
+
+      // Map Recipes Options
+      const mappedRecipeOptions: RecipeOption[] = (Array.isArray(recipesData) ? recipesData : []).map((r: any) => ({
+        id: r.id,
+        name: r.name,
+        unit: r.unit || 'kg',
+        cost: Number(r.cost) || 0
+      }));
+      setRecipeOptions(mappedRecipeOptions);
+
+      // Normalize Food Items
       const normalizedItems: FoodItem[] = (Array.isArray(itemData) ? itemData : []).map((item: any) => {
         const isVar = Boolean(item.isVariant && item.variants && item.variants.length > 0);
         const mappedVariants: FoodItemVariant[] = (item.variants || []).map((v: any) => {
@@ -574,8 +675,10 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
             prices: vPrices,
             channelPrices: v.channelPrices || [],
             packagingCost: v.packagingCost,
+            packagingItemId: v.packagingItemId || (v.packagingItem ? v.packagingItem.id : undefined),
             ingredients: v.ingredients || [],
-            packagings: varPkgs
+            packagings: varPkgs,
+            linkedRecipes: v.linkedRecipes || v.recipes || []
           };
         });
 
@@ -588,6 +691,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
           channelPrices: item.channelPrices || [],
           linkedIngredients: item.linkedIngredients || [],
           linkedPackagings: item.linkedPackagings || [],
+          linkedRecipes: item.linkedRecipes || [],
           conditions: item.conditions || []
         };
       });
@@ -767,63 +871,139 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
     return !isNaN(baseP) && baseP > 0 ? baseP : 0;
   };
 
-  // Helper: Calculate profit for item or variant under specific mode
+  // Helper: Calculate current profit for item or variant under specific mode
   const getItemProfitForMode = (item: FoodItem, mode: string, variant?: FoodItemVariant): number => {
-    const modeKey = mode.toLowerCase();
+    const modeKey = (mode || selectedOrderMode || 'offline').toLowerCase().trim();
+    const isOffline = modeKey === 'offline';
 
+    // If item is variant and no specific variant is given, use lowest price variant
     if (!variant && item.isVariant && item.variants && item.variants.length > 0) {
       const sorted = [...item.variants].sort((a, b) => getItemPriceForMode(item, mode, a) - getItemPriceForMode(item, mode, b));
       return getItemProfitForMode(item, mode, sorted[0]);
     }
 
-    // 1. Check if channelPrices has stored profitAmount
-    if (variant && variant.channelPrices && variant.channelPrices.length > 0) {
-      const cp = variant.channelPrices.find(p => p.channelName.toLowerCase() === modeKey);
-      if (cp && typeof cp.profitAmount === 'number') {
-        return cp.profitAmount;
-      }
-      const offCp = variant.channelPrices.find(p => p.channelName.toLowerCase() === 'offline');
-      if (offCp && typeof offCp.profitAmount === 'number') {
-        return offCp.profitAmount;
-      }
-    } else if (item.channelPrices && item.channelPrices.length > 0) {
-      const cp = item.channelPrices.find(p => p.channelName.toLowerCase() === modeKey);
-      if (cp && typeof cp.profitAmount === 'number') {
-        return cp.profitAmount;
-      }
-      const offCp = item.channelPrices.find(p => p.channelName.toLowerCase() === 'offline');
-      if (offCp && typeof offCp.profitAmount === 'number') {
-        return offCp.profitAmount;
-      }
-    }
-
-    // 2. Dynamic Profit Calculation
     const price = getItemPriceForMode(item, mode, variant);
     if (price <= 0) return 0;
 
+    const app = deliveryApps.find(a => a.name.toLowerCase().trim() === modeKey);
+    const comm = isOffline ? 0 : (app ? Number(app.commission) || 0 : 20);
+
+    // Dynamic Current Cost Calculation from ingredients, packaging, and recipes
     let baseRawCost = 0;
+
     if (variant) {
-      const ingCost = (variant.ingredients || []).reduce((acc: number, ing: any) => acc + (ing.amount || 0), 0);
-      const pkgCost = variant.packagingCost || 0;
-      baseRawCost = ingCost + pkgCost;
+      // Variant Ingredients
+      let vIngCost = 0;
+      (variant.ingredients || []).forEach((ing: any) => {
+        const invId = Number(ing.inventoryItemId || ing.id || ing.inventory_item_id);
+        const opt = inventoryOptions.find(o => o.id === invId);
+        if (opt) {
+          const vol = ing.unitSize !== undefined && ing.unitSize !== null ? ing.unitSize : (ing.volume ?? 0);
+          const unit = ing.unitType || ing.unit || 'Kg';
+          vIngCost += calculateVolumeCost(vol, unit, opt.costPerUnit, opt.unit);
+        } else {
+          vIngCost += Number(ing.amount) || 0;
+        }
+      });
+
+      // Variant Packaging
+      let vPkgCost = 0;
+      const varPkgs = (variant.packagings && variant.packagings.length > 0)
+        ? variant.packagings
+        : (variant.packagingCost ? [{ cost: variant.packagingCost }] : []);
+
+      varPkgs.forEach((pkg: any) => {
+        const pkgId = Number(pkg.packagingItemId || pkg.id || pkg.packaging_item_id);
+        const opt = packagingOptions.find(o => o.id === pkgId);
+        const qty = typeof pkg.quantity === 'number' ? pkg.quantity : (parseFloat(pkg.quantity as any) || 1);
+        const rate = opt ? (Number(opt.pricePerPiece) || 0) : (Number(pkg.pricePerPiece || pkg.cost) || 0);
+        vPkgCost += qty * rate;
+      });
+      if (vPkgCost === 0 && variant.packagingCost) {
+        vPkgCost = Number(variant.packagingCost) || 0;
+      }
+
+      // Variant Recipes
+      let vRecCost = 0;
+      (variant.linkedRecipes || (variant as any).recipes || []).forEach((r: any) => {
+        const rId = Number(r.recipeId || r.id);
+        const rec = recipeOptions.find(o => o.id === rId);
+        const rate = rec ? (Number(rec.cost) || 0) : (Number(r.cost) || 0);
+        const units = typeof r.recipeUnits === 'number' ? r.recipeUnits : (parseFloat(r.recipeUnits as any) || 1.0);
+        vRecCost += units * rate;
+      });
+
+      baseRawCost = vIngCost + vPkgCost + vRecCost;
     } else {
-      const ingCost = (item.linkedIngredients || []).reduce((acc: number, ing: any) => acc + (ing.amount || 0), 0);
-      const pkgCost = (item.linkedPackagings || []).reduce((acc: number, pkg: any) => acc + (pkg.cost || 0), 0);
-      baseRawCost = ingCost + pkgCost;
+      // Non-variant Ingredients
+      let ingCost = 0;
+      (item.linkedIngredients || []).forEach((ing: any) => {
+        const invId = Number(ing.inventoryItemId || ing.id || ing.inventory_item_id);
+        const opt = inventoryOptions.find(o => o.id === invId);
+        if (opt) {
+          const vol = ing.unitSize !== undefined && ing.unitSize !== null ? ing.unitSize : (ing.volume ?? 0);
+          const unit = ing.unitType || ing.unit || 'Kg';
+          ingCost += calculateVolumeCost(vol, unit, opt.costPerUnit, opt.unit);
+        } else {
+          ingCost += Number(ing.amount) || 0;
+        }
+      });
+
+      // Non-variant Packaging
+      let pkgCost = 0;
+      (item.linkedPackagings || []).forEach((pkg: any) => {
+        const pkgId = Number(pkg.packagingItemId || pkg.id || pkg.packaging_item_id);
+        const opt = packagingOptions.find(o => o.id === pkgId);
+        const qty = typeof pkg.quantity === 'number' ? pkg.quantity : (parseFloat(pkg.quantity as any) || 1);
+        const rate = opt ? (Number(opt.pricePerPiece) || 0) : (Number(pkg.pricePerPiece || pkg.cost) || 0);
+        pkgCost += qty * rate;
+      });
+
+      // Non-variant Recipes
+      let recCost = 0;
+      (item.linkedRecipes || []).forEach((r: any) => {
+        const rId = Number(r.recipeId || r.id);
+        const rec = recipeOptions.find(o => o.id === rId);
+        const rate = rec ? (Number(rec.cost) || 0) : (Number(r.cost) || 0);
+        const units = typeof r.recipeUnits === 'number' ? r.recipeUnits : (parseFloat(r.recipeUnits as any) || 1.0);
+        recCost += units * rate;
+      });
+
+      baseRawCost = ingCost + pkgCost + recCost;
     }
 
     const totalMarkupPercent = (item.conditions || []).reduce((acc: number, c: any) => acc + (Number(c.percentage) || 0), 0);
     const targetBaseCost = Math.round(baseRawCost * (1 + totalMarkupPercent / 100));
 
-    if (modeKey === 'offline') {
-      return Math.round((price - targetBaseCost) * 100) / 100;
-    } else {
-      const app = deliveryApps.find(a => a.name.toLowerCase() === modeKey);
-      const commission = app ? app.commission : 20;
-      const cut = price * (commission / 100);
-      const netPayout = price - cut;
-      return Math.round((netPayout - targetBaseCost) * 100) / 100;
+    // If dynamic target base cost is calculated, compute current live profit matching Menu
+    if (targetBaseCost > 0) {
+      return calculatePlatformProfit(price, targetBaseCost, comm);
     }
+
+    // Fallback: Check if channelPrices has stored profitAmount
+    if (variant && variant.channelPrices && variant.channelPrices.length > 0) {
+      const cp = variant.channelPrices.find(p => p.channelName.toLowerCase() === modeKey);
+      if (cp && typeof cp.profitAmount === 'number' && cp.profitAmount > 0) {
+        return cp.profitAmount;
+      }
+      const offCp = variant.channelPrices.find(p => p.channelName.toLowerCase() === 'offline');
+      if (offCp && typeof offCp.profitAmount === 'number' && offCp.profitAmount > 0) {
+        return offCp.profitAmount;
+      }
+    } else if (item.channelPrices && item.channelPrices.length > 0) {
+      const cp = item.channelPrices.find(p => p.channelName.toLowerCase() === modeKey);
+      if (cp && typeof cp.profitAmount === 'number' && cp.profitAmount > 0) {
+        return cp.profitAmount;
+      }
+      const offCp = item.channelPrices.find(p => p.channelName.toLowerCase() === 'offline');
+      if (offCp && typeof offCp.profitAmount === 'number' && offCp.profitAmount > 0) {
+        return offCp.profitAmount;
+      }
+    }
+
+    // Default fallback to net payout
+    const cut = price * (comm / 100);
+    return Math.round((price - cut) * 100) / 100;
   };
 
   // When selectedOrderMode changes, recalculate cart items prices and profits
@@ -854,7 +1034,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
       };
     });
     setCartItems(updated);
-  }, [selectedOrderMode]);
+  }, [selectedOrderMode, foodItems, inventoryOptions, packagingOptions, recipeOptions]);
 
   // Cart operations
   const handleAddToCart = (item: FoodItem) => {
