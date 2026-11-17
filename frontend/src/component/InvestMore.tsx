@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import {
   fetchAllFoodItems,
+  fetchInvestFoodItems,
   fetchMenuCategories,
   fetchCategoriesAndItems,
   fetchAllIncomingInventory,
@@ -354,6 +355,14 @@ const getVariantKey = (foodItemId: number, variantId?: number | string, variantN
   return `${foodItemId}_${variantId || variantName || 'default'}`;
 };
 
+// Check if a food item belongs to a specific category
+const itemMatchesCategory = (item: any, catId: number): boolean => {
+  if (Array.isArray(item.categoryIds) && item.categoryIds.some((cid: any) => Number(cid) === Number(catId))) return true;
+  if (item.categoryId !== undefined && item.categoryId !== null && Number(item.categoryId) === Number(catId)) return true;
+  if (Array.isArray(item.categories) && item.categories.some((c: any) => Number(c.id || c) === Number(catId))) return true;
+  return false;
+};
+
 // Variant price helper
 const getVariantPrice = (variant: any, item: any): number => {
   if (variant.channelPrices && Array.isArray(variant.channelPrices) && variant.channelPrices.length > 0) {
@@ -531,7 +540,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         remoteOwnership
       ] = await Promise.all([
         fetchMenuCategories().catch(() => []),
-        fetchAllFoodItems().catch(() => []),
+        fetchInvestFoodItems().catch(() => fetchAllFoodItems().catch(() => [])),
         fetchCategoriesAndItems().catch(() => []),
         fetchAllIncomingInventory().catch(() => []),
         fetchPackagingAll().catch(() => []),
@@ -745,6 +754,9 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         if (fi.categoryId !== undefined && fi.categoryId !== null) {
           catIds.push(Number(fi.categoryId));
         }
+        if (Array.isArray(fi.categories)) {
+          fi.categories.forEach((c: any) => catIds.push(Number(c.id || c)));
+        }
         foodItemCategoryMap.set(Number(fi.id), catIds);
       }
     });
@@ -754,6 +766,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       const planCompletedMs = plan.completedAt ? parseDateMs(plan.completedAt) : NaN;
       const selectedCatSet = new Set((plan.selectedCategoryIds || []).map(Number));
       const selectedItemSet = new Set((plan.selectedFoodItemIds || []).map(Number));
+      const selectedNamesSet = new Set((plan.selectedItemNames || []).map(n => String(n).trim().toLowerCase()));
       const variantKeys = plan.selectedVariantKeys || [];
       const variantNames = plan.selectedVariantNames || [];
 
@@ -867,9 +880,20 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         let matchedPlates = 0;
 
         order.items.forEach((oi: any) => {
-          const fiId = Number(oi.foodItemId);
+          const rawFiId = Number(oi.foodItemId);
+          const oiName = String(oi.foodItemName || (oi as any).name || '').trim().toLowerCase();
+          const matchedFoodByName = oiName ? foodItems.find((f: any) => String(f.name || '').trim().toLowerCase() === oiName) : null;
+          const fiId = !isNaN(rawFiId) && rawFiId > 0 ? rawFiId : (matchedFoodByName ? Number(matchedFoodByName.id) : 0);
           const fiCatIds = foodItemCategoryMap.get(fiId) || [];
-          const isItemSelected = selectedItemSet.has(fiId) || (selectedItemSet.size === 0 && fiCatIds.some(cid => selectedCatSet.has(cid)));
+
+          const isItemSelected =
+            (fiId > 0 && selectedItemSet.has(fiId)) ||
+            (oiName && (
+              selectedNamesSet.has(oiName) ||
+              (matchedFoodByName && selectedItemSet.has(Number(matchedFoodByName.id)))
+            )) ||
+            (selectedItemSet.size === 0 && fiCatIds.some(cid => selectedCatSet.has(cid)));
+
           if (!isItemSelected) return;
 
           let isVariantMatch = true;
@@ -897,7 +921,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
 
           matchedItems.push({
             foodItemId: fiId,
-            foodItemName: oi.foodItemName || 'Food Item',
+            foodItemName: oi.foodItemName || oi.name || matchedFoodByName?.name || 'Food Item',
             variantName: oi.variantName,
             quantity: qty,
             grossAmount: scaledGross,
@@ -1277,11 +1301,14 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
 
       capturedOrders.forEach(order => {
         (order.matchedItems || []).forEach(oi => {
-          const fiId = Number(oi.foodItemId);
+          const rawFiId = Number(oi.foodItemId);
+          const oiName = String(oi.foodItemName || (oi as any).name || '').trim().toLowerCase();
+          const matchedFoodByName = oiName ? foodItems.find((f: any) => String(f.name || '').trim().toLowerCase() === oiName) : null;
+          const fiId = !isNaN(rawFiId) && rawFiId > 0 ? rawFiId : (matchedFoodByName ? Number(matchedFoodByName.id) : 0);
           const qty = Number(oi.quantity) || 1;
-          if (!fiId || qty <= 0) return;
+          if ((!fiId && !matchedFoodByName) || qty <= 0) return;
 
-          const foodItem = foodItems.find((f: any) => Number(f.id) === fiId);
+          const foodItem = (fiId > 0 ? foodItems.find((f: any) => Number(f.id) === fiId) : null) || matchedFoodByName;
           if (!foodItem) return;
 
           // Extract linked packaging, ingredients, and recipes
@@ -1994,7 +2021,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   // HANDLERS: CATEGORY, FOOD ITEM & VARIANT SELECTION
   // ==========================================
   const handleToggleCategory = (catId: number) => {
-    const catItems = foodItems.filter(item => (item.categoryIds || []).includes(catId));
+    const catItems = foodItems.filter(item => itemMatchesCategory(item, catId));
     const catItemIds = catItems.map(item => item.id);
     const allCatItemsSelected = catItemIds.length > 0 && catItemIds.every(id => investSelectedFoodItemIds.includes(id));
 
@@ -2053,7 +2080,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     if (catId) {
       setTimeout(() => {
         setInvestSelectedCategoryIds(prev => {
-          const catItemIds = foodItems.filter(i => (i.categoryIds || []).includes(catId)).map(i => i.id);
+          const catItemIds = foodItems.filter(i => itemMatchesCategory(i, catId)).map(i => i.id);
           const allCatSelected = catItemIds.length > 0 && catItemIds.every(id =>
             (id === itemId ? !investSelectedFoodItemIds.includes(itemId) : investSelectedFoodItemIds.includes(id))
           );
@@ -2086,7 +2113,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     if (catId) {
       setTimeout(() => {
         setInvestSelectedCategoryIds(prev => {
-          const catItemIds = foodItems.filter(i => (i.categoryIds || []).includes(catId)).map(i => i.id);
+          const catItemIds = foodItems.filter(i => itemMatchesCategory(i, catId)).map(i => i.id);
           const allCatSelected = catItemIds.length > 0 && catItemIds.every(id => investSelectedFoodItemIds.includes(id));
           return allCatSelected ? Array.from(new Set([...prev, catId])) : prev.filter(id => id !== catId);
         });
@@ -2458,19 +2485,20 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   };
 
   const openEditPlanModal = (plan: InvestmentPlan) => {
-    setEditingPlan(plan);
-    setEditPlanTitle(plan.planTitle || '');
-    setEditPlanStatus((plan.status as any) || 'ONGOING');
-    const totInv = Number(plan.totalInvestment) || 0;
+    const freshPlan = plans.find(p => String(p.id) === String(plan.id)) || plan;
+    setEditingPlan(freshPlan);
+    setEditPlanTitle(freshPlan.planTitle || '');
+    setEditPlanStatus((freshPlan.status as any) || 'ONGOING');
+    const totInv = Number(freshPlan.totalInvestment) || 0;
     setEditPlanTotalInvestment(totInv);
-    const planExtra = (plan.extraAmount !== undefined && plan.extraAmount > 0)
-      ? Number(plan.extraAmount)
-      : Math.max(0, (Number(plan.amountReceived) || 0) - totInv);
-    const initialAmtRecv = (plan.amountReceived !== undefined && plan.amountReceived !== null)
-      ? Number(plan.amountReceived)
+    const planExtra = (freshPlan.extraAmount !== undefined && freshPlan.extraAmount !== null && Number(freshPlan.extraAmount) > 0)
+      ? Number(freshPlan.extraAmount)
+      : Math.max(0, (Number(freshPlan.amountReceived) || 0) - totInv);
+    const initialAmtRecv = (freshPlan.amountReceived !== undefined && freshPlan.amountReceived !== null && Number(freshPlan.amountReceived) > 0)
+      ? Number(freshPlan.amountReceived)
       : (totInv + planExtra);
     setEditPlanAmountReceived(initialAmtRecv);
-    setEditPlanEstimatedDays(plan.estimatedDays || 1);
+    setEditPlanEstimatedDays(freshPlan.estimatedDays || 1);
   };
 
   const handleSavePlanEdit = async (e: React.FormEvent) => {
@@ -2518,7 +2546,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
 
       const updated = plans.map(p => {
         if (p.id === editingPlan.id) {
-          return {
+          const updatedPlan = {
             ...p,
             planTitle: editPlanTitle.trim(),
             status: editPlanStatus as any,
@@ -2527,6 +2555,10 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
             extraAmount: resolvedExtra,
             remainingPackaging: calculatedRemaining
           };
+          if (viewingPlanDetails && String(viewingPlanDetails.id) === String(p.id)) {
+            setViewingPlanDetails(updatedPlan);
+          }
+          return updatedPlan;
         }
         return p;
       });
@@ -4516,9 +4548,9 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                   {/* Category Sections Accordion / List */}
                   <div className="space-y-4">
                     {categories.map(cat => {
-                      const catItems = foodItems.filter(i => (i.categoryIds || []).includes(cat.id));
+                      const catItems = foodItems.filter(i => itemMatchesCategory(i, cat.id));
                       const filteredCatItems = catItems.filter(i => {
-                        const matchItem = i.name.toLowerCase().includes(investSearchTerm.toLowerCase());
+                        const matchItem = (i.name || '').toLowerCase().includes(investSearchTerm.toLowerCase());
                         const matchVar = (i.variants || []).some((v: any) =>
                           (v.variantName || '').toLowerCase().includes(investSearchTerm.toLowerCase())
                         );
@@ -4682,6 +4714,198 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                         </div>
                       );
                     })}
+
+                    {/* Uncategorized / Other Dishes if any exist in the database */}
+                    {(() => {
+                      const uncatItems = foodItems.filter(i => !categories.some(cat => itemMatchesCategory(i, cat.id)));
+                      if (uncatItems.length === 0) return null;
+                      const filteredUncatItems = uncatItems.filter(i => {
+                        const matchItem = (i.name || '').toLowerCase().includes(investSearchTerm.toLowerCase());
+                        const matchVar = (i.variants || []).some((v: any) =>
+                          (v.variantName || '').toLowerCase().includes(investSearchTerm.toLowerCase())
+                        );
+                        return matchItem || matchVar;
+                      });
+                      if (filteredUncatItems.length === 0 && investSearchTerm) return null;
+
+                      const selectedCount = uncatItems.filter(i => investSelectedFoodItemIds.includes(i.id)).length;
+                      const allSelected = uncatItems.length > 0 && selectedCount === uncatItems.length;
+                      const someSelected = selectedCount > 0 && !allSelected;
+
+                      const handleToggleAllUncat = () => {
+                        const uncatItemIds = uncatItems.map(i => i.id);
+                        if (allSelected) {
+                          const uncatVarKeys: string[] = [];
+                          uncatItems.forEach(item => {
+                            (item.variants || []).forEach((v: any) => {
+                              uncatVarKeys.push(getVariantKey(item.id, v.id, v.variantName));
+                            });
+                          });
+                          setInvestSelectedFoodItemIds(prev => prev.filter(id => !uncatItemIds.includes(id)));
+                          setInvestSelectedVariantKeys(prev => prev.filter(k => !uncatVarKeys.includes(k)));
+                        } else {
+                          const newVarKeys: string[] = [];
+                          uncatItems.forEach(item => {
+                            (item.variants || []).forEach((v: any) => {
+                              newVarKeys.push(getVariantKey(item.id, v.id, v.variantName));
+                            });
+                          });
+                          setInvestSelectedFoodItemIds(prev => Array.from(new Set([...prev, ...uncatItemIds])));
+                          setInvestSelectedVariantKeys(prev => Array.from(new Set([...prev, ...newVarKeys])));
+                        }
+                      };
+
+                      return (
+                        <div key="uncat_all_dishes" className="p-3.5 bg-zinc-900/40 border border-zinc-900 rounded-xl space-y-3">
+                          {/* Header with Checkbox */}
+                          <div className="flex items-center justify-between pb-2 border-b border-zinc-900">
+                            <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                              <button
+                                type="button"
+                                onClick={handleToggleAllUncat}
+                                className="p-0.5 text-yellow-400 focus:outline-none cursor-pointer"
+                              >
+                                {allSelected ? (
+                                  <CheckSquare className="w-4 h-4 text-yellow-400" />
+                                ) : someSelected ? (
+                                  <MinusSquare className="w-4 h-4 text-yellow-400" />
+                                ) : (
+                                  <Square className="w-4 h-4 text-zinc-600" />
+                                )}
+                              </button>
+                              <span className="font-bold text-white text-xs">Other Menu Dishes</span>
+                            </label>
+
+                            <span className="text-[11px] text-zinc-500 font-mono">
+                              {selectedCount} / {uncatItems.length} selected
+                            </span>
+                          </div>
+
+                          {/* Items Grid for this Category */}
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {filteredUncatItems.map(item => {
+                              const isChecked = investSelectedFoodItemIds.includes(item.id);
+                              const hasVariants = Boolean(item.variants && Array.isArray(item.variants) && item.variants.length > 0);
+                              const isExpanded = expandedVariantItemIds.includes(item.id) || (hasVariants && isChecked);
+                              const defaultPrice = item.price || (item.channelPrices?.[0]?.price || 120);
+
+                              const itemVariants = (item.variants || []) as any[];
+                              const selectedVarCount = itemVariants.filter(v => {
+                                const vKey = getVariantKey(item.id, v.id, v.variantName);
+                                return investSelectedVariantKeys.includes(vKey);
+                              }).length;
+
+                              return (
+                                <div
+                                  key={item.id}
+                                  className={`rounded-xl border transition flex flex-col justify-between overflow-hidden ${
+                                    isChecked
+                                      ? 'bg-yellow-400/5 border-yellow-400/40 shadow-sm'
+                                      : 'bg-zinc-900/70 border-zinc-800/80 hover:border-zinc-700'
+                                  }`}
+                                >
+                                  {/* Main Dish Row */}
+                                  <div className="p-3 flex items-center justify-between gap-3">
+                                    <div
+                                      onClick={() => handleToggleFoodItem(item.id)}
+                                      className="flex items-center gap-2.5 cursor-pointer flex-1 min-w-0"
+                                    >
+                                      {isChecked ? (
+                                        <CheckSquare className="w-4 h-4 text-yellow-400 flex-shrink-0" />
+                                      ) : (
+                                        <Square className="w-4 h-4 text-zinc-600 flex-shrink-0" />
+                                      )}
+                                      <div className="truncate flex-1">
+                                        <span className="font-bold block truncate text-white">{item.name}</span>
+                                        {!hasVariants ? (
+                                          <span className="text-[10px] text-zinc-400 font-mono">
+                                            ₹{defaultPrice} / plate
+                                          </span>
+                                        ) : (
+                                          <div className="flex items-center gap-1.5 mt-0.5">
+                                            <span className="text-[10px] bg-yellow-400/10 text-yellow-400 border border-yellow-400/20 px-1.5 py-0.2 rounded font-semibold">
+                                              {itemVariants.length} Variants
+                                            </span>
+                                            {selectedVarCount > 0 && (
+                                              <span className="text-[10px] text-emerald-400 font-mono">
+                                                ({selectedVarCount} selected)
+                                              </span>
+                                            )}
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    {/* Expand/Collapse Variants Chevron */}
+                                    {hasVariants && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => toggleExpandVariant(item.id, e)}
+                                        className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800/60 transition cursor-pointer flex items-center gap-1"
+                                        title={isExpanded ? 'Collapse variants' : 'Expand variants'}
+                                      >
+                                        <span className="text-[10px] font-medium text-zinc-500">Variants</span>
+                                        {isExpanded ? (
+                                          <ChevronUp className="w-4 h-4 text-yellow-400" />
+                                        ) : (
+                                          <ChevronDown className="w-4 h-4 text-zinc-400" />
+                                        )}
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  {/* Expandable Variants Sub-List */}
+                                  {hasVariants && isExpanded && (
+                                    <div className="border-t border-zinc-800/80 bg-zinc-950/70 p-2.5 space-y-2">
+                                      <div className="flex items-center justify-between text-[10px] font-semibold text-zinc-400 uppercase tracking-wider px-1">
+                                        <span>Select Particular Variant(s):</span>
+                                        <span className="text-zinc-500 font-mono">
+                                          {selectedVarCount} of {itemVariants.length} active
+                                        </span>
+                                      </div>
+
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                        {itemVariants.map((v: any) => {
+                                          const vKey = getVariantKey(item.id, v.id, v.variantName);
+                                          const isVarChecked = investSelectedVariantKeys.includes(vKey);
+                                          const vPrice = getVariantPrice(v, item);
+
+                                          return (
+                                            <div
+                                              key={vKey}
+                                              onClick={() => handleToggleVariant(item.id, v)}
+                                              className={`p-2 rounded-lg border cursor-pointer transition flex items-center justify-between gap-2 ${
+                                                isVarChecked
+                                                  ? 'bg-yellow-400/10 border-yellow-400/50 text-yellow-400'
+                                                  : 'bg-zinc-900/60 border-zinc-800/60 text-zinc-300 hover:border-zinc-700'
+                                              }`}
+                                            >
+                                              <div className="flex items-center gap-2 truncate">
+                                                {isVarChecked ? (
+                                                  <CheckSquare className="w-3.5 h-3.5 text-yellow-400 flex-shrink-0" />
+                                                ) : (
+                                                  <Square className="w-3.5 h-3.5 text-zinc-600 flex-shrink-0" />
+                                                )}
+                                                <span className="font-semibold text-xs text-white truncate">
+                                                  {v.variantName}
+                                                </span>
+                                              </div>
+                                              <span className="font-mono text-xs font-bold text-yellow-400 flex-shrink-0">
+                                                ₹{vPrice}
+                                              </span>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               )}

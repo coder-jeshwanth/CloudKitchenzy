@@ -106,4 +106,12 @@ public class InvestController {
     public ResponseEntity<ApiResponse> deleteStockOwnership(@PathVariable Long id) {
         return ResponseEntity.ok(investService.deleteStockOwnership(id));
     }
+
+    // -------------------------------------------------------------
+    // FOOD ITEMS FOR INVEST ENDPOINT
+    // -------------------------------------------------------------
+    @GetMapping({"/food-items", "/foodItems"})
+    public ResponseEntity<List<FoodItemResponse>> getFoodItemsForInvest() {
+        return ResponseEntity.ok(investService.getFoodItemsForInvest());
+    }
 }

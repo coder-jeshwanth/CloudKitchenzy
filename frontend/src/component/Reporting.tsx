@@ -260,6 +260,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
   // ================= MINUTE REPORT STATES (CLOCK VISUALIZATION) =================
   const [minSelectedYear, setMinSelectedYear] = useState<string>('ALL');
   const [minSelectedMonth, setMinSelectedMonth] = useState<string>('ALL');
+  const [minSelectedDay, setMinSelectedDay] = useState<string>('ALL');
   const [minDateFilter, setMinDateFilter] = useState<string>('all');
   const [minFromDate, setMinFromDate] = useState<string>(todayStr);
   const [minToDate, setMinToDate] = useState<string>(todayStr);
@@ -2514,6 +2515,30 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
         if (plat.toLowerCase() !== minSelectedPlatform.toLowerCase()) return false;
       }
 
+      // Filter Day of Week if selected (All Days, Weekdays, Weekends, Monday..Sunday)
+      if (minSelectedDay !== 'ALL') {
+        const dayOfWeek = d.getDay(); // 0 = Sunday, 1 = Monday, ..., 6 = Saturday
+        if (minSelectedDay === 'weekdays') {
+          if (dayOfWeek < 1 || dayOfWeek > 5) return false;
+        } else if (minSelectedDay === 'weekends') {
+          if (dayOfWeek !== 0 && dayOfWeek !== 6) return false;
+        } else if (minSelectedDay === 'monday') {
+          if (dayOfWeek !== 1) return false;
+        } else if (minSelectedDay === 'tuesday') {
+          if (dayOfWeek !== 2) return false;
+        } else if (minSelectedDay === 'wednesday') {
+          if (dayOfWeek !== 3) return false;
+        } else if (minSelectedDay === 'thursday') {
+          if (dayOfWeek !== 4) return false;
+        } else if (minSelectedDay === 'friday') {
+          if (dayOfWeek !== 5) return false;
+        } else if (minSelectedDay === 'saturday') {
+          if (dayOfWeek !== 6) return false;
+        } else if (minSelectedDay === 'sunday') {
+          if (dayOfWeek !== 0) return false;
+        }
+      }
+
       const oDateStr = getDateStr(d);
 
       if (minDateFilter === 'today') {
@@ -2554,7 +2579,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
 
       return true;
     });
-  }, [orders, minDateFilter, minFromDate, minToDate, minSelectedYear, minSelectedMonth, minSelectedPlatform, todayStr, yesterdayStr]);
+  }, [orders, minDateFilter, minFromDate, minToDate, minSelectedYear, minSelectedMonth, minSelectedDay, minSelectedPlatform, todayStr, yesterdayStr]);
 
   interface MinuteStat {
     minute: number; // 0 to 59
@@ -6790,6 +6815,11 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-yellow-400/20 text-yellow-400 border border-yellow-400/30">
                         Clock Visualization
                       </span>
+                      {minSelectedDay !== 'ALL' && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-yellow-400 text-black border border-yellow-400 capitalize">
+                          {minSelectedDay === 'weekdays' ? 'Weekdays' : minSelectedDay === 'weekends' ? 'Weekends' : minSelectedDay}
+                        </span>
+                      )}
                     </h2>
                     <p className="text-xs text-zinc-400">
                       Pinpoint the exact minute (:00 to :59) orders flood into your kitchen across all operating hours
@@ -6879,6 +6909,32 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
                 </select>
               </div>
 
+              {/* Select Day Dropdown */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wide">Select Day:</span>
+                <select
+                  value={minSelectedDay}
+                  onChange={(e) => {
+                    setMinSelectedDay(e.target.value);
+                    if (e.target.value !== 'ALL' && (minDateFilter === 'today' || minDateFilter === 'yesterday')) {
+                      setMinDateFilter('all');
+                    }
+                  }}
+                  className="bg-zinc-900 hover:bg-zinc-800 text-zinc-100 text-xs font-semibold py-2 px-3 rounded-xl border border-zinc-800 focus:outline-none focus:border-yellow-400/50 cursor-pointer"
+                >
+                  <option value="ALL">All Days</option>
+                  <option value="weekdays">Weekdays</option>
+                  <option value="weekends">Weekends</option>
+                  <option value="monday">Monday</option>
+                  <option value="tuesday">Tuesday</option>
+                  <option value="wednesday">Wednesday</option>
+                  <option value="thursday">Thursday</option>
+                  <option value="friday">Friday</option>
+                  <option value="saturday">Saturday</option>
+                  <option value="sunday">Sunday</option>
+                </select>
+              </div>
+
               {/* Delivery Platform Dropdown */}
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wide">Platform:</span>
@@ -6913,6 +6969,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
                       if (df.key !== 'all' && df.key !== 'custom') {
                         setMinSelectedYear('ALL');
                         setMinSelectedMonth('ALL');
+                        setMinSelectedDay('ALL');
                       }
                     }}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${

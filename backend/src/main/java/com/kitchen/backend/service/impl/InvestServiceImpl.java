@@ -5,6 +5,7 @@ import com.kitchen.backend.entity.*;
 import com.kitchen.backend.repository.*;
 import com.kitchen.backend.service.InvestService;
 import com.kitchen.backend.service.KitchenContextService;
+import com.kitchen.backend.service.MenuService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -29,6 +30,9 @@ public class InvestServiceImpl implements InvestService {
 
     @Autowired
     private InvestStockOwnershipRepository ownershipRepository;
+
+    @Autowired
+    private MenuService menuService;
 
     @Autowired
     private KitchenContextService kitchenContextService;
@@ -488,5 +492,11 @@ public class InvestServiceImpl implements InvestService {
                 return null;
             }
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<FoodItemResponse> getFoodItemsForInvest() {
+        return menuService.getAllFoodItems();
     }
 }

@@ -26,4 +26,7 @@ public interface InvestService {
     List<InvestStockOwnershipResponse> getAllStockOwnership();
     List<InvestStockOwnershipResponse> getStockOwnershipByPartnerId(Long partnerId);
     ApiResponse deleteStockOwnership(Long id);
+
+    // Food Items for Investment Module
+    List<FoodItemResponse> getFoodItemsForInvest();
 }

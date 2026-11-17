@@ -1696,6 +1696,21 @@ export const deleteInvestStockOwnership = async (id: number | string): Promise<a
   return data;
 };
 
+/**
+ * Fetches all food items specifically for the Invest module.
+ */
+export const fetchInvestFoodItems = async (): Promise<any[]> => {
+  const response = await fetch(`${BASE_URL}/api/admin/invest/food-items`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json().catch(() => []);
+  if (!response.ok) {
+    throw new Error((data && data.message) || 'Failed to fetch food items for invest');
+  }
+  return Array.isArray(data) ? data : [];
+};
+
 
 
 
