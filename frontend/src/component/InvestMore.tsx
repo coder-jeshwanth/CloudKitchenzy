@@ -432,6 +432,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   const [viewingPlanDetails, setViewingPlanDetails] = useState<InvestmentPlan | null>(null);
   const [viewingPlanOrders, setViewingPlanOrders] = useState<InvestmentPlan | null>(null);
   const [detailModalPlatformFilter, setDetailModalPlatformFilter] = useState<string>('all');
+  const [planOrdersByPlanId, setPlanOrdersByPlanId] = useState<Record<string, any[]>>({});
 
   // Edit Plan Modal State
   const [editingPlan, setEditingPlan] = useState<InvestmentPlan | null>(null);
@@ -621,6 +622,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         });
         setPlans(mappedPlans);
         saveStoredPlans(mappedPlans);
+        loadAllPlanOrders(mappedPlans);
       }
 
       // Sync Stock Ownership from Backend
@@ -699,9 +701,41 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     }
   };
 
+  const loadAllPlanOrders = useCallback(async (currentPlans: InvestmentPlan[]) => {
+    if (!Array.isArray(currentPlans) || currentPlans.length === 0) return;
+    try {
+      const results = await Promise.all(
+        currentPlans.map(async p => {
+          try {
+            const ords = await fetchPlanOrders(p.id);
+            return { planId: String(p.id), orders: Array.isArray(ords) ? ords : [] };
+          } catch {
+            return { planId: String(p.id), orders: [] };
+          }
+        })
+      );
+      setPlanOrdersByPlanId(prev => {
+        const next = { ...prev };
+        results.forEach(r => {
+          next[r.planId] = r.orders;
+        });
+        return next;
+      });
+    } catch (e) {
+      console.warn('Error loading all plan orders:', e);
+    }
+  }, []);
+
   useEffect(() => {
     loadCoreData();
   }, []);
+
+  // Sync plan orders when plans change
+  useEffect(() => {
+    if (plans.length > 0) {
+      loadAllPlanOrders(plans);
+    }
+  }, [plans.length, loadAllPlanOrders]);
 
   // Live sync orders for active plan modal (details, edit, or orders view)
   const activeModalPlanId = viewingPlanOrders?.id || viewingPlanDetails?.id || editingPlan?.id;
@@ -709,15 +743,21 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     if (!activeModalPlanId) return;
     fetchPlanOrders(activeModalPlanId)
       .then(planOrders => {
-        if (Array.isArray(planOrders) && planOrders.length > 0) {
-          setOrders(prev => {
-            const existingIds = new Set(prev.map(o => String(o.id)));
-            const newOrders = planOrders.filter(o => !existingIds.has(String(o.id)));
-            if (newOrders.length > 0) {
-              return [...prev, ...newOrders];
-            }
-            return prev;
-          });
+        if (Array.isArray(planOrders)) {
+          setPlanOrdersByPlanId(prev => ({
+            ...prev,
+            [String(activeModalPlanId)]: planOrders
+          }));
+          if (planOrders.length > 0) {
+            setOrders(prev => {
+              const existingIds = new Set(prev.map(o => String(o.id)));
+              const newOrders = planOrders.filter(o => !existingIds.has(String(o.id)));
+              if (newOrders.length > 0) {
+                return [...prev, ...newOrders];
+              }
+              return prev;
+            });
+          }
         }
       })
       .catch(() => {});
@@ -726,6 +766,13 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   // Parse ISO / Space-separated timestamps safely
   const parseDateMs = (dateStr?: string | null): number => {
     if (!dateStr) return NaN;
+    if (typeof dateStr !== 'string') {
+      try {
+        return new Date(dateStr as any).getTime();
+      } catch {
+        return NaN;
+      }
+    }
     const normalized = dateStr.includes(' ') && !dateStr.includes('T')
       ? dateStr.replace(' ', 'T')
       : dateStr;
@@ -864,11 +911,15 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         }
       }
 
+      const planSpecificOrders = planOrdersByPlanId[String(plan.id)];
+      const isUsingPlanSpecificOrders = Array.isArray(planSpecificOrders) && planSpecificOrders.length > 0;
+      const targetOrderPool = isUsingPlanSpecificOrders ? planSpecificOrders : orders;
+
       const rawCaptured: CapturedOrderDetail[] = [];
       let isStockFinished = false;
 
       // Chronological processing of live orders
-      const sortedOrders = [...orders]
+      const sortedOrders = [...targetOrderPool]
         .filter(order => {
           const statusUpper = String(order.status || '').toUpperCase();
           return statusUpper !== 'CANCELLED' && statusUpper !== 'VOID' && Array.isArray(order.items) && order.items.length > 0;
@@ -880,8 +931,10 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
 
       sortedOrders.forEach(order => {
         const orderMs = parseDateMs(order.createdAt);
-        const planCreatedDayMs = !isNaN(planCreatedMs) ? new Date(new Date(planCreatedMs).setHours(0, 0, 0, 0)).getTime() : NaN;
-        if (!isNaN(orderMs) && !isNaN(planCreatedDayMs) && orderMs < planCreatedDayMs) return;
+        if (!isUsingPlanSpecificOrders) {
+          const planCreatedDayMs = !isNaN(planCreatedMs) ? new Date(new Date(planCreatedMs).setHours(0, 0, 0, 0)).getTime() : NaN;
+          if (!isNaN(orderMs) && !isNaN(planCreatedDayMs) && orderMs < planCreatedDayMs) return;
+        }
         // Completed plan: do not capture orders placed after completion timestamp
         if (plan.status === 'COMPLETED' && !isNaN(planCompletedMs) && orderMs > planCompletedMs) return;
         // Stock exhausted: no live orders should go inside this investment
@@ -939,7 +992,8 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
             (fiId > 0 && selectedItemSet.has(fiId)) ||
             isNameMatch ||
             (matchedFoodByName && selectedItemSet.has(Number(matchedFoodByName.id))) ||
-            (selectedItemSet.size === 0 && fiCatIds.some(cid => selectedCatSet.has(cid)));
+            (selectedItemSet.size === 0 && fiCatIds.some(cid => selectedCatSet.has(cid))) ||
+            (isUsingPlanSpecificOrders && (order.items.length === 1 || isNameMatch || (fiId > 0 && selectedItemSet.has(fiId))));
 
           if (!isItemSelected) return;
 
@@ -955,6 +1009,9 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
             isVariantMatch = matchedById || matchedByName || (!oiVarId && !oiVarName);
           } else if (variantNames.length > 0 && oiVarName) {
             isVariantMatch = variantNames.some(vn => String(vn).trim().toLowerCase() === oiVarName);
+          }
+          if (isUsingPlanSpecificOrders && !isVariantMatch && (order.items.length === 1 || !oiVarName)) {
+            isVariantMatch = true;
           }
 
           if (!isVariantMatch) return;
@@ -1197,7 +1254,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     });
 
     return map;
-  }, [plans, orders, deliveryApps, foodItems, availableRecipes]);
+  }, [plans, orders, planOrdersByPlanId, deliveryApps, foodItems, availableRecipes]);
 
   // ==========================================
   // REALIZED PROFIT ENGINE (BASED ON ORDERS)

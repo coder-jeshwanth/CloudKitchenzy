@@ -540,7 +540,8 @@ public class InvestServiceImpl implements InvestService {
 
         // 2. If planId is provided, filter specifically for this plan's food items
         if (planId != null) {
-            InvestmentPlan plan = planRepository.findByIdAndKitchenId(planId, kitchenId).orElse(null);
+            InvestmentPlan plan = planRepository.findByIdAndKitchenId(planId, kitchenId)
+                    .orElseGet(() -> planRepository.findById(planId).orElse(null));
             if (plan != null) {
                 Set<Long> targetItemIds = new HashSet<>(
                         plan.getSelectedFoodItemIds() != null ? plan.getSelectedFoodItemIds() : Collections.emptyList());
@@ -549,10 +550,22 @@ public class InvestServiceImpl implements InvestService {
                     for (String name : plan.getSelectedItemNames()) {
                         if (name != null && !name.isBlank()) {
                             targetNames.add(name.trim().toLowerCase());
+                            String withoutParen = name.replaceAll("\\s*\\([^)]*\\)", "").trim().toLowerCase();
+                            if (!withoutParen.isBlank()) {
+                                targetNames.add(withoutParen);
+                            }
                         }
                     }
                 }
                 String titleLower = plan.getPlanTitle() != null ? plan.getPlanTitle().trim().toLowerCase() : "";
+                String titleBase = titleLower;
+                if (titleBase.contains("(")) {
+                    titleBase = titleBase.substring(0, titleBase.indexOf('(')).trim();
+                }
+                if (titleBase.contains("+")) {
+                    titleBase = titleBase.substring(0, titleBase.indexOf('+')).trim();
+                }
+                final String finalTitleBase = titleBase;
 
                 return activeOrders.stream()
                         .filter(order -> {
@@ -575,7 +588,10 @@ public class InvestServiceImpl implements InvestService {
                                             return true;
                                         }
                                     }
-                                    if (!titleLower.isBlank() && titleLower.contains(itNameLower)) {
+                                    if (!titleLower.isBlank() && (titleLower.contains(itNameLower) || itNameLower.contains(titleLower))) {
+                                        return true;
+                                    }
+                                    if (!finalTitleBase.isBlank() && (finalTitleBase.contains(itNameLower) || itNameLower.contains(finalTitleBase))) {
                                         return true;
                                     }
                                 }
