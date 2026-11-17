@@ -40,6 +40,8 @@ import {
   fetchPackagingAll,
   fetchAllPackagingPurchases,
   fetchOrdersAll,
+  fetchInvestOrders,
+  fetchPlanOrders,
   fetchDeliveryApps,
   addIncomingInventory,
   addPackaging,
@@ -545,7 +547,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         fetchAllIncomingInventory().catch(() => []),
         fetchPackagingAll().catch(() => []),
         fetchAllPackagingPurchases().catch(() => []),
-        fetchOrdersAll().catch(() => []),
+        fetchInvestOrders().catch(() => fetchOrdersAll('ALL').catch(() => [])),
         fetchRecipes().catch(() => []),
         fetchDeliveryApps().catch(() => []),
         fetchInvestPartners().catch(() => null),
@@ -700,6 +702,26 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   useEffect(() => {
     loadCoreData();
   }, []);
+
+  // Live sync orders for active plan modal (details, edit, or orders view)
+  const activeModalPlanId = viewingPlanOrders?.id || viewingPlanDetails?.id || editingPlan?.id;
+  useEffect(() => {
+    if (!activeModalPlanId) return;
+    fetchPlanOrders(activeModalPlanId)
+      .then(planOrders => {
+        if (Array.isArray(planOrders) && planOrders.length > 0) {
+          setOrders(prev => {
+            const existingIds = new Set(prev.map(o => String(o.id)));
+            const newOrders = planOrders.filter(o => !existingIds.has(String(o.id)));
+            if (newOrders.length > 0) {
+              return [...prev, ...newOrders];
+            }
+            return prev;
+          });
+        }
+      })
+      .catch(() => {});
+  }, [activeModalPlanId]);
 
   // Parse ISO / Space-separated timestamps safely
   const parseDateMs = (dateStr?: string | null): number => {
@@ -858,7 +880,8 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
 
       sortedOrders.forEach(order => {
         const orderMs = parseDateMs(order.createdAt);
-        if (!isNaN(orderMs) && !isNaN(planCreatedMs) && orderMs < planCreatedMs) return;
+        const planCreatedDayMs = !isNaN(planCreatedMs) ? new Date(new Date(planCreatedMs).setHours(0, 0, 0, 0)).getTime() : NaN;
+        if (!isNaN(orderMs) && !isNaN(planCreatedDayMs) && orderMs < planCreatedDayMs) return;
         // Completed plan: do not capture orders placed after completion timestamp
         if (plan.status === 'COMPLETED' && !isNaN(planCompletedMs) && orderMs > planCompletedMs) return;
         // Stock exhausted: no live orders should go inside this investment
@@ -882,16 +905,40 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         order.items.forEach((oi: any) => {
           const rawFiId = Number(oi.foodItemId);
           const oiName = String(oi.foodItemName || (oi as any).name || '').trim().toLowerCase();
-          const matchedFoodByName = oiName ? foodItems.find((f: any) => String(f.name || '').trim().toLowerCase() === oiName) : null;
+          const matchedFoodByName = oiName
+            ? foodItems.find((f: any) => {
+                const fn = String(f.name || '').trim().toLowerCase();
+                return fn === oiName || oiName.startsWith(fn) || fn.startsWith(oiName);
+              })
+            : null;
           const fiId = !isNaN(rawFiId) && rawFiId > 0 ? rawFiId : (matchedFoodByName ? Number(matchedFoodByName.id) : 0);
           const fiCatIds = foodItemCategoryMap.get(fiId) || [];
 
+          const oiVarName = oi.variantName ? String(oi.variantName).trim().toLowerCase() : '';
+          const fullOiNameWithVar = oiVarName ? `${oiName} (${oiVarName})` : oiName;
+
+          const isNameMatch = Boolean(
+            oiName && (
+              selectedNamesSet.has(oiName) ||
+              selectedNamesSet.has(fullOiNameWithVar) ||
+              Array.from(selectedNamesSet).some(sn =>
+                sn === oiName ||
+                sn === fullOiNameWithVar ||
+                sn.startsWith(oiName + ' ') ||
+                sn.startsWith(oiName + '(') ||
+                oiName.startsWith(sn + ' ') ||
+                oiName.startsWith(sn + '(') ||
+                sn.includes(oiName) ||
+                oiName.includes(sn)
+              ) ||
+              (plan.planTitle && plan.planTitle.toLowerCase().includes(oiName))
+            )
+          );
+
           const isItemSelected =
             (fiId > 0 && selectedItemSet.has(fiId)) ||
-            (oiName && (
-              selectedNamesSet.has(oiName) ||
-              (matchedFoodByName && selectedItemSet.has(Number(matchedFoodByName.id)))
-            )) ||
+            isNameMatch ||
+            (matchedFoodByName && selectedItemSet.has(Number(matchedFoodByName.id))) ||
             (selectedItemSet.size === 0 && fiCatIds.some(cid => selectedCatSet.has(cid)));
 
           if (!isItemSelected) return;
@@ -901,14 +948,13 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           const hasSpecificVariantKeysForItem = variantKeys.some(k => String(k).startsWith(itemVariantKeyPrefix));
           if (hasSpecificVariantKeysForItem) {
             const oiVarId = oi.variantId ? `${fiId}_${oi.variantId}` : '';
-            const oiVarName = oi.variantName ? String(oi.variantName).trim().toLowerCase() : '';
             const matchedById = oiVarId ? variantKeys.includes(oiVarId) : false;
             const matchedByName = oiVarName
               ? variantNames.some(vn => String(vn).trim().toLowerCase() === oiVarName)
               : false;
-            isVariantMatch = matchedById || matchedByName;
-          } else if (variantNames.length > 0 && oi.variantName) {
-            isVariantMatch = variantNames.includes(oi.variantName);
+            isVariantMatch = matchedById || matchedByName || (!oiVarId && !oiVarName);
+          } else if (variantNames.length > 0 && oiVarName) {
+            isVariantMatch = variantNames.some(vn => String(vn).trim().toLowerCase() === oiVarName);
           }
 
           if (!isVariantMatch) return;
@@ -1016,11 +1062,13 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           });
 
           // Check if all funded inventory items are exhausted
-          let totalRem = 0;
-          fundedInvMap.forEach(slot => { totalRem += slot.remaining; });
-          fundedInvNameMap.forEach(slot => { totalRem += slot.remaining; });
-          if (totalRem <= 0.001) {
-            isStockFinished = true;
+          if (fundedInvMap.size > 0 || fundedInvNameMap.size > 0) {
+            let totalRem = 0;
+            fundedInvMap.forEach(slot => { totalRem += slot.remaining; });
+            fundedInvNameMap.forEach(slot => { totalRem += slot.remaining; });
+            if (totalRem <= 0.001) {
+              isStockFinished = true;
+            }
           }
         } else if (hasFundedPackagings) {
           matchedItems.forEach(oi => {
@@ -1072,11 +1120,13 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
             });
           });
 
-          let totalPkgRem = 0;
-          fundedPkgMap.forEach(rem => { totalPkgRem += rem; });
-          fundedPkgNameMap.forEach(rem => { totalPkgRem += rem; });
-          if (totalPkgRem <= 0.001) {
-            isStockFinished = true;
+          if (fundedPkgMap.size > 0 || fundedPkgNameMap.size > 0) {
+            let totalPkgRem = 0;
+            fundedPkgMap.forEach(rem => { totalPkgRem += rem; });
+            fundedPkgNameMap.forEach(rem => { totalPkgRem += rem; });
+            if (totalPkgRem <= 0.001) {
+              isStockFinished = true;
+            }
           }
         }
 
@@ -1303,7 +1353,12 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         (order.matchedItems || []).forEach(oi => {
           const rawFiId = Number(oi.foodItemId);
           const oiName = String(oi.foodItemName || (oi as any).name || '').trim().toLowerCase();
-          const matchedFoodByName = oiName ? foodItems.find((f: any) => String(f.name || '').trim().toLowerCase() === oiName) : null;
+          const matchedFoodByName = oiName
+            ? foodItems.find((f: any) => {
+                const fn = String(f.name || '').trim().toLowerCase();
+                return fn === oiName || oiName.startsWith(fn) || fn.startsWith(oiName);
+              })
+            : null;
           const fiId = !isNaN(rawFiId) && rawFiId > 0 ? rawFiId : (matchedFoodByName ? Number(matchedFoodByName.id) : 0);
           const qty = Number(oi.quantity) || 1;
           if ((!fiId && !matchedFoodByName) || qty <= 0) return;
@@ -1476,6 +1531,13 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           consumed = pkgUsedById.get(pId)!;
         } else if (pName && pkgUsedByName.has(pName)) {
           consumed = pkgUsedByName.get(pName)!;
+        } else if (pName) {
+          for (const [key, val] of pkgUsedByName.entries()) {
+            if (key === pName || key.includes(pName) || pName.includes(key)) {
+              consumed = val;
+              break;
+            }
+          }
         }
 
         consumed = Math.min(funded, Math.round(consumed));
@@ -1507,6 +1569,13 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
             consumed = pkgUsedById.get(pId)!;
           } else if (pName && pkgUsedByName.has(pName)) {
             consumed = pkgUsedByName.get(pName)!;
+          } else if (pName) {
+            for (const [key, val] of pkgUsedByName.entries()) {
+              if (key === pName || key.includes(pName) || pName.includes(key)) {
+                consumed = val;
+                break;
+              }
+            }
           }
 
           consumed = Math.min(funded, Math.round(consumed));
@@ -1544,7 +1613,15 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         const ingUnit = normalizeUnit(ing.unit || 'Kg');
 
         let consumed = 0;
-        const usedObj = (iId && invUsedById.get(iId)) || (iName && invUsedByName.get(iName));
+        let usedObj = (iId && invUsedById.get(iId)) || (iName && invUsedByName.get(iName));
+        if (!usedObj && iName) {
+          for (const [key, val] of invUsedByName.entries()) {
+            if (key === iName || key.includes(iName) || iName.includes(key)) {
+              usedObj = val;
+              break;
+            }
+          }
+        }
         if (usedObj) {
           consumed = convertVolume(usedObj.volume, usedObj.unit, ingUnit);
         }
@@ -1577,7 +1654,15 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           const rUnit = normalizeUnit(r.unit || 'Kg');
 
           let consumed = 0;
-          const usedObj = (iId && invUsedById.get(iId)) || (iName && invUsedByName.get(iName));
+          let usedObj = (iId && invUsedById.get(iId)) || (iName && invUsedByName.get(iName));
+          if (!usedObj && iName) {
+            for (const [key, val] of invUsedByName.entries()) {
+              if (key === iName || key.includes(iName) || iName.includes(key)) {
+                usedObj = val;
+                break;
+              }
+            }
+          }
           if (usedObj) {
             consumed = convertVolume(usedObj.volume, usedObj.unit, rUnit);
           }

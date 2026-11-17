@@ -114,4 +114,19 @@ public class InvestController {
     public ResponseEntity<List<FoodItemResponse>> getFoodItemsForInvest() {
         return ResponseEntity.ok(investService.getFoodItemsForInvest());
     }
+
+    // -------------------------------------------------------------
+    // ORDERS FOR INVEST / INVESTMENT PLAN ENDPOINTS
+    // -------------------------------------------------------------
+    @GetMapping({"/orders", "/orders/all"})
+    public ResponseEntity<List<OrderResponse>> getOrdersForInvest(
+            @RequestParam(required = false) Long planId,
+            @RequestParam(required = false) Long foodItemId) {
+        return ResponseEntity.ok(investService.getOrdersForInvest(planId, foodItemId));
+    }
+
+    @GetMapping("/plans/{id}/orders")
+    public ResponseEntity<List<OrderResponse>> getOrdersForPlan(@PathVariable Long id) {
+        return ResponseEntity.ok(investService.getOrdersForPlan(id));
+    }
 }

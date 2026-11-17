@@ -1711,6 +1711,40 @@ export const fetchInvestFoodItems = async (): Promise<any[]> => {
   return Array.isArray(data) ? data : [];
 };
 
+/**
+ * Fetches all orders specifically for the Invest module / investment plan.
+ */
+export const fetchInvestOrders = async (planId?: number | string, foodItemId?: number | string): Promise<any[]> => {
+  const params = new URLSearchParams();
+  if (planId) params.append('planId', String(planId));
+  if (foodItemId) params.append('foodItemId', String(foodItemId));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  const response = await fetch(`${BASE_URL}/api/admin/invest/orders${query}`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json().catch(() => []);
+  if (!response.ok) {
+    throw new Error((data && data.message) || 'Failed to fetch orders for invest');
+  }
+  return Array.isArray(data) ? data : [];
+};
+
+/**
+ * Fetches orders specifically matching an investment plan by ID.
+ */
+export const fetchPlanOrders = async (planId: number | string): Promise<any[]> => {
+  const response = await fetch(`${BASE_URL}/api/admin/invest/plans/${planId}/orders`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json().catch(() => []);
+  if (!response.ok) {
+    throw new Error((data && data.message) || `Failed to fetch orders for plan ${planId}`);
+  }
+  return Array.isArray(data) ? data : [];
+};
+
 
 
 

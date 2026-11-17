@@ -6,6 +6,7 @@ import com.kitchen.backend.repository.*;
 import com.kitchen.backend.service.InvestService;
 import com.kitchen.backend.service.KitchenContextService;
 import com.kitchen.backend.service.MenuService;
+import com.kitchen.backend.service.OrderService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -14,9 +15,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -36,6 +35,9 @@ public class InvestServiceImpl implements InvestService {
 
     @Autowired
     private KitchenContextService kitchenContextService;
+
+    @Autowired
+    private OrderService orderService;
 
     // -------------------------------------------------------------
     // PARTNERS
@@ -498,5 +500,93 @@ public class InvestServiceImpl implements InvestService {
     @Transactional(readOnly = true)
     public List<FoodItemResponse> getFoodItemsForInvest() {
         return menuService.getAllFoodItems();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<OrderResponse> getOrdersForPlan(Long planId) {
+        return getOrdersForInvest(planId, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<OrderResponse> getOrdersForInvest(Long planId, Long foodItemId) {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        if (kitchenId == null) {
+            kitchenId = 1L;
+        }
+
+        // Fetch all non-cancelled orders for this kitchen from all time
+        List<OrderResponse> allOrders = orderService.getAllOrders("ALL", null);
+        if (allOrders == null || allOrders.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        // Filter out cancelled or void orders
+        List<OrderResponse> activeOrders = allOrders.stream()
+                .filter(o -> {
+                    String st = o.getStatus();
+                    return st == null || (!"CANCELLED".equalsIgnoreCase(st) && !"VOID".equalsIgnoreCase(st));
+                })
+                .collect(Collectors.toList());
+
+        // 1. If foodItemId is directly provided
+        if (foodItemId != null) {
+            return activeOrders.stream()
+                    .filter(order -> order.getItems() != null && order.getItems().stream()
+                            .anyMatch(item -> foodItemId.equals(item.getFoodItemId())))
+                    .collect(Collectors.toList());
+        }
+
+        // 2. If planId is provided, filter specifically for this plan's food items
+        if (planId != null) {
+            InvestmentPlan plan = planRepository.findByIdAndKitchenId(planId, kitchenId).orElse(null);
+            if (plan != null) {
+                Set<Long> targetItemIds = new HashSet<>(
+                        plan.getSelectedFoodItemIds() != null ? plan.getSelectedFoodItemIds() : Collections.emptyList());
+                Set<String> targetNames = new HashSet<>();
+                if (plan.getSelectedItemNames() != null) {
+                    for (String name : plan.getSelectedItemNames()) {
+                        if (name != null && !name.isBlank()) {
+                            targetNames.add(name.trim().toLowerCase());
+                        }
+                    }
+                }
+                String titleLower = plan.getPlanTitle() != null ? plan.getPlanTitle().trim().toLowerCase() : "";
+
+                return activeOrders.stream()
+                        .filter(order -> {
+                            if (order.getItems() == null || order.getItems().isEmpty()) {
+                                return false;
+                            }
+                            return order.getItems().stream().anyMatch(item -> {
+                                Long itemFiId = item.getFoodItemId();
+                                if (itemFiId != null && targetItemIds.contains(itemFiId)) {
+                                    return true;
+                                }
+                                String itName = item.getFoodItemName();
+                                if (itName != null && !itName.isBlank()) {
+                                    String itNameLower = itName.trim().toLowerCase();
+                                    if (targetNames.contains(itNameLower)) {
+                                        return true;
+                                    }
+                                    for (String tn : targetNames) {
+                                        if (tn.startsWith(itNameLower) || itNameLower.startsWith(tn) || tn.contains(itNameLower) || itNameLower.contains(tn)) {
+                                            return true;
+                                        }
+                                    }
+                                    if (!titleLower.isBlank() && titleLower.contains(itNameLower)) {
+                                        return true;
+                                    }
+                                }
+                                return false;
+                            });
+                        })
+                        .collect(Collectors.toList());
+            }
+        }
+
+        // 3. If neither planId nor foodItemId specified, return all active orders for the invest module
+        return activeOrders;
     }
 }

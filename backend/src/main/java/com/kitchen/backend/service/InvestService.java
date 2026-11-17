@@ -29,4 +29,8 @@ public interface InvestService {
 
     // Food Items for Investment Module
     List<FoodItemResponse> getFoodItemsForInvest();
+
+    // Orders for Invest Module / Investment Plan
+    List<OrderResponse> getOrdersForInvest(Long planId, Long foodItemId);
+    List<OrderResponse> getOrdersForPlan(Long planId);
 }
