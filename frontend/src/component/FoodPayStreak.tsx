@@ -20,6 +20,12 @@ import {
   fetchDeliveryApps,
   fetchMenuCategories
 } from '../apiConfig';
+import { matchesDayOfWeek, DAY_FILTER_OPTIONS } from './Reporting';
+
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
+];
 
 interface FoodItem {
   id: number;
@@ -91,9 +97,43 @@ export const FoodPayStreak: React.FC<FoodPayStreakProps> = ({ triggerToast }) =>
   // Filters
   const [metric, setMetric] = useState<MetricType>('profit');
   const [dateFilter, setDateFilter] = useState<DateFilterType>('all');
+  const [selectedYear, setSelectedYear] = useState<string>('ALL');
+  const [selectedMonth, setSelectedMonth] = useState<string>('ALL');
+  const [selectedDay, setSelectedDay] = useState<string>('ALL');
   const [selectedPlatform, setSelectedPlatform] = useState<string>('ALL');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
+
+  // Extract available years from orders
+  const availableYears = useMemo(() => {
+    const yearSet = new Set<number>();
+    orders.forEach((o) => {
+      if (o.createdAt) {
+        const d = new Date(o.createdAt);
+        if (!isNaN(d.getTime())) {
+          yearSet.add(d.getFullYear());
+        }
+      }
+    });
+    const arr = Array.from(yearSet).sort((a, b) => b - a);
+    return arr.length > 0 ? arr : [new Date().getFullYear()];
+  }, [orders]);
+
+  // Extract available months for the selected year
+  const availableMonths = useMemo(() => {
+    const monthSet = new Set<number>();
+    orders.forEach((o) => {
+      if (o.createdAt) {
+        const d = new Date(o.createdAt);
+        if (!isNaN(d.getTime())) {
+          if (selectedYear === 'ALL' || d.getFullYear() === Number(selectedYear)) {
+            monthSet.add(d.getMonth());
+          }
+        }
+      }
+    });
+    return Array.from(monthSet).sort((a, b) => a - b);
+  }, [orders, selectedYear]);
 
   // Custom date picker states
   const todayStr = useMemo(() => {
@@ -189,6 +229,9 @@ export const FoodPayStreak: React.FC<FoodPayStreakProps> = ({ triggerToast }) =>
         }
       }
 
+      // Day of Week Filter
+      if (!matchesDayOfWeek(orderDate, selectedDay)) return false;
+
       // Date filter
       const orderDateStr = `${orderDate.getFullYear()}-${String(orderDate.getMonth() + 1).padStart(2, '0')}-${String(orderDate.getDate()).padStart(2, '0')}`;
       if (dateFilter === 'today') {
@@ -209,9 +252,16 @@ export const FoodPayStreak: React.FC<FoodPayStreakProps> = ({ triggerToast }) =>
         const to = toDate || '2099-12-31';
         return orderDateStr >= from && orderDateStr <= to;
       }
+      // 'all' filter with Year and Month dropdowns
+      if (selectedYear !== 'ALL' && orderDate.getFullYear() !== Number(selectedYear)) {
+        return false;
+      }
+      if (selectedMonth !== 'ALL' && orderDate.getMonth() !== Number(selectedMonth)) {
+        return false;
+      }
       return true; // 'all'
     });
-  }, [orders, dateFilter, selectedPlatform, todayStr, yesterdayStr, fromDate, toDate]);
+  }, [orders, dateFilter, selectedYear, selectedMonth, selectedDay, selectedPlatform, todayStr, yesterdayStr, fromDate, toDate]);
 
   // Aggregate stats per food item from filtered orders
   // Ensuring ALL N food items in the menu exist in the race
@@ -813,6 +863,71 @@ export const FoodPayStreak: React.FC<FoodPayStreakProps> = ({ triggerToast }) =>
 
           {/* Complementary Filter Dropdowns */}
           <div className="flex flex-wrap items-center gap-2.5">
+
+            {/* Year Filter */}
+            <div className="flex items-center gap-1 bg-zinc-900/90 px-2.5 py-1.5 rounded-xl border border-zinc-800">
+              <span className="text-[11px] font-bold text-zinc-400 uppercase">Year:</span>
+              <select
+                value={selectedYear}
+                onChange={(e) => {
+                  setSelectedYear(e.target.value);
+                  setDateFilter('all');
+                  triggerRaceAnimation();
+                }}
+                className={`bg-transparent text-zinc-200 text-xs md:text-sm font-bold focus:outline-none cursor-pointer ${
+                  dateFilter !== 'all' ? 'opacity-60' : ''
+                }`}
+              >
+                <option value="ALL" className="bg-zinc-950 text-white">All Years</option>
+                {availableYears.map((yr) => (
+                  <option key={yr} value={yr} className="bg-zinc-950 text-white">
+                    {yr}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Month Filter */}
+            <div className="flex items-center gap-1 bg-zinc-900/90 px-2.5 py-1.5 rounded-xl border border-zinc-800">
+              <span className="text-[11px] font-bold text-zinc-400 uppercase">Month:</span>
+              <select
+                value={selectedMonth}
+                onChange={(e) => {
+                  setSelectedMonth(e.target.value);
+                  setDateFilter('all');
+                  triggerRaceAnimation();
+                }}
+                className={`bg-transparent text-zinc-200 text-xs md:text-sm font-bold focus:outline-none cursor-pointer ${
+                  dateFilter !== 'all' ? 'opacity-60' : ''
+                }`}
+              >
+                <option value="ALL" className="bg-zinc-950 text-white">All Months</option>
+                {availableMonths.map((mIdx) => (
+                  <option key={mIdx} value={mIdx} className="bg-zinc-950 text-white">
+                    {MONTH_NAMES[mIdx]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Select Day Filter */}
+            <div className="flex items-center gap-1 bg-zinc-900/90 px-2.5 py-1.5 rounded-xl border border-zinc-800">
+              <span className="text-[11px] font-bold text-zinc-400 uppercase">Select Day:</span>
+              <select
+                value={selectedDay}
+                onChange={(e) => {
+                  setSelectedDay(e.target.value);
+                  triggerRaceAnimation();
+                }}
+                className="bg-transparent text-zinc-200 text-xs md:text-sm font-bold focus:outline-none cursor-pointer"
+              >
+                {DAY_FILTER_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value} className="bg-zinc-950 text-white">
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
             
             {/* 1. Date Filter */}
             <div className="flex items-center gap-1 bg-zinc-900/90 px-2.5 py-1.5 rounded-xl border border-zinc-800">

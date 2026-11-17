@@ -13,6 +13,12 @@ import {
   Clock,
   Sparkles
 } from 'lucide-react';
+import { matchesDayOfWeek, DAY_FILTER_OPTIONS } from './Reporting';
+
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
+];
 
 // ==========================================
 // TYPE DEFINITIONS
@@ -289,10 +295,46 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
   // Selected Variant ('ALL' or specific variant name)
   const [selectedVariant, setSelectedVariant] = useState<string>('ALL');
 
+  // Selected Year, Month, Day Filters
+  const [selectedYear, setSelectedYear] = useState<string>('ALL');
+  const [selectedMonth, setSelectedMonth] = useState<string>('ALL');
+  const [selectedDay, setSelectedDay] = useState<string>('ALL');
+
+  // Extract available years from orders
+  const availableYears = useMemo(() => {
+    const yearSet = new Set<number>();
+    orders.forEach((o) => {
+      if (o.createdAt) {
+        const d = new Date(o.createdAt);
+        if (!isNaN(d.getTime())) {
+          yearSet.add(d.getFullYear());
+        }
+      }
+    });
+    const arr = Array.from(yearSet).sort((a, b) => b - a);
+    return arr.length > 0 ? arr : [new Date().getFullYear()];
+  }, [orders]);
+
+  // Extract available months for the selected year
+  const availableMonths = useMemo(() => {
+    const monthSet = new Set<number>();
+    orders.forEach((o) => {
+      if (o.createdAt) {
+        const d = new Date(o.createdAt);
+        if (!isNaN(d.getTime())) {
+          if (selectedYear === 'ALL' || d.getFullYear() === Number(selectedYear)) {
+            monthSet.add(d.getMonth());
+          }
+        }
+      }
+    });
+    return Array.from(monthSet).sort((a, b) => a - b);
+  }, [orders, selectedYear]);
+
   // Time Filters ('all' | 'this_month' | 'last_month' | 'this_week' | 'last_week' | 'today' | 'yesterday' | 'custom')
   const [timeFilter, setTimeFilter] = useState<
     'all' | 'this_month' | 'last_month' | 'this_week' | 'last_week' | 'today' | 'yesterday' | 'custom'
-  >('this_month');
+  >('all');
 
   const todayStr = useMemo(() => {
     const d = new Date();
@@ -436,6 +478,15 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
       const oDate = new Date(o.createdAt);
       if (isNaN(oDate.getTime())) return;
       if (oDate < start || oDate > end) return;
+
+      // Filter Day of Week
+      if (!matchesDayOfWeek(oDate, selectedDay)) return;
+
+      // Filter Year and Month if specified
+      if (timeFilter === 'all') {
+        if (selectedYear !== 'ALL' && oDate.getFullYear() !== Number(selectedYear)) return;
+        if (selectedMonth !== 'ALL' && oDate.getMonth() !== Number(selectedMonth)) return;
+      }
 
       const oMode = safeLower(o.orderMode);
       if (selectedPlatform !== 'ALL' && oMode !== safeLower(selectedPlatform)) {
@@ -729,7 +780,11 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
     selectedVariant,
     resolvedDateRange,
     selectedPlatform,
-    deliveryAppsList
+    deliveryAppsList,
+    selectedYear,
+    selectedMonth,
+    selectedDay,
+    timeFilter
   ]);
 
   // SVG Chart Geometry Constants
@@ -902,9 +957,9 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
         </div>
 
         {/* =========================================================================
-            FILTERS GRID: 1. CATEGORY -> 2. FOOD ITEM (WITH "ALL ITEMS") -> 3. VARIANT -> 4. DATE -> 5. PLATFORM
+            FILTERS GRID
             ========================================================================= */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
           
           {/* 1. Category Selector (FIRST) */}
           <div>
@@ -1069,31 +1124,7 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
             </div>
           </div>
 
-          {/* 4. Date Range Filter (FOURTH) */}
-          <div>
-            <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">
-              Date Filter:
-            </label>
-            <div className="relative">
-              <select
-                value={timeFilter}
-                onChange={(e) => setTimeFilter(e.target.value as any)}
-                className="w-full bg-zinc-900/90 border border-zinc-800 hover:border-yellow-400/50 rounded-xl px-3.5 py-2.5 text-xs text-white font-bold outline-none cursor-pointer appearance-none truncate pr-8"
-              >
-                <option value="this_month">This Month</option>
-                <option value="last_month">Last Month</option>
-                <option value="this_week">This Week</option>
-                <option value="last_week">Last Week</option>
-                <option value="today">Today</option>
-                <option value="yesterday">Yesterday</option>
-                <option value="all">All Time</option>
-                <option value="custom">Custom Date Range...</option>
-              </select>
-              <Calendar className="w-4 h-4 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
-          </div>
-
-          {/* 5. Platform Filter (FIFTH) */}
+          {/* 4. Platform Filter */}
           <div>
             <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">
               Platform Channel:
@@ -1112,6 +1143,110 @@ export const FoodPerformanceTab: React.FC<FoodPerformanceTabProps> = ({
                 ))}
               </select>
               <ChevronDown className="w-4 h-4 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+          </div>
+
+        </div>
+
+        {/* Row 2: Date, Year, Month, Select Day Filtering */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-zinc-900">
+          
+          {/* Year Dropdown */}
+          <div>
+            <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">
+              Year:
+            </label>
+            <div className="relative">
+              <select
+                value={selectedYear}
+                onChange={(e) => {
+                  setSelectedYear(e.target.value);
+                  setTimeFilter('all');
+                }}
+                className={`w-full bg-zinc-900/90 border border-zinc-800 hover:border-yellow-400/50 rounded-xl px-3.5 py-2.5 text-xs text-white font-bold outline-none cursor-pointer appearance-none truncate pr-8 ${
+                  timeFilter !== 'all' ? 'opacity-60 hover:opacity-100' : ''
+                }`}
+              >
+                <option value="ALL">All Years</option>
+                {availableYears.map((yr) => (
+                  <option key={yr} value={yr}>
+                    {yr}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="w-4 h-4 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+          </div>
+
+          {/* Month Dropdown */}
+          <div>
+            <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">
+              Month:
+            </label>
+            <div className="relative">
+              <select
+                value={selectedMonth}
+                onChange={(e) => {
+                  setSelectedMonth(e.target.value);
+                  setTimeFilter('all');
+                }}
+                className={`w-full bg-zinc-900/90 border border-zinc-800 hover:border-yellow-400/50 rounded-xl px-3.5 py-2.5 text-xs text-white font-bold outline-none cursor-pointer appearance-none truncate pr-8 ${
+                  timeFilter !== 'all' ? 'opacity-60 hover:opacity-100' : ''
+                }`}
+              >
+                <option value="ALL">All Months</option>
+                {availableMonths.map((mIdx) => (
+                  <option key={mIdx} value={mIdx}>
+                    {MONTH_NAMES[mIdx]}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="w-4 h-4 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+          </div>
+
+          {/* Select Day Dropdown */}
+          <div>
+            <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">
+              Select Day:
+            </label>
+            <div className="relative">
+              <select
+                value={selectedDay}
+                onChange={(e) => setSelectedDay(e.target.value)}
+                className="w-full bg-zinc-900/90 border border-zinc-800 hover:border-yellow-400/50 rounded-xl px-3.5 py-2.5 text-xs text-white font-bold outline-none cursor-pointer appearance-none truncate pr-8"
+              >
+                {DAY_FILTER_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="w-4 h-4 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+          </div>
+
+          {/* Date Filter (Period) */}
+          <div>
+            <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">
+              Date Filter:
+            </label>
+            <div className="relative">
+              <select
+                value={timeFilter}
+                onChange={(e) => setTimeFilter(e.target.value as any)}
+                className="w-full bg-zinc-900/90 border border-zinc-800 hover:border-yellow-400/50 rounded-xl px-3.5 py-2.5 text-xs text-white font-bold outline-none cursor-pointer appearance-none truncate pr-8"
+              >
+                <option value="all">All Time</option>
+                <option value="this_month">This Month</option>
+                <option value="last_month">Last Month</option>
+                <option value="this_week">This Week</option>
+                <option value="last_week">Last Week</option>
+                <option value="today">Today</option>
+                <option value="yesterday">Yesterday</option>
+                <option value="custom">Custom Date Range...</option>
+              </select>
+              <Calendar className="w-4 h-4 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
           </div>
 

@@ -196,6 +196,34 @@ const MONTH_SHORT = [
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
 ];
 
+export const matchesDayOfWeek = (d: Date, selectedDay: string): boolean => {
+  if (!selectedDay || selectedDay === 'ALL') return true;
+  const day = d.getDay(); // 0 = Sunday, 1 = Monday, ..., 6 = Saturday
+  if (selectedDay === 'weekdays') return day >= 1 && day <= 5;
+  if (selectedDay === 'weekends') return day === 0 || day === 6;
+  if (selectedDay === 'monday') return day === 1;
+  if (selectedDay === 'tuesday') return day === 2;
+  if (selectedDay === 'wednesday') return day === 3;
+  if (selectedDay === 'thursday') return day === 4;
+  if (selectedDay === 'friday') return day === 5;
+  if (selectedDay === 'saturday') return day === 6;
+  if (selectedDay === 'sunday') return day === 0;
+  return true;
+};
+
+export const DAY_FILTER_OPTIONS = [
+  { value: 'ALL', label: 'All Days' },
+  { value: 'weekdays', label: 'Weekdays' },
+  { value: 'weekends', label: 'Weekends' },
+  { value: 'monday', label: 'Monday' },
+  { value: 'tuesday', label: 'Tuesday' },
+  { value: 'wednesday', label: 'Wednesday' },
+  { value: 'thursday', label: 'Thursday' },
+  { value: 'friday', label: 'Friday' },
+  { value: 'saturday', label: 'Saturday' },
+  { value: 'sunday', label: 'Sunday' }
+];
+
 type ReportingTab = 'timeslot' | 'sales_profit' | 'profit_expenses' | 'platform_wise' | 'minute_based' | 'hour_based' | 'week_based' | 'forecast' | 'payout' | 'inventory' | 'price_history' | 'food_performance' | 'best_combos';
 
 export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
@@ -212,7 +240,10 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
   const [s1ChartType, setS1ChartType] = useState<'bar' | 'pie'>('pie');
   const [s1Metric, setS1Metric] = useState<'count' | 'sales' | 'payout' | 'profit'>('count');
   // Section 1 isolated date filter: 'today' | 'yesterday' | '7days' | 'month' | 'all' | 'custom'
-  const [s1DateFilter, setS1DateFilter] = useState<string>('today');
+  const [s1DateFilter, setS1DateFilter] = useState<string>('all');
+  const [s1SelectedYear, setS1SelectedYear] = useState<string>('ALL');
+  const [s1SelectedMonth, setS1SelectedMonth] = useState<string>('ALL');
+  const [s1SelectedDay, setS1SelectedDay] = useState<string>('ALL');
   
   const todayStr = useMemo(() => {
     const d = new Date();
@@ -233,6 +264,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
   // ================= SECTION 2 STATES =================
   const [s2SelectedYear, setS2SelectedYear] = useState<string>('ALL');
   const [s2SelectedMonth, setS2SelectedMonth] = useState<string>('ALL');
+  const [s2SelectedDay, setS2SelectedDay] = useState<string>('ALL');
   const [s2SelectedPlatform, setS2SelectedPlatform] = useState<string>('ALL');
   const [s2LineMetricView, setS2LineMetricView] = useState<'both' | 'sales' | 'profit'>('both');
   const [s2HoverIndex, setS2HoverIndex] = useState<number | null>(null);
@@ -240,6 +272,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
   // ================= SECTION 3 STATES (PROFIT & EXPENSES) =================
   const [s3SelectedYear, setS3SelectedYear] = useState<string>('ALL');
   const [s3SelectedMonth, setS3SelectedMonth] = useState<string>('ALL');
+  const [s3SelectedDay, setS3SelectedDay] = useState<string>('ALL');
   const [s3DateFilter, setS3DateFilter] = useState<string>('all');
   const [s3FromDate, setS3FromDate] = useState<string>(todayStr);
   const [s3ToDate, setS3ToDate] = useState<string>(todayStr);
@@ -250,6 +283,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
   // ================= SECTION 4 STATES (PLATFORM WISE) =================
   const [s4SelectedYear, setS4SelectedYear] = useState<string>('ALL');
   const [s4SelectedMonth, setS4SelectedMonth] = useState<string>('ALL');
+  const [s4SelectedDay, setS4SelectedDay] = useState<string>('ALL');
   const [s4DateFilter, setS4DateFilter] = useState<string>('all');
   const [s4FromDate, setS4FromDate] = useState<string>(todayStr);
   const [s4ToDate, setS4ToDate] = useState<string>(todayStr);
@@ -270,7 +304,10 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
   const [minHoverMinute, setMinHoverMinute] = useState<number | null>(null);
 
   // ================= SECTION 5 STATES (HOUR BASED) =================
-  const [s5DateFilter, setS5DateFilter] = useState<string>('today');
+  const [s5SelectedYear, setS5SelectedYear] = useState<string>('ALL');
+  const [s5SelectedMonth, setS5SelectedMonth] = useState<string>('ALL');
+  const [s5SelectedDay, setS5SelectedDay] = useState<string>('ALL');
+  const [s5DateFilter, setS5DateFilter] = useState<string>('all');
   const [s5FromDate, setS5FromDate] = useState<string>(todayStr);
   const [s5ToDate, setS5ToDate] = useState<string>(todayStr);
   const [s5SelectedPlatform, setS5SelectedPlatform] = useState<string>('ALL');
@@ -310,7 +347,10 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
   const [inventoryCategoriesList, setInventoryCategoriesList] = useState<any[]>([]);
 
   // Filters for Section 8 (Inventory Tab)
-  const [invDateFilter, setInvDateFilter] = useState<'today' | 'yesterday' | 'this_week' | 'this_month' | 'all' | 'custom'>('today');
+  const [invSelectedYear, setInvSelectedYear] = useState<string>('ALL');
+  const [invSelectedMonth, setInvSelectedMonth] = useState<string>('ALL');
+  const [invSelectedDay, setInvSelectedDay] = useState<string>('ALL');
+  const [invDateFilter, setInvDateFilter] = useState<'today' | 'yesterday' | 'this_week' | 'this_month' | 'all' | 'custom'>('all');
   const [invCustomFromDate, setInvCustomFromDate] = useState<string>(todayStr);
   const [invCustomToDate, setInvCustomToDate] = useState<string>(todayStr);
   const [invPlatformFilter, setInvPlatformFilter] = useState<string>('ALL');
@@ -542,9 +582,40 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
     }
   }, [availablePlatforms]);
 
+  // Extract ONLY years present in the DB orders (Shared across sections)
+  const availableYears = useMemo(() => {
+    const yearSet = new Set<number>();
+    orders.forEach((o) => {
+      if (o.createdAt) {
+        const d = new Date(o.createdAt);
+        if (!isNaN(d.getTime())) {
+          yearSet.add(d.getFullYear());
+        }
+      }
+    });
+    const arr = Array.from(yearSet).sort((a, b) => b - a);
+    return arr.length > 0 ? arr : [new Date().getFullYear()];
+  }, [orders]);
+
   // =========================================================================
   // SECTION 1: FILTERING & TIME SLOT AGGREGATION
   // =========================================================================
+
+  const s1AvailableYears = availableYears;
+  const s1AvailableMonths = useMemo(() => {
+    const monthSet = new Set<number>();
+    orders.forEach((o) => {
+      if (o.createdAt) {
+        const d = new Date(o.createdAt);
+        if (!isNaN(d.getTime())) {
+          if (s1SelectedYear === 'ALL' || d.getFullYear() === Number(s1SelectedYear)) {
+            monthSet.add(d.getMonth());
+          }
+        }
+      }
+    });
+    return Array.from(monthSet).sort((a, b) => a - b);
+  }, [orders, s1SelectedYear]);
 
   const s1FilteredOrders = useMemo(() => {
     if (!orders.length) return [];
@@ -562,7 +633,12 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
         }
       }
 
-      // 2. Filter Date for Section 1
+      // 2. Filter Day of Week (All Days, Weekdays, Weekends, Monday..Sunday)
+      if (!matchesDayOfWeek(orderDate, s1SelectedDay)) {
+        return false;
+      }
+
+      // 3. Filter Date for Section 1
       const orderDateStr = `${orderDate.getFullYear()}-${String(orderDate.getMonth() + 1).padStart(2, '0')}-${String(orderDate.getDate()).padStart(2, '0')}`;
 
       if (s1DateFilter === 'today') {
@@ -587,9 +663,17 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
         return orderDateStr >= from && orderDateStr <= to;
       }
 
+      // 'all' filter with Year and Month dropdowns
+      if (s1SelectedYear !== 'ALL' && orderDate.getFullYear() !== Number(s1SelectedYear)) {
+        return false;
+      }
+      if (s1SelectedMonth !== 'ALL' && orderDate.getMonth() !== Number(s1SelectedMonth)) {
+        return false;
+      }
+
       return true;
     });
-  }, [orders, s1DateFilter, s1FromDate, s1ToDate, s1SelectedPlatform, todayStr, yesterdayStr]);
+  }, [orders, s1DateFilter, s1FromDate, s1ToDate, s1SelectedYear, s1SelectedMonth, s1SelectedDay, s1SelectedPlatform, todayStr, yesterdayStr]);
 
   // Aggregate into the 5 primary time slots + 1 late-night slot
   const s1SlotData = useMemo(() => {
@@ -678,21 +762,6 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
   // SECTION 2: DYNAMIC DB FILTERS & TREND AGGREGATION
   // =========================================================================
 
-  // Extract ONLY years present in the DB orders
-  const availableYears = useMemo(() => {
-    const yearSet = new Set<number>();
-    orders.forEach((o) => {
-      if (o.createdAt) {
-        const d = new Date(o.createdAt);
-        if (!isNaN(d.getTime())) {
-          yearSet.add(d.getFullYear());
-        }
-      }
-    });
-    const arr = Array.from(yearSet).sort((a, b) => b - a);
-    return arr.length > 0 ? arr : [new Date().getFullYear()];
-  }, [orders]);
-
   // Extract ONLY months present in the DB for the selected year (or all available months)
   const availableMonths = useMemo(() => {
     const monthSet = new Set<number>();
@@ -728,6 +797,11 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
         if (!o.orderMode || o.orderMode.trim().toLowerCase() !== s2SelectedPlatform.trim().toLowerCase()) {
           return false;
         }
+      }
+
+      // Filter Day of Week
+      if (!matchesDayOfWeek(d, s2SelectedDay)) {
+        return false;
       }
 
       // Filter Year
@@ -837,7 +911,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
       title: 'Historical Multi-Year Overview',
       points: yearMap
     };
-  }, [orders, s2SelectedYear, s2SelectedMonth, s2SelectedPlatform, availableYears]);
+  }, [orders, s2SelectedYear, s2SelectedMonth, s2SelectedDay, s2SelectedPlatform, availableYears]);
 
   // Summary KPIs for Section 2
   const s2Totals = useMemo(() => {
@@ -1523,6 +1597,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
       if (!o.createdAt) return false;
       const d = new Date(o.createdAt);
       if (isNaN(d.getTime())) return false;
+      if (!matchesDayOfWeek(d, s3SelectedDay)) return false;
       if (s3SelectedYear !== 'ALL' && d.getFullYear() !== Number(s3SelectedYear)) return false;
       if (s3SelectedMonth !== 'ALL' && d.getMonth() !== Number(s3SelectedMonth)) return false;
       return true;
@@ -1532,6 +1607,10 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
       if (s3SelectedYear !== 'ALL' && String(e.year) !== s3SelectedYear) return false;
       if (s3SelectedMonth !== 'ALL' && String(e.month) !== s3SelectedMonth) return false;
       if (s3ExpenseType !== 'ALL' && e.sourceType !== s3ExpenseType) return false;
+      if (e.dateStr) {
+        const ed = new Date(e.dateStr.includes('T') ? e.dateStr : e.dateStr + 'T12:00:00');
+        if (!isNaN(ed.getTime()) && !matchesDayOfWeek(ed, s3SelectedDay)) return false;
+      }
       return true;
     });
 
@@ -1682,6 +1761,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
     s3ToDate,
     s3SelectedYear,
     s3SelectedMonth,
+    s3SelectedDay,
     s3ExpenseType,
     s3AvailableYears,
     todayStr,
@@ -2075,6 +2155,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
         const d = new Date(o.createdAt);
         if (isNaN(d.getTime())) return;
         if (d.getFullYear() !== y || d.getMonth() !== m) return;
+        if (!matchesDayOfWeek(d, s4SelectedDay)) return;
 
         const dayIdx = d.getDate() - 1;
         if (dayIdx >= 0 && dayIdx < daysInMonth) {
@@ -2228,6 +2309,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
         const d = new Date(o.createdAt);
         if (isNaN(d.getTime())) return;
         if (d.getFullYear() !== y || d.getMonth() !== m) return;
+        if (!matchesDayOfWeek(d, s4SelectedDay)) return;
 
         const dayIdx = d.getDate() - 1;
         if (dayIdx >= 0 && dayIdx < daysInMonth) {
@@ -2268,6 +2350,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
         const d = new Date(o.createdAt);
         if (isNaN(d.getTime())) return;
         if (d.getFullYear() !== y) return;
+        if (!matchesDayOfWeek(d, s4SelectedDay)) return;
 
         const mIdx = d.getMonth();
         if (mIdx >= 0 && mIdx < 12) {
@@ -2307,6 +2390,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
       if (!o.createdAt) return;
       const d = new Date(o.createdAt);
       if (isNaN(d.getTime())) return;
+      if (!matchesDayOfWeek(d, s4SelectedDay)) return;
       const yr = d.getFullYear();
       const idx = sortedYears.indexOf(yr);
       if (idx !== -1) {
@@ -2337,6 +2421,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
     s4ToDate,
     s4SelectedYear,
     s4SelectedMonth,
+    s4SelectedDay,
     s4AvailableYears,
     todayStr,
     yesterdayStr
@@ -2717,6 +2802,22 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
   // SECTION 5: 24-HOUR HOURLY ORDER INTELLIGENCE & FREE HOUR DETECTION
   // =========================================================================
 
+  const s5AvailableYears = availableYears;
+  const s5AvailableMonths = useMemo(() => {
+    const monthSet = new Set<number>();
+    orders.forEach((o) => {
+      if (o.createdAt) {
+        const d = new Date(o.createdAt);
+        if (!isNaN(d.getTime())) {
+          if (s5SelectedYear === 'ALL' || d.getFullYear() === Number(s5SelectedYear)) {
+            monthSet.add(d.getMonth());
+          }
+        }
+      }
+    });
+    return Array.from(monthSet).sort((a, b) => a - b);
+  }, [orders, s5SelectedYear]);
+
   const s5MatchingOrders = useMemo(() => {
     const getDateStr = (d: Date) => {
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -2732,6 +2833,11 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
       if (s5SelectedPlatform !== 'ALL') {
         const plat = o.orderMode && o.orderMode.trim() ? o.orderMode.trim() : 'Direct';
         if (plat.toLowerCase() !== s5SelectedPlatform.toLowerCase()) return false;
+      }
+
+      // Filter Day of Week
+      if (!matchesDayOfWeek(d, s5SelectedDay)) {
+        return false;
       }
 
       const oDateStr = getDateStr(d);
@@ -2763,9 +2869,16 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
         const end = f <= t ? t : f;
         return oDateStr >= start && oDateStr <= end;
       }
-      return true; // 'all'
+      // 'all' filter with Year and Month dropdowns
+      if (s5SelectedYear !== 'ALL' && d.getFullYear() !== Number(s5SelectedYear)) {
+        return false;
+      }
+      if (s5SelectedMonth !== 'ALL' && d.getMonth() !== Number(s5SelectedMonth)) {
+        return false;
+      }
+      return true;
     });
-  }, [orders, s5DateFilter, s5FromDate, s5ToDate, s5SelectedPlatform, todayStr, yesterdayStr]);
+  }, [orders, s5DateFilter, s5FromDate, s5ToDate, s5SelectedPlatform, s5SelectedYear, s5SelectedMonth, s5SelectedDay, todayStr, yesterdayStr]);
 
   const s5HourLabels = [
     '12 AM', '1 AM', '2 AM', '3 AM', '4 AM', '5 AM',
@@ -3914,10 +4027,47 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
   }, [inventoryCategoriesList, rawIncomingInventory, rawOutgoingInventory]);
 
+  const invAvailableYears = availableYears;
+  const invAvailableMonths = useMemo(() => {
+    const monthSet = new Set<number>();
+    rawIncomingInventory.concat(rawOutgoingInventory).forEach((tx: any) => {
+      const rawDate = tx.timestamp || tx.createdAt;
+      if (rawDate) {
+        const d = new Date(rawDate);
+        if (!isNaN(d.getTime())) {
+          if (invSelectedYear === 'ALL' || d.getFullYear() === Number(invSelectedYear)) {
+            monthSet.add(d.getMonth());
+          }
+        }
+      }
+    });
+    orders.forEach((o) => {
+      if (o.createdAt) {
+        const d = new Date(o.createdAt);
+        if (!isNaN(d.getTime())) {
+          if (invSelectedYear === 'ALL' || d.getFullYear() === Number(invSelectedYear)) {
+            monthSet.add(d.getMonth());
+          }
+        }
+      }
+    });
+    return Array.from(monthSet).sort((a, b) => a - b);
+  }, [rawIncomingInventory, rawOutgoingInventory, orders, invSelectedYear]);
+
   const matchesInvDate = (dateStr: string) => {
     if (!dateStr) return false;
-    if (invDateFilter === 'all') return true;
     const cleanDate = dateStr.includes('T') ? dateStr.split('T')[0] : dateStr;
+    const d = new Date(cleanDate.includes('T') ? cleanDate : cleanDate + 'T12:00:00');
+    if (isNaN(d.getTime())) return false;
+
+    // Filter Day of Week
+    if (!matchesDayOfWeek(d, invSelectedDay)) return false;
+
+    if (invDateFilter === 'all') {
+      if (invSelectedYear !== 'ALL' && d.getFullYear() !== Number(invSelectedYear)) return false;
+      if (invSelectedMonth !== 'ALL' && d.getMonth() !== Number(invSelectedMonth)) return false;
+      return true;
+    }
     if (invDateFilter === 'today') return cleanDate === todayStr;
     if (invDateFilter === 'yesterday') return cleanDate === yesterdayStr;
     if (invDateFilter === 'this_week') return cleanDate >= thisWeekRange.from && cleanDate <= thisWeekRange.to;
@@ -3954,7 +4104,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
       if (!matchesInvItem(tx.itemId)) return false;
       return true;
     });
-  }, [rawIncomingInventory, invDateFilter, invCustomFromDate, invCustomToDate, selectedInventoryItemIds, todayStr, yesterdayStr, thisWeekRange, thisMonthRange]);
+  }, [rawIncomingInventory, invDateFilter, invSelectedYear, invSelectedMonth, invSelectedDay, invCustomFromDate, invCustomToDate, selectedInventoryItemIds, todayStr, yesterdayStr, thisWeekRange, thisMonthRange]);
 
   const filteredOutgoingInv = useMemo(() => {
     return rawOutgoingInventory.filter((tx: any) => {
@@ -3967,7 +4117,7 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
       }
       return true;
     });
-  }, [rawOutgoingInventory, invDateFilter, invCustomFromDate, invCustomToDate, invPlatformFilter, selectedInventoryItemIds, orders, todayStr, yesterdayStr, thisWeekRange, thisMonthRange]);
+  }, [rawOutgoingInventory, invDateFilter, invSelectedYear, invSelectedMonth, invSelectedDay, invCustomFromDate, invCustomToDate, invPlatformFilter, selectedInventoryItemIds, orders, todayStr, yesterdayStr, thisWeekRange, thisMonthRange]);
 
   // Aggregate metrics
   const invSummary = useMemo(() => {
@@ -4612,8 +4762,68 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
         <div className="bg-zinc-950 border border-zinc-900 rounded-3xl p-5 md:p-6 shadow-2xl space-y-5">
         
         {/* Section 1 Controls Bar */}
-        <div className="flex flex-wrap items-center gap-2 pb-5 border-b border-zinc-900">
+        <div className="flex flex-wrap items-center gap-2.5 pb-5 border-b border-zinc-900">
             
+            {/* Year Dropdown */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wide">Year:</span>
+              <select
+                value={s1SelectedYear}
+                onChange={(e) => {
+                  setS1SelectedYear(e.target.value);
+                  setS1DateFilter('all');
+                }}
+                className={`bg-zinc-900 hover:bg-zinc-800 text-zinc-100 text-xs font-semibold py-2 px-3 rounded-xl border border-zinc-800 focus:outline-none focus:border-yellow-400/50 cursor-pointer transition ${
+                  s1DateFilter !== 'all' ? 'opacity-60 hover:opacity-100' : ''
+                }`}
+              >
+                <option value="ALL">All Years</option>
+                {s1AvailableYears.map((yr) => (
+                  <option key={yr} value={yr}>
+                    {yr}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Month Dropdown */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wide">Month:</span>
+              <select
+                value={s1SelectedMonth}
+                onChange={(e) => {
+                  setS1SelectedMonth(e.target.value);
+                  setS1DateFilter('all');
+                }}
+                className={`bg-zinc-900 hover:bg-zinc-800 text-zinc-100 text-xs font-semibold py-2 px-3 rounded-xl border border-zinc-800 focus:outline-none focus:border-yellow-400/50 cursor-pointer transition ${
+                  s1DateFilter !== 'all' ? 'opacity-60 hover:opacity-100' : ''
+                }`}
+              >
+                <option value="ALL">All Months</option>
+                {s1AvailableMonths.map((mIdx) => (
+                  <option key={mIdx} value={mIdx}>
+                    {MONTH_NAMES[mIdx]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Select Day Dropdown */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wide">Select Day:</span>
+              <select
+                value={s1SelectedDay}
+                onChange={(e) => setS1SelectedDay(e.target.value)}
+                className="bg-zinc-900 hover:bg-zinc-800 text-zinc-100 text-xs font-semibold py-2 px-3 rounded-xl border border-zinc-800 focus:outline-none focus:border-yellow-400/50 cursor-pointer"
+              >
+                {DAY_FILTER_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             {/* Isolated Date Filter Dropdown */}
             <div className="relative flex items-center">
               <span className="text-xs font-semibold text-zinc-400 uppercase mr-1.5 tracking-wide">Date:</span>
@@ -5171,6 +5381,22 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
               </select>
             </div>
 
+            {/* Select Day Dropdown */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wide">Select Day:</span>
+              <select
+                value={s2SelectedDay}
+                onChange={(e) => setS2SelectedDay(e.target.value)}
+                className="bg-zinc-900 hover:bg-zinc-800 text-zinc-100 text-xs font-semibold py-2 px-3 rounded-xl border border-zinc-800 focus:outline-none focus:border-yellow-400/50 cursor-pointer"
+              >
+                {DAY_FILTER_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             {/* 3. Platform Dropdown */}
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wide">Platform:</span>
@@ -5575,6 +5801,22 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
                   {s3AvailableMonths.map((mIdx) => (
                     <option key={mIdx} value={mIdx}>
                       {MONTH_NAMES[mIdx]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Select Day Dropdown */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wide">Select Day:</span>
+                <select
+                  value={s3SelectedDay}
+                  onChange={(e) => setS3SelectedDay(e.target.value)}
+                  className="bg-zinc-900 hover:bg-zinc-800 text-zinc-100 text-xs font-semibold py-2 px-3 rounded-xl border border-zinc-800 focus:outline-none focus:border-yellow-400/50 cursor-pointer transition"
+                >
+                  {DAY_FILTER_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
                     </option>
                   ))}
                 </select>
@@ -6087,6 +6329,22 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
                   {s4AvailableMonths.map((mIdx) => (
                     <option key={mIdx} value={mIdx}>
                       {MONTH_NAMES[mIdx]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Select Day Dropdown */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wide">Select Day:</span>
+                <select
+                  value={s4SelectedDay}
+                  onChange={(e) => setS4SelectedDay(e.target.value)}
+                  className="bg-zinc-900 hover:bg-zinc-800 text-zinc-100 text-xs font-semibold py-2 px-3 rounded-xl border border-zinc-800 focus:outline-none focus:border-yellow-400/50 cursor-pointer transition"
+                >
+                  {DAY_FILTER_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
                     </option>
                   ))}
                 </select>
@@ -7776,6 +8034,66 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
           <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-zinc-900">
             <div className="flex flex-wrap items-center gap-2.5">
               
+              {/* Year Dropdown */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wide">Year:</span>
+                <select
+                  value={s5SelectedYear}
+                  onChange={(e) => {
+                    setS5SelectedYear(e.target.value);
+                    setS5DateFilter('all');
+                  }}
+                  className={`bg-zinc-900 hover:bg-zinc-800 text-zinc-100 text-xs font-semibold py-2 px-3 rounded-xl border border-zinc-800 focus:outline-none focus:border-yellow-400/50 cursor-pointer transition ${
+                    s5DateFilter !== 'all' ? 'opacity-60 hover:opacity-100' : ''
+                  }`}
+                >
+                  <option value="ALL">All Years</option>
+                  {s5AvailableYears.map((yr) => (
+                    <option key={yr} value={yr}>
+                      {yr}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Month Dropdown */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wide">Month:</span>
+                <select
+                  value={s5SelectedMonth}
+                  onChange={(e) => {
+                    setS5SelectedMonth(e.target.value);
+                    setS5DateFilter('all');
+                  }}
+                  className={`bg-zinc-900 hover:bg-zinc-800 text-zinc-100 text-xs font-semibold py-2 px-3 rounded-xl border border-zinc-800 focus:outline-none focus:border-yellow-400/50 cursor-pointer transition ${
+                    s5DateFilter !== 'all' ? 'opacity-60 hover:opacity-100' : ''
+                  }`}
+                >
+                  <option value="ALL">All Months</option>
+                  {s5AvailableMonths.map((mIdx) => (
+                    <option key={mIdx} value={mIdx}>
+                      {MONTH_NAMES[mIdx]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Select Day Dropdown */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wide">Select Day:</span>
+                <select
+                  value={s5SelectedDay}
+                  onChange={(e) => setS5SelectedDay(e.target.value)}
+                  className="bg-zinc-900 hover:bg-zinc-800 text-zinc-100 text-xs font-semibold py-2 px-3 rounded-xl border border-zinc-800 focus:outline-none focus:border-yellow-400/50 cursor-pointer"
+                >
+                  {DAY_FILTER_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               {/* Date Filter Dropdown */}
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wide">Date:</span>
@@ -10508,6 +10826,66 @@ export const Reporting: React.FC<ReportingProps> = ({ triggerToast }) => {
             
             {/* Left side: Date presets & Platform filter & Item checkbox selector */}
             <div className="flex flex-wrap items-center gap-3">
+
+              {/* Year Dropdown */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wide">Year:</span>
+                <select
+                  value={invSelectedYear}
+                  onChange={(e) => {
+                    setInvSelectedYear(e.target.value);
+                    setInvDateFilter('all');
+                  }}
+                  className={`bg-zinc-900 hover:bg-zinc-800 text-zinc-100 text-xs font-semibold py-2 px-3 rounded-xl border border-zinc-800 focus:outline-none focus:border-yellow-400/50 cursor-pointer transition ${
+                    invDateFilter !== 'all' ? 'opacity-60 hover:opacity-100' : ''
+                  }`}
+                >
+                  <option value="ALL">All Years</option>
+                  {invAvailableYears.map((yr) => (
+                    <option key={yr} value={yr}>
+                      {yr}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Month Dropdown */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wide">Month:</span>
+                <select
+                  value={invSelectedMonth}
+                  onChange={(e) => {
+                    setInvSelectedMonth(e.target.value);
+                    setInvDateFilter('all');
+                  }}
+                  className={`bg-zinc-900 hover:bg-zinc-800 text-zinc-100 text-xs font-semibold py-2 px-3 rounded-xl border border-zinc-800 focus:outline-none focus:border-yellow-400/50 cursor-pointer transition ${
+                    invDateFilter !== 'all' ? 'opacity-60 hover:opacity-100' : ''
+                  }`}
+                >
+                  <option value="ALL">All Months</option>
+                  {invAvailableMonths.map((mIdx) => (
+                    <option key={mIdx} value={mIdx}>
+                      {MONTH_NAMES[mIdx]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Select Day Dropdown */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wide">Select Day:</span>
+                <select
+                  value={invSelectedDay}
+                  onChange={(e) => setInvSelectedDay(e.target.value)}
+                  className="bg-zinc-900 hover:bg-zinc-800 text-zinc-100 text-xs font-semibold py-2 px-3 rounded-xl border border-zinc-800 focus:outline-none focus:border-yellow-400/50 cursor-pointer"
+                >
+                  {DAY_FILTER_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
               {/* Date Presets Dropdown */}
               <div className="flex items-center">
