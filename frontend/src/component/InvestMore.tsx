@@ -599,24 +599,38 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   const [partnerSearchQuery, setPartnerSearchQuery] = useState<string>('');
   const [planSearchQuery, setPlanSearchQuery] = useState<string>('');
 
+  const loadAllPlanOrders = useCallback(async (currentPlans: InvestmentPlan[]) => {
+    if (!Array.isArray(currentPlans) || currentPlans.length === 0) return;
+    try {
+      const results = await Promise.all(
+        currentPlans.map(async p => {
+          try {
+            const ords = await fetchPlanOrders(p.id);
+            return { planId: String(p.id), orders: Array.isArray(ords) ? ords : [] };
+          } catch {
+            return { planId: String(p.id), orders: [] };
+          }
+        })
+      );
+      setPlanOrdersByPlanId(prev => {
+        const next = { ...prev };
+        results.forEach(r => {
+          next[r.planId] = r.orders;
+        });
+        return next;
+      });
+    } catch (e) {
+      console.warn('Error loading all plan orders:', e);
+    }
+  }, []);
+
   // ==========================================
-  // INITIAL DATA LOADING
+  // INITIAL DATA LOADING (WAIT FOR FULL REAL DATA BEFORE RENDERING)
   // ==========================================
   const loadCoreData = async () => {
     setIsLoadingData(true);
     try {
-      // 1. Load Local Persistent Data
-      const storedPartners = getStoredPartners();
-      const storedPlans = getStoredPlans();
-      const storedOwnership = getStoredOwnership();
-      const storedPartnerPayments = getStoredPartnerPayments();
-
-      setPartners(storedPartners);
-      setPlans(storedPlans);
-      setOwnershipRecords(storedOwnership);
-      setPartnerPayments(storedPartnerPayments);
-
-      // 2. Fetch Remote API Data
+      // Fetch all Remote API Data first so no stale/partial percentages ever flash
       const [
         cats,
         items,
@@ -649,9 +663,10 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         fetchInvestPartnerPayments().catch(() => null)
       ]);
 
-      // Sync Partners from Backend
+      // Resolve Partners (Backend primary, localStorage fallback only if request failed)
+      let resolvedPartners: Partner[] = [];
       if (Array.isArray(remotePartners)) {
-        const mappedPartners: Partner[] = remotePartners.map(p => ({
+        resolvedPartners = remotePartners.map(p => ({
           id: String(p.id),
           name: p.name,
           photo: p.photo || undefined,
@@ -660,13 +675,15 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           notes: p.notes || undefined,
           createdAt: p.createdAt || new Date().toISOString()
         }));
-        setPartners(mappedPartners);
-        saveStoredPartners(mappedPartners);
+        saveStoredPartners(resolvedPartners);
+      } else {
+        resolvedPartners = getStoredPartners();
       }
 
-      // Sync Investment Plans from Backend
+      // Resolve Investment Plans (Backend primary, localStorage fallback only if request failed)
+      let resolvedPlans: InvestmentPlan[] = [];
       if (Array.isArray(remotePlans)) {
-        const mappedPlans: InvestmentPlan[] = remotePlans.map(p => {
+        resolvedPlans = remotePlans.map(p => {
           const totInv = Number(p.totalInvestment) || 0;
           const amtRecv = (p.amountReceived !== undefined && p.amountReceived !== null)
             ? Number(p.amountReceived)
@@ -713,14 +730,15 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
             createdAt: p.createdAt || new Date().toISOString()
           };
         });
-        setPlans(mappedPlans);
-        saveStoredPlans(mappedPlans);
-        loadAllPlanOrders(mappedPlans);
+        saveStoredPlans(resolvedPlans);
+      } else {
+        resolvedPlans = getStoredPlans();
       }
 
-      // Sync Stock Ownership from Backend
+      // Resolve Stock Ownership
+      let resolvedOwnership: StockOwnershipRecord[] = [];
       if (Array.isArray(remoteOwnership)) {
-        const mappedOwnership: StockOwnershipRecord[] = remoteOwnership.map(o => ({
+        resolvedOwnership = remoteOwnership.map(o => ({
           id: String(o.id),
           partnerId: String(o.partnerId),
           partnerName: o.partnerName,
@@ -733,16 +751,15 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           amount: Number(o.amount) || 0,
           timestamp: o.timestamp || o.createdAt || new Date().toISOString()
         }));
-        setOwnershipRecords(mappedOwnership);
-        saveStoredOwnership(mappedOwnership);
+        saveStoredOwnership(resolvedOwnership);
+      } else {
+        resolvedOwnership = getStoredOwnership();
       }
 
-      // Sync Platform Payouts
-      setPayouts(Array.isArray(payoutsData) ? payoutsData : []);
-
-      // Sync Partner Payments from Backend
+      // Resolve Partner Payments
+      let resolvedPayments: PartnerPaymentRecord[] = [];
       if (Array.isArray(remotePartnerPayments)) {
-        const mappedPayments: PartnerPaymentRecord[] = remotePartnerPayments.map(pm => ({
+        resolvedPayments = remotePartnerPayments.map(pm => ({
           id: String(pm.id),
           planId: String(pm.planId),
           partnerId: String(pm.partnerId),
@@ -755,16 +772,10 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           notes: pm.notes || undefined,
           paidAt: pm.paidAt || pm.createdAt || new Date().toISOString()
         }));
-        setPartnerPayments(mappedPayments);
-        saveStoredPartnerPayments(mappedPayments);
+        saveStoredPartnerPayments(resolvedPayments);
+      } else {
+        resolvedPayments = getStoredPartnerPayments();
       }
-
-      setCategories(Array.isArray(cats) ? cats : []);
-      setFoodItems(Array.isArray(items) ? items : []);
-      setOrders(Array.isArray(ordersData) ? ordersData : []);
-      setDeliveryApps(Array.isArray(appsData) ? appsData : []);
-      setRawDbCategories(Array.isArray(invCatsData) ? invCatsData : []);
-      setAvailableRecipes(Array.isArray(recipesData) ? recipesData : []);
 
       // Build Flat Inventory lookup with latest cost per unit
       const flatInventory: any[] = [];
@@ -796,7 +807,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           }
         });
       }
-      setInventoryOptions(flatInventory);
 
       // Packaging lookup
       const flatPackagings = (pkgs || []).map((p: any) => ({
@@ -807,6 +817,23 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         pricePerPiece: p.pricePerPiece || 0,
         currentStock: p.currentStock || 0
       }));
+
+      // Wait for all plan-specific orders BEFORE revealing UI so real percentages render immediately
+      await loadAllPlanOrders(resolvedPlans);
+
+      // Commit complete dataset together
+      setPartners(resolvedPartners);
+      setPlans(resolvedPlans);
+      setOwnershipRecords(resolvedOwnership);
+      setPartnerPayments(resolvedPayments);
+      setPayouts(Array.isArray(payoutsData) ? payoutsData : []);
+      setCategories(Array.isArray(cats) ? cats : []);
+      setFoodItems(Array.isArray(items) ? items : []);
+      setOrders(Array.isArray(ordersData) ? ordersData : []);
+      setDeliveryApps(Array.isArray(appsData) ? appsData : []);
+      setRawDbCategories(Array.isArray(invCatsData) ? invCatsData : []);
+      setAvailableRecipes(Array.isArray(recipesData) ? recipesData : []);
+      setInventoryOptions(flatInventory);
       setPackagingOptions(flatPackagings);
     } catch (err) {
       console.error('Failed to load invest data', err);
@@ -816,41 +843,16 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     }
   };
 
-  const loadAllPlanOrders = useCallback(async (currentPlans: InvestmentPlan[]) => {
-    if (!Array.isArray(currentPlans) || currentPlans.length === 0) return;
-    try {
-      const results = await Promise.all(
-        currentPlans.map(async p => {
-          try {
-            const ords = await fetchPlanOrders(p.id);
-            return { planId: String(p.id), orders: Array.isArray(ords) ? ords : [] };
-          } catch {
-            return { planId: String(p.id), orders: [] };
-          }
-        })
-      );
-      setPlanOrdersByPlanId(prev => {
-        const next = { ...prev };
-        results.forEach(r => {
-          next[r.planId] = r.orders;
-        });
-        return next;
-      });
-    } catch (e) {
-      console.warn('Error loading all plan orders:', e);
-    }
-  }, []);
-
   useEffect(() => {
     loadCoreData();
   }, []);
 
-  // Sync plan orders when plans change
+  // Sync plan orders when plans change after initial load
   useEffect(() => {
-    if (plans.length > 0) {
+    if (!isLoadingData && plans.length > 0) {
       loadAllPlanOrders(plans);
     }
-  }, [plans.length, loadAllPlanOrders]);
+  }, [plans.length, isLoadingData, loadAllPlanOrders]);
 
   // Live sync orders for active plan modal (details, edit, orders, or pay-to-partner view)
   const activeModalPlanId = viewingPlanOrders?.id || viewingPlanDetails?.id || editingPlan?.id || payingPartnerPlan?.id;
@@ -3696,13 +3698,145 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         </div>
       )}
 
-      {isLoadingData && (
-        <div className="flex items-center gap-2 text-xs font-mono text-yellow-400 py-1">
-          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-          <span>Syncing investment data...</span>
-        </div>
-      )}
+      {isLoadingData ? (
+        /* ==========================================
+            SKELETON LOADING STATE (UNTIL REAL DATA LOADS)
+        ========================================== */
+        <div className="space-y-4 sm:space-y-6 animate-pulse" aria-label="Loading investment data">
+          {/* 5-Card KPI Strip Skeleton */}
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+            {[0, 1, 2, 3, 4].map(idx => (
+              <div
+                key={idx}
+                className={`p-3 sm:p-4 bg-zinc-950 border border-zinc-800 rounded-2xl space-y-3 ${
+                  idx === 4 ? 'col-span-2 md:col-span-1' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="h-3 w-24 bg-zinc-800 rounded-md" />
+                  <div className="w-7 h-7 bg-zinc-900 border border-zinc-800 rounded-lg" />
+                </div>
+                <div className="h-7 w-28 bg-zinc-800 rounded-lg" />
+                <div className="h-3 w-20 bg-zinc-900 rounded-md" />
+              </div>
+            ))}
+          </div>
 
+          {/* Navigation Tabs Skeleton */}
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 border-b border-zinc-900 pb-3">
+            <div className="h-9 sm:w-36 bg-zinc-900 border border-zinc-800 rounded-xl" />
+            <div className="h-9 sm:w-44 bg-zinc-950 border border-zinc-900 rounded-xl" />
+          </div>
+
+          {/* Search & Action Bar Skeleton */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+            <div className="h-9 w-full sm:w-72 bg-zinc-950 border border-zinc-800 rounded-xl" />
+            <div className="h-9 w-full sm:w-40 bg-zinc-900 border border-zinc-800 rounded-xl" />
+          </div>
+
+          {/* Cards Grid Skeleton */}
+          {activeTab === 'partners' ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {[0, 1, 2].map(idx => (
+                <div
+                  key={idx}
+                  className="p-3.5 sm:p-5 bg-zinc-950 border border-zinc-800 rounded-2xl space-y-4"
+                >
+                  <div className="flex items-start justify-between gap-3 pb-3 border-b border-zinc-900">
+                    <div className="flex items-center gap-3">
+                      <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-zinc-900 border border-zinc-800" />
+                      <div className="space-y-2">
+                        <div className="h-4 w-32 bg-zinc-800 rounded-md" />
+                        <div className="h-3 w-24 bg-zinc-900 rounded-md" />
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <div className="w-8 h-8 rounded-xl bg-zinc-900 border border-zinc-800" />
+                      <div className="w-7 h-7 rounded-lg bg-zinc-900" />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="space-y-3 flex-1">
+                      <div className="space-y-1.5">
+                        <div className="h-3 w-24 bg-zinc-900 rounded" />
+                        <div className="h-5 w-28 bg-zinc-800 rounded" />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="space-y-1">
+                          <div className="h-2.5 w-14 bg-zinc-900 rounded" />
+                          <div className="h-4 w-20 bg-zinc-800 rounded" />
+                        </div>
+                        <div className="space-y-1">
+                          <div className="h-2.5 w-14 bg-zinc-900 rounded" />
+                          <div className="h-4 w-20 bg-zinc-800 rounded" />
+                        </div>
+                      </div>
+                    </div>
+                    <div className="w-16 h-16 rounded-full border-4 border-zinc-800 bg-black flex-shrink-0" />
+                  </div>
+                  <div className="space-y-2 pt-3 border-t border-zinc-900">
+                    <div className="h-12 w-full bg-black border border-zinc-900 rounded-xl" />
+                    <div className="h-12 w-full bg-black border border-zinc-900 rounded-xl" />
+                  </div>
+                  <div className="h-9 w-full bg-zinc-900 border border-zinc-800 rounded-xl" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {[0, 1, 2, 3].map(idx => (
+                <div
+                  key={idx}
+                  className="p-3.5 sm:p-5 bg-zinc-950 border border-zinc-800 rounded-2xl space-y-4"
+                >
+                  <div className="flex items-start justify-between gap-3 pb-3 border-b border-zinc-900">
+                    <div className="space-y-2.5 flex-1">
+                      <div className="flex items-center gap-2">
+                        <div className="h-5 w-28 bg-zinc-900 border border-zinc-800 rounded-lg" />
+                        <div className="h-5 w-20 bg-zinc-800 rounded-lg" />
+                      </div>
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-zinc-900 border border-zinc-800" />
+                        <div className="h-4 w-40 bg-zinc-800 rounded-md" />
+                      </div>
+                    </div>
+                    <div className="w-13 h-13 rounded-full border-4 border-zinc-800 bg-black flex-shrink-0" />
+                  </div>
+                  <div className="p-3 rounded-xl bg-black border border-zinc-900 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="h-4 w-32 bg-zinc-800 rounded" />
+                      <div className="h-7 w-28 bg-zinc-800 rounded-lg" />
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="h-12 bg-zinc-950 border border-zinc-900 rounded-lg" />
+                      <div className="h-12 bg-zinc-950 border border-zinc-900 rounded-lg" />
+                      <div className="h-12 bg-zinc-950 border border-zinc-900 rounded-lg" />
+                    </div>
+                  </div>
+                  <div className="space-y-2 pt-2 border-t border-zinc-900">
+                    <div className="flex justify-between">
+                      <div className="h-3 w-10 bg-zinc-900 rounded" />
+                      <div className="h-3 w-36 bg-zinc-800 rounded" />
+                      <div className="h-3 w-14 bg-zinc-900 rounded" />
+                    </div>
+                    <div className="h-2.5 w-full bg-zinc-900 rounded-full" />
+                  </div>
+                  <div className="pt-3 border-t border-zinc-900 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <div className="w-8 h-8 rounded-xl bg-zinc-900" />
+                      <div className="w-8 h-8 rounded-xl bg-zinc-900" />
+                      <div className="w-8 h-8 rounded-xl bg-zinc-900" />
+                      <div className="w-8 h-8 rounded-xl bg-zinc-900" />
+                    </div>
+                    <div className="h-3 w-36 bg-zinc-900 rounded" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+      <>
       {/* ==========================================
           METRICS SUMMARY STRIP (5 CARDS)
       ========================================== */}
@@ -4582,6 +4716,8 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
             </div>
           )}
         </div>
+      )}
+      </>
       )}
 
       {/* ==========================================
