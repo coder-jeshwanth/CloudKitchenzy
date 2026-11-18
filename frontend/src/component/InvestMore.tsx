@@ -35,6 +35,7 @@ import {
   Lock
 } from 'lucide-react';
 import {
+  BASE_URL,
   fetchAllFoodItems,
   fetchInvestFoodItems,
   fetchMenuCategories,
@@ -1570,6 +1571,66 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     }
 
     return names.length > 0 ? names.join(', ') : (plan.planTitle || 'Investment Plan');
+  }, [foodItems]);
+
+  // Helper: Resolve food item image URL for a plan (from foodItems lookup)
+  const getPlanFoodImageUrl = useCallback((plan: InvestmentPlan): string => {
+    const resolveImg = (raw?: string | null): string => {
+      if (!raw || !raw.trim()) return '';
+      const trimmed = raw.trim();
+      if (
+        trimmed.startsWith('http://') ||
+        trimmed.startsWith('https://') ||
+        trimmed.startsWith('data:') ||
+        trimmed.startsWith('blob:')
+      ) {
+        return trimmed;
+      }
+      const cleanPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+      return `${BASE_URL}${cleanPath}`;
+    };
+
+    // 1. Match by selectedFoodItemIds
+    if (Array.isArray(plan.selectedFoodItemIds) && plan.selectedFoodItemIds.length > 0 && foodItems.length > 0) {
+      for (const fid of plan.selectedFoodItemIds) {
+        const found = foodItems.find((fi: any) => Number(fi.id) === Number(fid));
+        const url = resolveImg(found?.imageUrl);
+        if (url) return url;
+      }
+    }
+
+    // 2. Match by selectedItemNames (stripping "(Variant)")
+    if (Array.isArray(plan.selectedItemNames) && plan.selectedItemNames.length > 0 && foodItems.length > 0) {
+      for (const rawName of plan.selectedItemNames) {
+        const baseName = String(rawName || '').replace(/\s*\([^)]*\)/g, '').trim().toLowerCase();
+        if (!baseName) continue;
+        const found = foodItems.find((fi: any) => {
+          const fn = String(fi.name || '').trim().toLowerCase();
+          return fn === baseName || baseName.startsWith(fn) || fn.startsWith(baseName);
+        });
+        const url = resolveImg(found?.imageUrl);
+        if (url) return url;
+      }
+    }
+
+    // 3. Fallback match by cleaned planTitle
+    if (plan.planTitle && foodItems.length > 0) {
+      const baseTitle = plan.planTitle
+        .replace(/\s*\([^)]*\)/g, '')
+        .replace(/\s*\+\s*\d+\s*more$/i, '')
+        .trim()
+        .toLowerCase();
+      if (baseTitle) {
+        const found = foodItems.find((fi: any) => {
+          const fn = String(fi.name || '').trim().toLowerCase();
+          return fn === baseTitle || baseTitle.includes(fn) || fn.includes(baseTitle);
+        });
+        const url = resolveImg(found?.imageUrl);
+        if (url) return url;
+      }
+    }
+
+    return '';
   }, [foodItems]);
 
   // ==========================================
@@ -3626,12 +3687,12 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   };
 
   return (
-    <div className="p-4 md:p-6 space-y-6 max-w-[1600px] mx-auto animate-fade-in">
+    <div className="p-3 sm:p-4 md:p-6 space-y-4 sm:space-y-6 max-w-[1600px] mx-auto animate-fade-in overflow-x-hidden">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-5 right-5 z-50 bg-zinc-900 border border-yellow-400/40 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 animate-fade-in-down">
+        <div className="fixed top-3 left-3 right-3 sm:left-auto sm:top-5 sm:right-5 sm:max-w-sm z-50 bg-zinc-900 border border-yellow-400/40 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 animate-fade-in-down">
           <CheckCircle2 className="w-5 h-5 text-yellow-400 flex-shrink-0" />
-          <span className="text-sm font-medium">{toastMessage}</span>
+          <span className="text-xs sm:text-sm font-medium break-words">{toastMessage}</span>
         </div>
       )}
 
@@ -3645,25 +3706,25 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       {/* ==========================================
           METRICS SUMMARY STRIP (5 CARDS)
       ========================================== */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
         {/* Card 1: Total Partners with Partner Dropdown */}
-        <div className="p-4 bg-zinc-950 border border-zinc-800 rounded-2xl relative overflow-hidden group hover:border-zinc-700 transition flex flex-col justify-between">
+        <div className="p-3 sm:p-4 bg-zinc-950 border border-zinc-800 rounded-2xl relative overflow-hidden group hover:border-zinc-700 transition flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Total Partners</span>
-              <div className="p-1.5 rounded-lg bg-zinc-900 text-yellow-400 border border-zinc-800">
-                <Users className="w-4 h-4" />
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[11px] sm:text-xs font-semibold text-zinc-400 uppercase tracking-wider truncate">Total Partners</span>
+              <div className="p-1.5 rounded-lg bg-zinc-900 text-yellow-400 border border-zinc-800 flex-shrink-0">
+                <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </div>
             </div>
-            <div className="mt-2">
-              <span className="text-2xl font-bold text-white font-mono">{partners.length}</span>
+            <div className="mt-1.5 sm:mt-2">
+              <span className="text-xl sm:text-2xl font-bold text-white font-mono">{partners.length}</span>
             </div>
           </div>
-          <div className="mt-3">
+          <div className="mt-2.5 sm:mt-3">
             <select
               value={selectedPartnerFilter}
               onChange={e => setSelectedPartnerFilter(e.target.value)}
-              className="w-full bg-black border border-zinc-800 text-xs text-yellow-400 font-bold rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-yellow-400 cursor-pointer"
+              className="w-full bg-black border border-zinc-800 text-[11px] sm:text-xs text-yellow-400 font-bold rounded-xl px-2 sm:px-2.5 py-1.5 focus:outline-none focus:border-yellow-400 cursor-pointer"
             >
               <option value="all" className="bg-zinc-950 text-white">All Partners</option>
               {partners.map(p => (
@@ -3676,61 +3737,61 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         </div>
 
         {/* Card 2: Capital Invested */}
-        <div className="p-4 bg-zinc-950 border border-zinc-800 rounded-2xl relative overflow-hidden group hover:border-zinc-700 transition flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Capital Invested</span>
-            <div className="p-1.5 rounded-lg bg-zinc-900 text-yellow-400 border border-zinc-800">
-              <Coins className="w-4 h-4" />
+        <div className="p-3 sm:p-4 bg-zinc-950 border border-zinc-800 rounded-2xl relative overflow-hidden group hover:border-zinc-700 transition flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] sm:text-xs font-semibold text-zinc-400 uppercase tracking-wider truncate">Capital Invested</span>
+            <div className="p-1.5 rounded-lg bg-zinc-900 text-yellow-400 border border-zinc-800 flex-shrink-0">
+              <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </div>
           </div>
-          <div className="mt-2">
-            <span className="text-2xl font-bold text-yellow-400 font-mono">
+          <div className="mt-1.5 sm:mt-2">
+            <span className="text-lg sm:text-2xl font-bold text-yellow-400 font-mono break-all">
               ₹{statsTotalCapitalInvested.toLocaleString('en-IN')}
             </span>
-            <div className="text-xs text-zinc-400 mt-1 font-mono">{filteredPlansForStats.length} Plans</div>
+            <div className="text-[11px] sm:text-xs text-zinc-400 mt-1 font-mono">{filteredPlansForStats.length} Plans</div>
           </div>
         </div>
 
         {/* Card 3: Target Profit */}
-        <div className="p-4 bg-zinc-950 border border-zinc-800 rounded-2xl relative overflow-hidden group hover:border-zinc-700 transition flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Target Profit</span>
-            <div className="p-1.5 rounded-lg bg-zinc-900 text-yellow-400 border border-zinc-800">
-              <TrendingUp className="w-4 h-4" />
+        <div className="p-3 sm:p-4 bg-zinc-950 border border-zinc-800 rounded-2xl relative overflow-hidden group hover:border-zinc-700 transition flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] sm:text-xs font-semibold text-zinc-400 uppercase tracking-wider truncate">Target Profit</span>
+            <div className="p-1.5 rounded-lg bg-zinc-900 text-yellow-400 border border-zinc-800 flex-shrink-0">
+              <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </div>
           </div>
-          <div className="mt-2">
-            <span className="text-2xl font-bold text-white font-mono">
+          <div className="mt-1.5 sm:mt-2">
+            <span className="text-lg sm:text-2xl font-bold text-white font-mono break-all">
               ₹{statsTargetProfit.toLocaleString('en-IN')}
             </span>
-            <div className="text-xs text-zinc-400 mt-1 font-mono">Target Return</div>
+            <div className="text-[11px] sm:text-xs text-zinc-400 mt-1 font-mono">Target Return</div>
           </div>
         </div>
 
         {/* Card 4: Realized Profit */}
-        <div className="p-4 bg-zinc-950 border border-zinc-800 rounded-2xl relative overflow-hidden group hover:border-zinc-700 transition flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Realized Profit</span>
-            <div className="p-1.5 rounded-lg bg-zinc-900 text-yellow-400 border border-zinc-800">
-              <CheckCircle2 className="w-4 h-4" />
+        <div className="p-3 sm:p-4 bg-zinc-950 border border-zinc-800 rounded-2xl relative overflow-hidden group hover:border-zinc-700 transition flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] sm:text-xs font-semibold text-zinc-400 uppercase tracking-wider truncate">Realized Profit</span>
+            <div className="p-1.5 rounded-lg bg-zinc-900 text-yellow-400 border border-zinc-800 flex-shrink-0">
+              <CheckCircle2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </div>
           </div>
-          <div className="mt-2">
-            <span className="text-2xl font-bold text-white font-mono">
+          <div className="mt-1.5 sm:mt-2">
+            <span className="text-lg sm:text-2xl font-bold text-white font-mono break-all">
               ₹{Math.round(statsRealizedProfit).toLocaleString('en-IN')}
             </span>
-            <div className="text-xs text-zinc-400 mt-1 font-mono">From live orders</div>
+            <div className="text-[11px] sm:text-xs text-zinc-400 mt-1 font-mono">From live orders</div>
           </div>
         </div>
 
         {/* Card 5: Total Payout with Platform Dropdown */}
-        <div className="p-4 bg-zinc-950 border border-zinc-800 rounded-2xl relative overflow-hidden group hover:border-zinc-700 transition flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Total Payout</span>
+        <div className="col-span-2 md:col-span-1 p-3 sm:p-4 bg-zinc-950 border border-zinc-800 rounded-2xl relative overflow-hidden group hover:border-zinc-700 transition flex flex-col justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] sm:text-xs font-semibold text-zinc-400 uppercase tracking-wider">Total Payout</span>
             <select
               value={selectedPlatformFilter}
               onChange={e => setSelectedPlatformFilter(e.target.value)}
-              className="bg-black border border-zinc-800 text-[11px] text-yellow-400 font-bold rounded-lg px-2 py-1 focus:outline-none focus:border-yellow-400 cursor-pointer max-w-[120px] truncate"
+              className="bg-black border border-zinc-800 text-[11px] text-yellow-400 font-bold rounded-lg px-2 py-1 focus:outline-none focus:border-yellow-400 cursor-pointer max-w-[140px] truncate"
               title="Filter payout by platform"
             >
               <option value="all" className="bg-zinc-950 text-white">All Platforms</option>
@@ -3741,11 +3802,11 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
               ))}
             </select>
           </div>
-          <div className="mt-2">
-            <span className="text-2xl font-bold text-yellow-400 font-mono">
+          <div className="mt-1.5 sm:mt-2">
+            <span className="text-xl sm:text-2xl font-bold text-yellow-400 font-mono">
               ₹{Math.round(statsTotalPayout).toLocaleString('en-IN')}
             </span>
-            <div className="text-xs text-zinc-400 mt-1 font-mono">
+            <div className="text-[11px] sm:text-xs text-zinc-400 mt-1 font-mono">
               {selectedPlatformFilter !== 'all' ? `${selectedPlatformFilter} Payout` : 'Kitchen Live Payout'}
             </div>
           </div>
@@ -3753,19 +3814,19 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       </div>
 
       {/* Navigation Tabs (Only Partners Card and Active Investment Plans) */}
-      <div className="flex items-center gap-2 border-b border-zinc-900 pb-3">
+      <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 border-b border-zinc-900 pb-3">
         <button
           type="button"
           onClick={() => setActiveTab('partners')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+          className={`flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
             activeTab === 'partners'
               ? 'bg-zinc-900 text-yellow-400 border border-zinc-800 shadow-sm'
               : 'text-zinc-400 hover:text-white hover:bg-zinc-900/50'
           }`}
         >
-          <Users className="w-4 h-4" />
-          <span>Partners Card</span>
-          <span className="px-1.5 py-0.5 rounded-full text-xs bg-zinc-800 text-zinc-300 font-mono">
+          <Users className="w-4 h-4 flex-shrink-0" />
+          <span className="truncate">Partners</span>
+          <span className="px-1.5 py-0.5 rounded-full text-[11px] bg-zinc-800 text-zinc-300 font-mono flex-shrink-0">
             {partners.length}
           </span>
         </button>
@@ -3773,15 +3834,15 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         <button
           type="button"
           onClick={() => setActiveTab('plans')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+          className={`flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
             activeTab === 'plans'
               ? 'bg-zinc-900 text-yellow-400 border border-zinc-800 shadow-sm'
               : 'text-zinc-400 hover:text-white hover:bg-zinc-900/50'
           }`}
         >
-          <Layers className="w-4 h-4" />
-          <span>Active Investment Plans</span>
-          <span className="px-1.5 py-0.5 rounded-full text-xs bg-zinc-800 text-zinc-300 font-mono">
+          <Layers className="w-4 h-4 flex-shrink-0" />
+          <span className="truncate">Investment Plans</span>
+          <span className="px-1.5 py-0.5 rounded-full text-[11px] bg-zinc-800 text-zinc-300 font-mono flex-shrink-0">
             {plans.length}
           </span>
         </button>
@@ -3792,7 +3853,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       ========================================== */}
       {activeTab === 'partners' && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
             <div className="relative w-full sm:w-72">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
               <input
@@ -3803,14 +3864,14 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 className="w-full bg-black border border-zinc-800 text-white rounded-xl pl-9 pr-3 py-2 text-xs focus:outline-none focus:border-yellow-400"
               />
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-zinc-400 font-mono">
+            <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
+              <span className="text-[11px] sm:text-xs text-zinc-400 font-mono">
                 Showing {filteredPartners.length} of {partners.length} partners
               </span>
               <button
                 type="button"
                 onClick={() => setIsAddPartnerModalOpen(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-yellow-400 hover:bg-yellow-500 text-black font-bold rounded-xl text-xs transition cursor-pointer shadow-sm"
+                className="flex items-center gap-1.5 px-3 py-2 sm:py-1.5 bg-yellow-400 hover:bg-yellow-500 text-black font-bold rounded-xl text-xs transition cursor-pointer shadow-sm flex-shrink-0"
               >
                 <UserPlus className="w-3.5 h-3.5" />
                 <span>Add Partner</span>
@@ -3853,31 +3914,31 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 return (
                   <div
                     key={partner.id}
-                    className="p-5 bg-zinc-950 border border-zinc-800 hover:border-zinc-700 rounded-2xl space-y-4 transition flex flex-col justify-between shadow-lg"
+                    className="p-3.5 sm:p-5 bg-zinc-950 border border-zinc-800 hover:border-zinc-700 rounded-2xl space-y-3.5 sm:space-y-4 transition flex flex-col justify-between shadow-lg"
                   >
                     <div>
                       {/* Partner Card Header */}
-                      <div className="flex items-start justify-between gap-3 pb-3 border-b border-zinc-900">
-                        <div className="flex items-center gap-3">
+                      <div className="flex items-start justify-between gap-2.5 sm:gap-3 pb-3 border-b border-zinc-900">
+                        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                           {partner.photo ? (
                             <img
                               src={partner.photo}
                               alt={partner.name}
-                              className="w-12 h-12 rounded-xl object-cover border border-zinc-800"
+                              className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl object-cover border border-zinc-800 flex-shrink-0"
                             />
                           ) : (
-                            <div className="w-12 h-12 rounded-xl bg-black border border-zinc-800 flex items-center justify-center text-yellow-400 font-bold text-base">
+                            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-black border border-zinc-800 flex items-center justify-center text-yellow-400 font-bold text-base flex-shrink-0">
                               {partner.name.charAt(0).toUpperCase()}
                             </div>
                           )}
-                          <div>
-                            <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
-                              <span>{partner.name}</span>
-                              <span className="text-xs px-1.5 py-0.5 rounded bg-black text-yellow-400 border border-zinc-800 font-mono">
+                          <div className="min-w-0">
+                            <h3 className="text-sm font-bold text-white flex flex-wrap items-center gap-1.5">
+                              <span className="truncate">{partner.name}</span>
+                              <span className="text-[11px] sm:text-xs px-1.5 py-0.5 rounded bg-black text-yellow-400 border border-zinc-800 font-mono flex-shrink-0">
                                 {partnerPlans.length} Plans
                               </span>
                             </h3>
-                            <p className="text-xs text-zinc-400 font-mono mt-0.5">
+                            <p className="text-[11px] sm:text-xs text-zinc-400 font-mono mt-0.5">
                               Joined: {new Date(partner.createdAt).toLocaleDateString()}
                             </p>
                           </div>
@@ -3981,18 +4042,18 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                                   title="Click to view investment plan details"
                                 >
                                   {/* Top Row: Date on top-left of loader, Title, and Recovery on top-right */}
-                                  <div className="flex items-center justify-between gap-2 text-xs">
-                                    <div className="flex items-center gap-1.5 min-w-0">
-                                      <Calendar className="w-3.5 h-3.5 text-yellow-400 flex-shrink-0" />
-                                      <span className="text-yellow-400 font-mono font-bold flex-shrink-0">
-                                        Created: {pCreatedDate}
+                                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
+                                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                      <Calendar className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-yellow-400 flex-shrink-0" />
+                                      <span className="text-[11px] sm:text-xs text-yellow-400 font-mono font-bold flex-shrink-0">
+                                        {pCreatedDate}
                                       </span>
                                       <span className="text-zinc-600">•</span>
                                       <span className="font-bold text-white truncate group-hover:text-yellow-400 transition" title={p.planTitle}>
-                                        {p.planTitle}
+                                        {getPlanFoodOnlyName(p)}
                                       </span>
                                     </div>
-                                    <div className="flex items-center gap-1.5 flex-shrink-0 font-mono font-bold text-xs">
+                                    <div className="flex items-center gap-1 flex-shrink-0 font-mono font-bold text-[11px] sm:text-xs">
                                       {pExtra > 0 && (
                                         <span className="text-[10px] text-yellow-400 bg-black border border-yellow-400/40 px-1.5 py-0.5 rounded font-mono font-bold">
                                           +₹{pExtra.toLocaleString('en-IN')} Extra
@@ -4049,7 +4110,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       ========================================== */}
       {activeTab === 'plans' && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
             <div className="relative w-full sm:w-72">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
               <input
@@ -4063,7 +4124,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
             <button
               type="button"
               onClick={() => openInvestModalForPartner()}
-              className="flex items-center gap-2 px-3.5 py-2 bg-yellow-400 hover:bg-yellow-500 text-black font-bold rounded-xl text-xs transition cursor-pointer shadow-sm"
+              className="w-full sm:w-auto flex items-center justify-center gap-2 px-3.5 py-2 bg-yellow-400 hover:bg-yellow-500 text-black font-bold rounded-xl text-xs transition cursor-pointer shadow-sm"
             >
               <Coins className="w-4 h-4 text-black" />
               <span>New Investment Plan</span>
@@ -4103,6 +4164,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                   remainingToPayPartner: 0
                 };
                 const foodOnlyName = getPlanFoodOnlyName(plan);
+                const foodImageUrl = getPlanFoodImageUrl(plan);
                 const createdDateLabel = plan.createdAt
                   ? new Date(plan.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
                   : 'N/A';
@@ -4114,18 +4176,18 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 return (
                   <div
                     key={plan.id}
-                    className="p-5 bg-zinc-950 border border-zinc-800 hover:border-zinc-700 rounded-2xl space-y-4 transition flex flex-col justify-between shadow-lg"
+                    className="p-3.5 sm:p-5 bg-zinc-950 border border-zinc-800 hover:border-zinc-700 rounded-2xl space-y-3.5 sm:space-y-4 transition flex flex-col justify-between shadow-lg"
                   >
                     <div>
                       {/* Top Info */}
-                      <div className="flex items-start justify-between gap-3 pb-3 border-b border-zinc-900">
-                        <div className="min-w-0">
+                      <div className="flex items-start justify-between gap-2.5 sm:gap-3 pb-3 border-b border-zinc-900">
+                        <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5 mb-2">
-                            <span className="text-xs px-2 py-0.5 rounded-lg bg-black text-yellow-400 border border-zinc-800 font-bold uppercase tracking-wider inline-block">
+                            <span className="text-[11px] sm:text-xs px-2 py-0.5 rounded-lg bg-black text-yellow-400 border border-zinc-800 font-bold uppercase tracking-wider inline-block max-w-full truncate">
                               Partner: {plan.partnerName}
                             </span>
                             {planExtra > 0 && (
-                              <span className="text-xs px-2 py-0.5 rounded-lg bg-black text-yellow-400 border border-yellow-400/50 font-mono font-bold inline-flex items-center gap-1 shadow-sm">
+                              <span className="text-[11px] sm:text-xs px-2 py-0.5 rounded-lg bg-black text-yellow-400 border border-yellow-400/50 font-mono font-bold inline-flex items-center gap-1 shadow-sm">
                                 <Coins className="w-3 h-3 text-yellow-400" />
                                 <span>Extra: +₹{planExtra.toLocaleString('en-IN')}</span>
                               </span>
@@ -4148,7 +4210,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                                       }
                                     }}
                                     title="Change Plan Status"
-                                    className={`appearance-none text-xs pl-2.5 pr-6 py-0.5 rounded-lg font-bold transition cursor-pointer border focus:outline-none ${statusSelectStyle}`}
+                                    className={`appearance-none text-[11px] sm:text-xs pl-2.5 pr-6 py-0.5 rounded-lg font-bold transition cursor-pointer border focus:outline-none ${statusSelectStyle}`}
                                   >
                                     <option value="ONGOING" className="bg-zinc-950 text-white">Ongoing</option>
                                     <option value="COMPLETED" className="bg-zinc-950 text-emerald-400">Completed</option>
@@ -4162,26 +4224,44 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                               );
                             })()}
                           </div>
-                          {/* Food Name Only (No Variant Name) */}
-                          <h3 className="text-sm font-bold text-white flex items-center gap-1.5 leading-snug" title={foodOnlyName}>
-                            <Utensils className="w-3.5 h-3.5 text-yellow-400 flex-shrink-0" />
-                            <span className="truncate">{foodOnlyName}</span>
-                          </h3>
+                          {/* Food Item Image + Food Name Only (No Variant Name) */}
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {foodImageUrl ? (
+                              <img
+                                src={foodImageUrl}
+                                alt={foodOnlyName}
+                                onError={e => {
+                                  (e.currentTarget as HTMLImageElement).src =
+                                    'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200';
+                                }}
+                                className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl object-cover border border-zinc-800 bg-black flex-shrink-0 shadow-sm"
+                              />
+                            ) : (
+                              <img
+                                src="https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200"
+                                alt={foodOnlyName}
+                                className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl object-cover border border-zinc-800 bg-black flex-shrink-0 shadow-sm"
+                              />
+                            )}
+                            <h3 className="text-sm font-bold text-white leading-snug line-clamp-2 min-w-0" title={foodOnlyName}>
+                              {foodOnlyName}
+                            </h3>
+                          </div>
                         </div>
 
                         {/* Top Right: Circular Progress Only */}
                         <div className="flex items-center flex-shrink-0">
                           {renderProgressCircle(
                             isCompleted ? 100 : (plan.investmentMode === 'inventory_packaging' ? orderStat.loaderPercent : stat.percentReached),
-                            54,
+                            52,
                             5
                           )}
                         </div>
                       </div>
 
                       {/* Pay to Partner Section (Payout-Received Orders Settlement) */}
-                      <div className="mt-2.5 p-3 rounded-xl bg-black border border-zinc-800 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
+                      <div className="mt-2.5 p-2.5 sm:p-3 rounded-xl bg-black border border-zinc-800 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 min-w-0">
                             <Wallet className="w-3.5 h-3.5 text-yellow-400 flex-shrink-0" />
                             <span className="text-[11px] font-bold text-zinc-200 uppercase tracking-wider truncate">
@@ -4210,31 +4290,31 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                           </button>
                         </div>
 
-                        <div className="grid grid-cols-3 gap-2 text-xs">
-                          <div className="p-2 rounded-lg bg-zinc-950 border border-zinc-900">
-                            <span className="text-[10px] text-zinc-400 block uppercase tracking-wide">Order Amount</span>
-                            <span className="text-xs font-bold font-mono text-white">
+                        <div className="grid grid-cols-3 gap-1.5 sm:gap-2 text-xs">
+                          <div className="p-2 rounded-lg bg-zinc-950 border border-zinc-900 min-w-0">
+                            <span className="text-[10px] text-zinc-400 block uppercase tracking-wide truncate">Order Amt</span>
+                            <span className="text-[11px] sm:text-xs font-bold font-mono text-white block truncate">
                               ₹{Math.round(partnerPayout.receivedOrderPayout).toLocaleString('en-IN')}
                             </span>
                           </div>
-                          <div className="p-2 rounded-lg bg-zinc-950 border border-zinc-900">
-                            <span className="text-[10px] text-zinc-400 block uppercase tracking-wide">Paid</span>
-                            <span className={`text-xs font-bold font-mono ${partnerPayout.totalPaidToPartner > 0 ? 'text-emerald-400' : 'text-zinc-400'}`}>
+                          <div className="p-2 rounded-lg bg-zinc-950 border border-zinc-900 min-w-0">
+                            <span className="text-[10px] text-zinc-400 block uppercase tracking-wide truncate">Paid</span>
+                            <span className={`text-[11px] sm:text-xs font-bold font-mono block truncate ${partnerPayout.totalPaidToPartner > 0 ? 'text-emerald-400' : 'text-zinc-400'}`}>
                               ₹{Math.round(partnerPayout.totalPaidToPartner).toLocaleString('en-IN')}
                             </span>
                           </div>
-                          <div className="p-2 rounded-lg bg-zinc-950 border border-zinc-900">
-                            <span className="text-[10px] text-zinc-400 block uppercase tracking-wide">Remaining</span>
-                            <span className={`text-xs font-bold font-mono ${partnerPayout.remainingToPayPartner > 0 ? 'text-yellow-400' : 'text-emerald-400'}`}>
+                          <div className="p-2 rounded-lg bg-zinc-950 border border-zinc-900 min-w-0">
+                            <span className="text-[10px] text-zinc-400 block uppercase tracking-wide truncate">Remaining</span>
+                            <span className={`text-[11px] sm:text-xs font-bold font-mono block truncate ${partnerPayout.remainingToPayPartner > 0 ? 'text-yellow-400' : 'text-emerald-400'}`}>
                               ₹{Math.round(partnerPayout.remainingToPayPartner).toLocaleString('en-IN')}
                             </span>
                           </div>
                         </div>
 
                         {partnerPayout.pendingOrders.length > 0 && (
-                          <div className="flex items-center justify-between text-[11px] text-zinc-500 font-mono pt-0.5">
+                          <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-zinc-500 font-mono pt-0.5">
                             <span className="flex items-center gap-1">
-                              <Clock className="w-3 h-3 text-zinc-500" />
+                              <Clock className="w-3 h-3 text-zinc-500 flex-shrink-0" />
                               {partnerPayout.pendingOrders.length} order{partnerPayout.pendingOrders.length > 1 ? 's' : ''} awaiting payout
                             </span>
                             <span>₹{Math.round(partnerPayout.pendingOrderPayout).toLocaleString('en-IN')} pending</span>
@@ -4367,7 +4447,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
 
                       {/* Active Order Count & Status Bar */}
                       {!isCompleted && (
-                        <div className="pt-2 flex items-center justify-between text-xs">
+                        <div className="pt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span className="text-zinc-400">
                             Status: <strong className="text-yellow-400 font-mono">Ongoing Live Orders</strong>
                           </span>
@@ -4385,11 +4465,11 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
 
                     {/* Horizontal Capital Recovery / Profit Loader (0 to Investment) */}
                     <div className="pt-2.5 pb-1 border-t border-zinc-900 space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] sm:text-xs">
                         <span className="font-mono text-zinc-400">
                           ₹0
                         </span>
-                        <span className="font-bold text-xs font-mono text-yellow-400">
+                        <span className="font-bold text-[11px] sm:text-xs font-mono text-yellow-400 text-center">
                           {isCompleted
                             ? 'Investment Completed (100%)'
                             : orderStat.totalKitchenRevenue <= 0
@@ -4414,7 +4494,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                     </div>
 
                     {/* Footer Actions: Left = Eye, Edit, History, Delete Icons ONLY | Right = Created & Estimated Days */}
-                    <div className="pt-3 border-t border-zinc-900 flex flex-wrap items-center justify-between gap-2">
+                    <div className="pt-3 border-t border-zinc-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                       <div className="flex items-center gap-1.5">
                         {/* Eye Icon */}
                         <button
@@ -4582,7 +4662,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-zinc-400 mb-1 uppercase tracking-wider text-[11px]">
                     Phone Number
@@ -4646,46 +4726,46 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           MODAL: NEW INVESTMENT PLAN WIZARD
       ========================================== */}
       {isInvestModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 md:p-6 bg-black/85 backdrop-blur-md animate-fade-in overflow-y-auto">
-          <div className="bg-zinc-950 border border-zinc-800 rounded-2xl w-full max-w-4xl p-5 md:p-7 space-y-6 shadow-2xl relative my-auto max-h-[92vh] flex flex-col">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 md:p-6 bg-black/85 backdrop-blur-md animate-fade-in overflow-y-auto">
+          <div className="bg-zinc-950 border border-zinc-800 rounded-2xl w-full max-w-4xl p-4 sm:p-5 md:p-7 space-y-4 sm:space-y-6 shadow-2xl relative my-auto max-h-[94vh] flex flex-col">
             {/* Modal Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-zinc-900 flex-shrink-0">
-              <div>
-                <h2 className="text-lg md:text-xl font-extrabold text-white flex items-center gap-2">
-                  <Coins className="w-5 h-5 text-yellow-400" />
-                  <span>Configure Investment Plan</span>
+            <div className="flex items-start justify-between gap-2 pb-3 border-b border-zinc-900 flex-shrink-0">
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg md:text-xl font-extrabold text-white flex items-center gap-2">
+                  <Coins className="w-5 h-5 text-yellow-400 flex-shrink-0" />
+                  <span className="truncate">Configure Investment Plan</span>
                 </h2>
-                <p className="text-xs text-zinc-400 mt-0.5">
+                <p className="text-[11px] sm:text-xs text-zinc-400 mt-0.5">
                   Select partner, choose dishes and variants, verify quantities, and fund materials
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setIsInvestModalOpen(false)}
-                className="text-zinc-500 hover:text-white p-1 rounded-lg transition cursor-pointer"
+                className="text-zinc-500 hover:text-white p-1 rounded-lg transition cursor-pointer flex-shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Step Wizard Bar (6 Steps) */}
-            <div className="grid grid-cols-6 gap-1.5 text-xs font-semibold text-center flex-shrink-0">
-              <div className={`p-2 rounded-xl border ${investStep >= 1 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-black border-zinc-900 text-zinc-500'}`}>
+            {/* Step Wizard Bar (6 Steps — 3x2 on mobile, 6x1 on desktop) */}
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 text-[11px] sm:text-xs font-semibold text-center flex-shrink-0">
+              <div className={`p-1.5 sm:p-2 rounded-xl border truncate ${investStep >= 1 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-black border-zinc-900 text-zinc-500'}`}>
                 1. Partner
               </div>
-              <div className={`p-2 rounded-xl border ${investStep >= 2 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-black border-zinc-900 text-zinc-500'}`}>
+              <div className={`p-1.5 sm:p-2 rounded-xl border truncate ${investStep >= 2 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-black border-zinc-900 text-zinc-500'}`}>
                 2. Inventories
               </div>
-              <div className={`p-2 rounded-xl border ${investStep >= 3 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-black border-zinc-900 text-zinc-500'}`}>
+              <div className={`p-1.5 sm:p-2 rounded-xl border truncate ${investStep >= 3 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-black border-zinc-900 text-zinc-500'}`}>
                 3. Packaging
               </div>
-              <div className={`p-2 rounded-xl border ${investStep >= 4 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-black border-zinc-900 text-zinc-500'}`}>
+              <div className={`p-1.5 sm:p-2 rounded-xl border truncate ${investStep >= 4 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-black border-zinc-900 text-zinc-500'}`}>
                 4. Food Items
               </div>
-              <div className={`p-2 rounded-xl border ${investStep >= 5 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-black border-zinc-900 text-zinc-500'}`}>
+              <div className={`p-1.5 sm:p-2 rounded-xl border truncate ${investStep >= 5 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-black border-zinc-900 text-zinc-500'}`}>
                 5. Preview
               </div>
-              <div className={`p-2 rounded-xl border ${investStep >= 6 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-black border-zinc-900 text-zinc-500'}`}>
+              <div className={`p-1.5 sm:p-2 rounded-xl border truncate ${investStep >= 6 ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400' : 'bg-black border-zinc-900 text-zinc-500'}`}>
                 6. Payment
               </div>
             </div>
@@ -4835,7 +4915,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                             </div>
 
                             {sel && (
-                              <div className="pt-2 border-t border-zinc-800/80 grid grid-cols-3 gap-2">
+                              <div className="pt-2 border-t border-zinc-800/80 grid grid-cols-1 sm:grid-cols-3 gap-2">
                                 <div>
                                   <label className="text-[10px] text-zinc-400 block mb-0.5">Volume / Size</label>
                                   <input
@@ -5101,7 +5181,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                             </div>
 
                             {sel && (
-                              <div className="pt-2 border-t border-zinc-800/80 grid grid-cols-3 gap-2">
+                              <div className="pt-2 border-t border-zinc-800/80 grid grid-cols-1 sm:grid-cols-3 gap-2">
                                 <div>
                                   <label className="text-[10px] text-zinc-400 block mb-0.5">Unit Size / Qty</label>
                                   <input
@@ -5896,9 +5976,9 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                         )}
                       </div>
 
-                      <div className="grid grid-cols-3 gap-3 text-center text-xs">
-                        <div className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl">
-                          <span className="text-zinc-500 uppercase text-xs block font-mono">Plan Total</span>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 text-center text-xs">
+                        <div className="p-2.5 sm:p-3 bg-zinc-950 border border-zinc-800 rounded-xl">
+                          <span className="text-zinc-500 uppercase text-[11px] sm:text-xs block font-mono">Plan Total</span>
                           <span className="font-mono font-bold text-white text-sm block mt-0.5">
                             ₹{totalAmount.toLocaleString('en-IN')}
                           </span>
@@ -6021,41 +6101,41 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           DRAWER / MODAL: VIEW PLAN DETAILS
       ========================================== */}
       {viewingPlanDetails && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-          <div className="bg-zinc-950 border border-zinc-800 rounded-2xl w-full max-w-2xl p-6 space-y-5 shadow-2xl relative max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-zinc-900">
-              <div>
-                <span className="text-[10px] px-2 py-0.5 rounded bg-yellow-400/10 text-yellow-400 font-bold uppercase tracking-wider">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
+          <div className="bg-zinc-950 border border-zinc-800 rounded-2xl w-full max-w-2xl p-4 sm:p-6 space-y-4 sm:space-y-5 shadow-2xl relative max-h-[92vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-2 pb-3 border-b border-zinc-900">
+              <div className="min-w-0">
+                <span className="text-[10px] px-2 py-0.5 rounded bg-yellow-400/10 text-yellow-400 font-bold uppercase tracking-wider inline-block">
                   Partner: {viewingPlanDetails.partnerName}
                 </span>
-                <h3 className="text-base font-bold text-white mt-1">{viewingPlanDetails.planTitle}</h3>
+                <h3 className="text-sm sm:text-base font-bold text-white mt-1 break-words">{viewingPlanDetails.planTitle}</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setViewingPlanDetails(null)}
-                className="text-zinc-500 hover:text-white p-1 rounded-lg transition cursor-pointer"
+                className="text-zinc-500 hover:text-white p-1 rounded-lg transition cursor-pointer flex-shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="space-y-4 text-xs">
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="p-3 bg-zinc-900 rounded-xl border border-zinc-800">
+              <div className="grid grid-cols-3 gap-1.5 sm:gap-2 text-center">
+                <div className="p-2 sm:p-3 bg-zinc-900 rounded-xl border border-zinc-800">
                   <span className="text-zinc-500 block text-[10px] uppercase">Invested</span>
-                  <span className="font-bold text-white font-mono text-sm">
+                  <span className="font-bold text-white font-mono text-xs sm:text-sm">
                     ₹{viewingPlanDetails.totalInvestment.toLocaleString('en-IN')}
                   </span>
                 </div>
-                <div className="p-3 bg-zinc-900 rounded-xl border border-zinc-800">
+                <div className="p-2 sm:p-3 bg-zinc-900 rounded-xl border border-zinc-800">
                   <span className="text-zinc-500 block text-[10px] uppercase">Target Profit</span>
-                  <span className="font-bold text-yellow-400 font-mono text-sm">
+                  <span className="font-bold text-yellow-400 font-mono text-xs sm:text-sm">
                     ₹{viewingPlanDetails.targetProfit.toLocaleString('en-IN')}
                   </span>
                 </div>
-                <div className="p-3 bg-zinc-900 rounded-xl border border-zinc-800">
+                <div className="p-2 sm:p-3 bg-zinc-900 rounded-xl border border-zinc-800">
                   <span className="text-zinc-500 block text-[10px] uppercase">Days to Goal</span>
-                  <span className="font-bold text-emerald-400 font-mono text-sm">
+                  <span className="font-bold text-emerald-400 font-mono text-xs sm:text-sm">
                     ~{viewingPlanDetails.estimatedDays} Days
                   </span>
                 </div>
@@ -6176,22 +6256,22 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                         </span>
                       )}
                     </div>
-                    <div className="grid grid-cols-3 gap-2.5 text-center">
-                      <div className="p-2.5 bg-zinc-950 border border-zinc-800 rounded-xl">
+                    <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5 text-center">
+                      <div className="p-2 sm:p-2.5 bg-zinc-950 border border-zinc-800 rounded-xl">
                         <span className="text-zinc-500 uppercase text-[10px] block font-mono">Plan Total</span>
-                        <span className="font-bold text-white font-mono text-sm mt-0.5 block">
+                        <span className="font-bold text-white font-mono text-xs sm:text-sm mt-0.5 block">
                           ₹{viewingPlanDetails.totalInvestment.toLocaleString('en-IN')}
                         </span>
                       </div>
-                      <div className="p-2.5 bg-zinc-950 border border-zinc-800 rounded-xl">
+                      <div className="p-2 sm:p-2.5 bg-zinc-950 border border-zinc-800 rounded-xl">
                         <span className="text-zinc-500 uppercase text-[10px] block font-mono">Total Received</span>
-                        <span className="font-bold text-yellow-400 font-mono text-sm mt-0.5 block">
+                        <span className="font-bold text-yellow-400 font-mono text-xs sm:text-sm mt-0.5 block">
                           ₹{amtReceived.toLocaleString('en-IN')}
                         </span>
                       </div>
-                      <div className="p-2.5 bg-zinc-950 border border-zinc-800 rounded-xl">
+                      <div className="p-2 sm:p-2.5 bg-zinc-950 border border-zinc-800 rounded-xl">
                         <span className="text-zinc-500 uppercase text-[10px] block font-mono">Extra Received</span>
-                        <span className={`font-bold font-mono text-sm mt-0.5 block ${planExtra > 0 ? 'text-yellow-400' : 'text-zinc-500'}`}>
+                        <span className={`font-bold font-mono text-xs sm:text-sm mt-0.5 block ${planExtra > 0 ? 'text-yellow-400' : 'text-zinc-500'}`}>
                           {planExtra > 0 ? `+₹${planExtra.toLocaleString('en-IN')}` : '₹0'}
                         </span>
                       </div>
@@ -7407,8 +7487,8 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         const canSubmitPay = hasReceivedPayouts && !isNaN(enteredAmount) && enteredAmount > 0 && !isSubmittingPartnerPayment;
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 md:p-6 bg-black/85 backdrop-blur-md animate-fade-in overflow-y-auto">
-            <div className="bg-zinc-950 border border-zinc-800 rounded-2xl w-full max-w-2xl p-5 md:p-6 space-y-5 shadow-2xl relative my-auto max-h-[92vh] flex flex-col">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 md:p-6 bg-black/85 backdrop-blur-md animate-fade-in overflow-y-auto">
+            <div className="bg-zinc-950 border border-zinc-800 rounded-2xl w-full max-w-2xl p-4 sm:p-5 md:p-6 space-y-4 sm:space-y-5 shadow-2xl relative my-auto max-h-[94vh] flex flex-col">
               {/* Header */}
               <div className="flex items-start justify-between pb-3 border-b border-zinc-900 flex-shrink-0">
                 <div className="min-w-0 pr-3">
@@ -7474,22 +7554,22 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
               {/* Scrollable Body */}
               <div className="flex-1 overflow-y-auto space-y-4 pr-1 text-xs">
                 {/* Summary 3-Card Row */}
-                <div className="grid grid-cols-3 gap-2.5">
-                  <div className="p-3 rounded-xl bg-black border border-zinc-800">
-                    <span className="text-[11px] text-zinc-400 block font-medium">Order Amount (Payout Recv)</span>
-                    <span className="text-base font-bold text-white font-mono">
+                <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
+                  <div className="p-2 sm:p-3 rounded-xl bg-black border border-zinc-800 min-w-0">
+                    <span className="text-[10px] sm:text-[11px] text-zinc-400 block font-medium truncate">Order Amt</span>
+                    <span className="text-xs sm:text-base font-bold text-white font-mono block truncate">
                       ₹{Math.round(planStats.receivedOrderPayout).toLocaleString('en-IN')}
                     </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-black border border-zinc-800">
-                    <span className="text-[11px] text-zinc-400 block font-medium">Paid to Partner</span>
-                    <span className="text-base font-bold text-emerald-400 font-mono">
+                  <div className="p-2 sm:p-3 rounded-xl bg-black border border-zinc-800 min-w-0">
+                    <span className="text-[10px] sm:text-[11px] text-zinc-400 block font-medium truncate">Paid</span>
+                    <span className="text-xs sm:text-base font-bold text-emerald-400 font-mono block truncate">
                       ₹{Math.round(planStats.totalPaidToPartner).toLocaleString('en-IN')}
                     </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-black border border-zinc-800">
-                    <span className="text-[11px] text-zinc-400 block font-medium">Still Remaining</span>
-                    <span className={`text-base font-bold font-mono ${planStats.remainingToPayPartner > 0 ? 'text-yellow-400' : 'text-emerald-400'}`}>
+                  <div className="p-2 sm:p-3 rounded-xl bg-black border border-zinc-800 min-w-0">
+                    <span className="text-[10px] sm:text-[11px] text-zinc-400 block font-medium truncate">Remaining</span>
+                    <span className={`text-xs sm:text-base font-bold font-mono block truncate ${planStats.remainingToPayPartner > 0 ? 'text-yellow-400' : 'text-emerald-400'}`}>
                       ₹{Math.round(planStats.remainingToPayPartner).toLocaleString('en-IN')}
                     </span>
                   </div>
@@ -7646,7 +7726,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                                 : 'bg-black border-zinc-800 hover:border-zinc-700'
                             }`}
                           >
-                            <div className="flex items-start justify-between gap-2">
+                            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                               <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="font-mono font-bold text-white">{ord.orderNumber}</span>
@@ -7665,7 +7745,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                                 </div>
                               </div>
 
-                              <div className="text-right flex-shrink-0 font-mono">
+                              <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-start gap-1 flex-shrink-0 font-mono pt-1.5 sm:pt-0 border-t sm:border-t-0 border-zinc-900">
                                 <div className="text-xs font-bold text-yellow-400">
                                   ₹{Math.round(ord.matchedKitchenRevenue).toLocaleString('en-IN')}
                                 </div>
@@ -8001,17 +8081,17 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           : txRows.filter(t => t.status === partnerHistoryFilter);
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 md:p-6 bg-black/85 backdrop-blur-md animate-fade-in overflow-y-auto">
-            <div className="bg-zinc-950 border border-zinc-800 rounded-2xl w-full max-w-xl p-5 md:p-6 space-y-4 shadow-2xl relative my-auto max-h-[90vh] flex flex-col">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 md:p-6 bg-black/85 backdrop-blur-md animate-fade-in overflow-y-auto">
+            <div className="bg-zinc-950 border border-zinc-800 rounded-2xl w-full max-w-xl p-4 sm:p-5 md:p-6 space-y-4 shadow-2xl relative my-auto max-h-[92vh] flex flex-col">
               {/* Header */}
               <div className="flex items-start justify-between pb-3 border-b border-zinc-900 flex-shrink-0">
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                   <div className="w-9 h-9 rounded-xl bg-yellow-400/10 border border-yellow-400/30 text-yellow-400 flex items-center justify-center flex-shrink-0">
                     <History className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <h3 className="text-base font-bold text-white truncate">
-                      {viewingPartnerHistory.name} — Transaction History
+                    <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                      {viewingPartnerHistory.name} — History
                     </h3>
                     <p className="text-[11px] text-zinc-400 font-mono">
                       {txRows.length} Transaction{txRows.length === 1 ? '' : 's'}
@@ -8021,29 +8101,29 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                 <button
                   type="button"
                   onClick={() => setViewingPartnerHistory(null)}
-                  className="text-zinc-500 hover:text-white p-1 rounded-lg transition cursor-pointer"
+                  className="text-zinc-500 hover:text-white p-1 rounded-lg transition cursor-pointer flex-shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
               {/* 3 Summary Totals: Received, Paid, Extra Received */}
-              <div className="grid grid-cols-3 gap-2.5 flex-shrink-0">
-                <div className="p-3 rounded-xl bg-black border border-zinc-800">
-                  <span className="text-[11px] text-zinc-400 block font-medium">Received</span>
-                  <span className="text-sm font-bold text-white font-mono">
+              <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5 flex-shrink-0">
+                <div className="p-2 sm:p-3 rounded-xl bg-black border border-zinc-800 min-w-0">
+                  <span className="text-[10px] sm:text-[11px] text-zinc-400 block font-medium truncate">Received</span>
+                  <span className="text-xs sm:text-sm font-bold text-white font-mono block truncate">
                     ₹{Math.round(totalReceived).toLocaleString('en-IN')}
                   </span>
                 </div>
-                <div className="p-3 rounded-xl bg-black border border-zinc-800">
-                  <span className="text-[11px] text-zinc-400 block font-medium">Paid</span>
-                  <span className="text-sm font-bold text-emerald-400 font-mono">
+                <div className="p-2 sm:p-3 rounded-xl bg-black border border-zinc-800 min-w-0">
+                  <span className="text-[10px] sm:text-[11px] text-zinc-400 block font-medium truncate">Paid</span>
+                  <span className="text-xs sm:text-sm font-bold text-emerald-400 font-mono block truncate">
                     ₹{Math.round(totalPaid).toLocaleString('en-IN')}
                   </span>
                 </div>
-                <div className="p-3 rounded-xl bg-black border border-zinc-800">
-                  <span className="text-[11px] text-zinc-400 block font-medium">Extra Received</span>
-                  <span className="text-sm font-bold text-yellow-400 font-mono">
+                <div className="p-2 sm:p-3 rounded-xl bg-black border border-zinc-800 min-w-0">
+                  <span className="text-[10px] sm:text-[11px] text-zinc-400 block font-medium truncate">Extra Recv</span>
+                  <span className="text-xs sm:text-sm font-bold text-yellow-400 font-mono block truncate">
                     ₹{Math.round(totalExtraReceived).toLocaleString('en-IN')}
                   </span>
                 </div>
