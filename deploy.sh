@@ -27,7 +27,8 @@ mvn clean package -DskipTests
 # 3. Build Frontend (Vite / React)
 echo "⚛️  [3/4] Building Frontend..."
 cd "$APP_DIR/frontend"
-npm install
+rm -rf node_modules/.[!.]* 2>/dev/null || true
+npm ci || (echo "⚠️  Clean retrying frontend dependencies..." && rm -rf node_modules && npm install)
 npm run build
 
 # 4. Restart Systemd Services
