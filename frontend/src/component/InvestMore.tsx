@@ -509,6 +509,13 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   const [showPayHistoryView, setShowPayHistoryView] = useState<boolean>(false);
   const [isSubmittingPartnerPayment, setIsSubmittingPartnerPayment] = useState<boolean>(false);
 
+  // Status Change Confirmation Modal State
+  const [pendingStatusChange, setPendingStatusChange] = useState<{
+    plan: InvestmentPlan;
+    targetStatus: 'ONGOING' | 'PAUSED' | 'COMPLETED';
+  } | null>(null);
+  const [isUpdatingPlanStatus, setIsUpdatingPlanStatus] = useState<boolean>(false);
+
   // Edit Plan Modal State
   const [editingPlan, setEditingPlan] = useState<InvestmentPlan | null>(null);
   const [editPlanTitle, setEditPlanTitle] = useState<string>('');
@@ -2915,20 +2922,47 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   // ==========================================
   // HANDLERS: CREATE INVESTMENT PLAN & STOCK INFLOW
   // ==========================================
-  const handleTogglePlanStatus = async (plan: InvestmentPlan) => {
-    const newStatus = plan.status === 'COMPLETED' ? 'ONGOING' : 'COMPLETED';
+  const getNormalizedPlanStatus = (status?: string): 'ONGOING' | 'PAUSED' | 'COMPLETED' => {
+    const upper = String(status || '').toUpperCase();
+    if (upper === 'COMPLETED') return 'COMPLETED';
+    if (upper === 'PAUSED') return 'PAUSED';
+    return 'ONGOING';
+  };
+
+  const getPlanStatusLabel = (status?: string): string => {
+    const norm = getNormalizedPlanStatus(status);
+    if (norm === 'COMPLETED') return 'Completed';
+    if (norm === 'PAUSED') return 'Paused';
+    return 'Ongoing';
+  };
+
+  const handleConfirmPlanStatusChange = async () => {
+    if (!pendingStatusChange) return;
+    const { plan, targetStatus } = pendingStatusChange;
+    setIsUpdatingPlanStatus(true);
     try {
       const numericId = Number(plan.id);
       if (!isNaN(numericId) && numericId > 0) {
-        await updateInvestmentPlan(numericId, { status: newStatus }).catch(e => console.warn('Backend update status error:', e));
+        await updateInvestmentPlan(numericId, { status: targetStatus }).catch(e => console.warn('Backend update status error:', e));
       }
     } catch (err) {
       console.warn('Backend update plan status error:', err);
     }
-    const updated = plans.map(p => (p.id === plan.id ? { ...p, status: newStatus as any } : p));
+    const nowIso = new Date().toISOString();
+    const updated = plans.map(p =>
+      p.id === plan.id
+        ? {
+            ...p,
+            status: targetStatus as any,
+            completedAt: targetStatus === 'COMPLETED' ? (p.completedAt || nowIso) : undefined
+          }
+        : p
+    );
     setPlans(updated);
     saveStoredPlans(updated);
-    triggerToast(`Investment plan marked as ${newStatus === 'COMPLETED' ? 'Completed' : 'Ongoing'}`);
+    triggerToast(`Investment plan status changed to ${getPlanStatusLabel(targetStatus)}`);
+    setIsUpdatingPlanStatus(false);
+    setPendingStatusChange(null);
   };
 
   const openEditPlanModal = (plan: InvestmentPlan) => {
@@ -4082,29 +4116,40 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                                 <span>Extra: +₹{planExtra.toLocaleString('en-IN')}</span>
                               </span>
                             )}
-                            {/* Status Button (Ongoing / Completed) */}
-                            <button
-                              type="button"
-                              onClick={() => handleTogglePlanStatus(plan)}
-                              title={isCompleted ? 'Click to mark as Ongoing' : 'Click to mark as Completed'}
-                              className={`text-xs px-2.5 py-0.5 rounded-lg font-bold flex items-center gap-1 transition cursor-pointer border ${
-                                isCompleted
-                                  ? 'bg-zinc-900 text-white border-zinc-700 hover:bg-zinc-800'
-                                  : 'bg-yellow-400 text-black border-yellow-500 hover:bg-yellow-500'
-                              }`}
-                            >
-                              {isCompleted ? (
-                                <>
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-white" />
-                                  <span>Completed</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Clock className="w-3.5 h-3.5 text-black" />
-                                  <span>Ongoing</span>
-                                </>
-                              )}
-                            </button>
+                            {/* Status Dropdown (Ongoing / Paused / Completed) with Confirmation Modal */}
+                            {(() => {
+                              const currentNormStatus = getNormalizedPlanStatus(plan.status);
+                              const statusSelectStyle =
+                                currentNormStatus === 'COMPLETED'
+                                  ? 'bg-zinc-900 text-emerald-400 border-emerald-500/40 hover:bg-zinc-800'
+                                  : currentNormStatus === 'PAUSED'
+                                    ? 'bg-zinc-900 text-amber-400 border-amber-500/40 hover:bg-zinc-800'
+                                    : 'bg-yellow-400 text-black border-yellow-500 hover:bg-yellow-500';
+                              return (
+                                <div className="relative inline-flex items-center">
+                                  <select
+                                    value={currentNormStatus}
+                                    onChange={e => {
+                                      const nextStatus = e.target.value as 'ONGOING' | 'PAUSED' | 'COMPLETED';
+                                      if (nextStatus !== currentNormStatus) {
+                                        setPendingStatusChange({ plan, targetStatus: nextStatus });
+                                      }
+                                    }}
+                                    title="Change Plan Status"
+                                    className={`appearance-none text-xs pl-2.5 pr-6 py-0.5 rounded-lg font-bold transition cursor-pointer border focus:outline-none ${statusSelectStyle}`}
+                                  >
+                                    <option value="ONGOING" className="bg-zinc-950 text-white">Ongoing</option>
+                                    <option value="PAUSED" className="bg-zinc-950 text-amber-400">Paused</option>
+                                    <option value="COMPLETED" className="bg-zinc-950 text-emerald-400">Completed</option>
+                                  </select>
+                                  <ChevronDown
+                                    className={`w-3.5 h-3.5 pointer-events-none absolute right-1.5 ${
+                                      currentNormStatus === 'ONGOING' ? 'text-black' : 'text-current'
+                                    }`}
+                                  />
+                                </div>
+                              );
+                            })()}
                           </div>
                           {/* Food Name Only (No Variant Name) */}
                           <h3 className="text-sm font-bold text-white flex items-center gap-1.5 leading-snug" title={foodOnlyName}>
@@ -7775,6 +7820,94 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           </div>
         );
       })()}
+
+      {/* ==========================================
+          MODAL: CONFIRM STATUS CHANGE
+      ========================================== */}
+      {pendingStatusChange && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
+          <div className="bg-zinc-950 border border-zinc-800 rounded-2xl w-full max-w-md p-5 md:p-6 space-y-4 shadow-2xl relative">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-zinc-900">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-yellow-400/10 border border-yellow-400/30 text-yellow-400 flex items-center justify-center flex-shrink-0">
+                  <RefreshCw className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white">Change Plan Status</h3>
+                  <p className="text-[11px] text-zinc-400">
+                    Partner: {pendingStatusChange.plan.partnerName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingStatusChange(null)}
+                disabled={isUpdatingPlanStatus}
+                className="text-zinc-500 hover:text-white p-1 rounded-lg transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <p className="text-zinc-200 leading-relaxed">
+                Are you sure you want to change the status of{' '}
+                <span className="font-bold text-white">{getPlanFoodOnlyName(pendingStatusChange.plan)}</span>?
+              </p>
+
+              <div className="flex items-center justify-center gap-3 p-3 rounded-xl bg-black border border-zinc-800 font-mono">
+                <span className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300 font-bold">
+                  {getPlanStatusLabel(pendingStatusChange.plan.status)}
+                </span>
+                <ArrowRight className="w-4 h-4 text-yellow-400 flex-shrink-0" />
+                <span
+                  className={`px-2.5 py-1 rounded-lg font-bold border ${
+                    pendingStatusChange.targetStatus === 'COMPLETED'
+                      ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/40'
+                      : pendingStatusChange.targetStatus === 'PAUSED'
+                        ? 'bg-amber-500/10 text-amber-400 border-amber-500/40'
+                        : 'bg-yellow-400 text-black border-yellow-500'
+                  }`}
+                >
+                  {getPlanStatusLabel(pendingStatusChange.targetStatus)}
+                </span>
+              </div>
+
+              {pendingStatusChange.targetStatus === 'COMPLETED' && (
+                <p className="text-[11px] text-zinc-400 bg-black/60 border border-zinc-900 rounded-xl p-2.5">
+                  Marking this plan as <strong className="text-emerald-400">Completed</strong> will finalize it and stop new orders from being captured into this plan.
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-zinc-900">
+              <button
+                type="button"
+                disabled={isUpdatingPlanStatus}
+                onClick={() => setPendingStatusChange(null)}
+                className="px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white rounded-xl text-xs font-semibold transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isUpdatingPlanStatus}
+                onClick={handleConfirmPlanStatusChange}
+                className="px-4 py-2 bg-yellow-400 hover:bg-yellow-500 disabled:opacity-50 text-black font-bold rounded-xl text-xs transition cursor-pointer flex items-center gap-1.5 shadow-sm"
+              >
+                {isUpdatingPlanStatus ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Updating...</span>
+                  </>
+                ) : (
+                  <span>Yes, Change Status</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
