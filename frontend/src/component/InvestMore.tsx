@@ -4123,36 +4123,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                         </div>
                       </div>
 
-                      {/* 4 Stats Cards: Invested, Kitchen Payout, Profit, To Recover */}
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 py-3 text-xs border-b border-zinc-900">
-                        <div className="p-2.5 rounded-xl bg-black border border-zinc-800">
-                          <span className="text-[11px] text-zinc-400 block font-medium">Invested</span>
-                          <span className="text-sm font-bold text-white font-mono">
-                            ₹{plan.totalInvestment.toLocaleString('en-IN')}
-                          </span>
-                        </div>
-                        <div className="p-2.5 rounded-xl bg-black border border-zinc-800">
-                          <span className="text-[11px] text-zinc-400 block font-medium">Kitchen Payout</span>
-                          <span className="text-sm font-bold font-mono text-yellow-400">
-                            ₹{Math.round(orderStat.totalKitchenRevenue).toLocaleString('en-IN')}
-                          </span>
-                        </div>
-                        <div className="p-2.5 rounded-xl bg-black border border-zinc-800">
-                          <span className="text-[11px] text-zinc-400 block font-medium">Profit</span>
-                          <span className={`text-sm font-bold font-mono ${orderStat.profitAmount > 0 ? 'text-emerald-400' : 'text-zinc-400'}`}>
-                            {orderStat.profitAmount > 0
-                              ? `+₹${Math.round(orderStat.profitAmount).toLocaleString('en-IN')}`
-                              : '₹0'}
-                          </span>
-                        </div>
-                        <div className="p-2.5 rounded-xl bg-black border border-zinc-800">
-                          <span className="text-[11px] text-zinc-400 block font-medium">To Recover</span>
-                          <span className={`text-sm font-bold font-mono ${orderStat.remainingToRecover > 0 ? 'text-white' : 'text-emerald-400'}`}>
-                            ₹{Math.round(orderStat.remainingToRecover).toLocaleString('en-IN')}
-                          </span>
-                        </div>
-                      </div>
-
                       {/* Pay to Partner Section (Payout-Received Orders Settlement) */}
                       <div className="mt-2.5 p-3 rounded-xl bg-black border border-zinc-800 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
@@ -4215,21 +4185,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                           </div>
                         )}
                       </div>
-
-                      {/* Extra Amount Received Highlight Banner */}
-                      {planExtra > 0 && (
-                        <div className="mt-2.5 p-2.5 rounded-xl bg-black border border-yellow-400/40 flex items-center justify-between text-xs">
-                          <div className="flex items-center gap-2">
-                            <Coins className="w-3.5 h-3.5 text-yellow-400 flex-shrink-0" />
-                            <span className="text-zinc-300 font-sans text-xs">
-                              Extra Amount Received:
-                            </span>
-                          </div>
-                          <span className="font-mono font-bold text-yellow-400 text-xs">
-                            +₹{planExtra.toLocaleString('en-IN')} <span className="text-zinc-500 font-sans font-normal text-[11px]">(Advance Recorded)</span>
-                          </span>
-                        </div>
-                      )}
 
                       {/* Collapsible Dropdown: Inventories & Packaging Stocks (Closed by Default) */}
                       {(() => {
