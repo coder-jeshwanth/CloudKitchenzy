@@ -502,6 +502,11 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   const [paySelectedOrderId, setPaySelectedOrderId] = useState<number | null>(null);
   const [payAmountInput, setPayAmountInput] = useState<string>('');
   const [payNotesInput, setPayNotesInput] = useState<string>('');
+  const [payDateInput, setPayDateInput] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [showPayHistoryView, setShowPayHistoryView] = useState<boolean>(false);
   const [isSubmittingPartnerPayment, setIsSubmittingPartnerPayment] = useState<boolean>(false);
 
   // Edit Plan Modal State
@@ -3024,6 +3029,9 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     setPayingPartnerPlan(plan);
     setPaySelectedOrderId(null);
     setPayNotesInput('');
+    setShowPayHistoryView(false);
+    const now = new Date();
+    setPayDateInput(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`);
 
     const stats = planPartnerPayoutStats[plan.id];
     const defaultRemaining = stats ? Math.round(stats.remainingToPayPartner * 100) / 100 : 0;
@@ -3078,7 +3086,11 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       ? planStats.receivedOrders.find(o => Number(o.orderId) === Number(paySelectedOrderId))
       : null;
 
-    const nowIso = new Date().toISOString();
+    const now = new Date();
+    const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const nowIso = payDateInput && payDateInput !== todayLocal
+      ? `${payDateInput}T12:00:00`
+      : now.toISOString();
     const numericPlanId = Number(payingPartnerPlan.id);
     const numericPartnerId = Number(payingPartnerPlan.partnerId);
 
@@ -7398,17 +7410,54 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                     </span>
                   </div>
                   <h3 className="text-base font-bold text-white flex items-center gap-2">
-                    <Wallet className="w-4 h-4 text-yellow-400 flex-shrink-0" />
-                    <span className="truncate">Pay to Partner — {foodOnlyTitle}</span>
+                    {showPayHistoryView ? (
+                      <History className="w-4 h-4 text-yellow-400 flex-shrink-0" />
+                    ) : (
+                      <Wallet className="w-4 h-4 text-yellow-400 flex-shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {showPayHistoryView
+                        ? `Payment History — ${foodOnlyTitle}`
+                        : `Pay to Partner — ${foodOnlyTitle}`}
+                    </span>
                   </h3>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setPayingPartnerPlan(null)}
-                  className="text-zinc-500 hover:text-white p-1 rounded-lg transition cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  {/* History Icon Button (Toggle Partner Payment History) */}
+                  <button
+                    type="button"
+                    onClick={() => setShowPayHistoryView(prev => !prev)}
+                    title={showPayHistoryView ? 'Back to Pay to Partner' : 'View Partner Payment History & Dates'}
+                    className={`relative p-2 rounded-xl border transition cursor-pointer ${
+                      showPayHistoryView
+                        ? 'bg-yellow-400 text-black border-yellow-400'
+                        : 'bg-black hover:bg-zinc-900 border-zinc-800 hover:border-yellow-400 text-yellow-400'
+                    }`}
+                  >
+                    <History className="w-4 h-4" />
+                    {planStats.payments.length > 0 && (
+                      <span
+                        className={`absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full text-[10px] font-bold flex items-center justify-center font-mono ${
+                          showPayHistoryView
+                            ? 'bg-black text-yellow-400 border border-yellow-400'
+                            : 'bg-yellow-400 text-black'
+                        }`}
+                      >
+                        {planStats.payments.length}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowPayHistoryView(false);
+                      setPayingPartnerPlan(null);
+                    }}
+                    className="text-zinc-500 hover:text-white p-1 rounded-lg transition cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
               </div>
 
               {/* Scrollable Body */}
@@ -7435,6 +7484,96 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                   </div>
                 </div>
 
+                {showPayHistoryView ? (
+                  /* ==========================================
+                     PARTNER PAYMENT HISTORY VIEW (DATES & DETAILS)
+                  ========================================== */
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-zinc-200 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                        <History className="w-3.5 h-3.5 text-yellow-400" />
+                        <span>Paid to Partner History ({planStats.payments.length})</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowPayHistoryView(false)}
+                        className="flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-yellow-400 border border-zinc-800 font-semibold cursor-pointer transition"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Back to Pay</span>
+                      </button>
+                    </div>
+
+                    {planStats.payments.length === 0 ? (
+                      <div className="p-8 rounded-xl bg-black border border-dashed border-zinc-800 text-center space-y-1.5">
+                        <History className="w-7 h-7 text-zinc-600 mx-auto" />
+                        <p className="text-xs font-bold text-zinc-300">No Payments Recorded Yet</p>
+                        <p className="text-[11px] text-zinc-500 max-w-sm mx-auto">
+                          When you pay {payingPartnerPlan.partnerName} from received payouts, the exact payment date, amount, and details will appear here.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                        {planStats.payments.map(pm => {
+                          const parsedDate = pm.paidAt
+                            ? new Date(pm.paidAt.includes(' ') && !pm.paidAt.includes('T') ? pm.paidAt.replace(' ', 'T') : pm.paidAt)
+                            : null;
+                          const dateOnlyLabel = parsedDate && !isNaN(parsedDate.getTime())
+                            ? parsedDate.toLocaleDateString('en-IN', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric'
+                              })
+                            : 'N/A';
+                          const timeOnlyLabel = parsedDate && !isNaN(parsedDate.getTime())
+                            ? parsedDate.toLocaleTimeString('en-IN', {
+                                hour: '2-digit',
+                                minute: '2-digit'
+                              })
+                            : '';
+                          return (
+                            <div
+                              key={pm.id}
+                              className="flex items-center justify-between gap-3 p-3 rounded-xl bg-black border border-zinc-800 hover:border-zinc-700 transition"
+                            >
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-sm font-mono font-bold text-emerald-400">
+                                    ₹{pm.amountPaid.toLocaleString('en-IN')}
+                                  </span>
+                                  <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-lg bg-yellow-400/10 text-yellow-400 border border-yellow-400/30 font-mono font-semibold">
+                                    <Calendar className="w-3 h-3" />
+                                    <span>Paid on {dateOnlyLabel}</span>
+                                  </span>
+                                  {timeOnlyLabel && (
+                                    <span className="text-[10px] text-zinc-500 font-mono">{timeOnlyLabel}</span>
+                                  )}
+                                  {pm.orderNumber && (
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-900 text-zinc-300 border border-zinc-800 font-mono">
+                                      Order {pm.orderNumber}
+                                    </span>
+                                  )}
+                                </div>
+                                {pm.notes && (
+                                  <span className="text-[11px] text-zinc-400 block truncate">Note: {pm.notes}</span>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleDeletePartnerPayment(pm)}
+                                title="Remove Payment"
+                                className="p-2 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-zinc-900 border border-transparent hover:border-red-500/30 transition cursor-pointer flex-shrink-0"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
                 {/* Orders Captured in Received Payouts */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
@@ -7590,7 +7729,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="block text-[11px] font-semibold text-zinc-400 mb-1 uppercase tracking-wider">
                         Amount to Pay (₹) *
@@ -7605,6 +7744,18 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                         onChange={e => setPayAmountInput(e.target.value)}
                         className="w-full bg-zinc-950 border border-zinc-800 focus:border-yellow-400 text-white rounded-xl px-3 py-2 text-sm font-mono font-bold focus:outline-none disabled:opacity-50"
                         required
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-zinc-400 mb-1 uppercase tracking-wider">
+                        Payment Date
+                      </label>
+                      <input
+                        type="date"
+                        disabled={!hasReceivedPayouts}
+                        value={payDateInput}
+                        onChange={e => setPayDateInput(e.target.value)}
+                        className="w-full bg-zinc-950 border border-zinc-800 focus:border-yellow-400 text-white rounded-xl px-3 py-2 text-xs font-mono focus:outline-none disabled:opacity-50"
                       />
                     </div>
                     <div>
@@ -7631,7 +7782,10 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                   <div className="flex items-center justify-end gap-2 pt-1">
                     <button
                       type="button"
-                      onClick={() => setPayingPartnerPlan(null)}
+                      onClick={() => {
+                        setShowPayHistoryView(false);
+                        setPayingPartnerPlan(null);
+                      }}
                       className="px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white rounded-xl text-xs font-semibold transition cursor-pointer"
                     >
                       Close
@@ -7659,58 +7813,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                     </button>
                   </div>
                 </form>
-
-                {/* Partner Payment History */}
-                {planStats.payments.length > 0 && (
-                  <div className="space-y-2">
-                    <span className="font-bold text-zinc-400 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                      <History className="w-3.5 h-3.5 text-yellow-400" />
-                      <span>Payment History ({planStats.payments.length})</span>
-                    </span>
-                    <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                      {planStats.payments.map(pm => {
-                        const dtLabel = pm.paidAt
-                          ? new Date(pm.paidAt).toLocaleString('en-IN', {
-                              day: '2-digit',
-                              month: 'short',
-                              hour: '2-digit',
-                              minute: '2-digit'
-                            })
-                          : '';
-                        return (
-                          <div
-                            key={pm.id}
-                            className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-black border border-zinc-900"
-                          >
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="font-mono font-bold text-emerald-400">
-                                  ₹{pm.amountPaid.toLocaleString('en-IN')}
-                                </span>
-                                {pm.orderNumber && (
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-900 text-zinc-300 border border-zinc-800 font-mono">
-                                    {pm.orderNumber}
-                                  </span>
-                                )}
-                                <span className="text-[10px] text-zinc-500 font-mono">{dtLabel}</span>
-                              </div>
-                              {pm.notes && (
-                                <span className="text-[11px] text-zinc-400 block truncate mt-0.5">{pm.notes}</span>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleDeletePartnerPayment(pm)}
-                              title="Remove Payment"
-                              className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-zinc-900 transition cursor-pointer flex-shrink-0"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  </>
                 )}
               </div>
             </div>
