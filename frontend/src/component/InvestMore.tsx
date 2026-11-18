@@ -512,9 +512,13 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   // Status Change Confirmation Modal State
   const [pendingStatusChange, setPendingStatusChange] = useState<{
     plan: InvestmentPlan;
-    targetStatus: 'ONGOING' | 'PAUSED' | 'COMPLETED';
+    targetStatus: 'ONGOING' | 'COMPLETED';
   } | null>(null);
   const [isUpdatingPlanStatus, setIsUpdatingPlanStatus] = useState<boolean>(false);
+
+  // Partner Transaction History Modal State
+  const [viewingPartnerHistory, setViewingPartnerHistory] = useState<Partner | null>(null);
+  const [partnerHistoryFilter, setPartnerHistoryFilter] = useState<'ALL' | 'RECEIVED' | 'PAID' | 'EXTRA_RECEIVED'>('ALL');
 
   // Edit Plan Modal State
   const [editingPlan, setEditingPlan] = useState<InvestmentPlan | null>(null);
@@ -2922,18 +2926,14 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   // ==========================================
   // HANDLERS: CREATE INVESTMENT PLAN & STOCK INFLOW
   // ==========================================
-  const getNormalizedPlanStatus = (status?: string): 'ONGOING' | 'PAUSED' | 'COMPLETED' => {
+  const getNormalizedPlanStatus = (status?: string): 'ONGOING' | 'COMPLETED' => {
     const upper = String(status || '').toUpperCase();
     if (upper === 'COMPLETED') return 'COMPLETED';
-    if (upper === 'PAUSED') return 'PAUSED';
     return 'ONGOING';
   };
 
   const getPlanStatusLabel = (status?: string): string => {
-    const norm = getNormalizedPlanStatus(status);
-    if (norm === 'COMPLETED') return 'Completed';
-    if (norm === 'PAUSED') return 'Paused';
-    return 'Ongoing';
+    return getNormalizedPlanStatus(status) === 'COMPLETED' ? 'Completed' : 'Ongoing';
   };
 
   const handleConfirmPlanStatusChange = async () => {
@@ -3883,14 +3883,28 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => handleDeletePartner(partner.id, partner.name)}
-                          title="Delete Partner"
-                          className="p-1.5 text-zinc-500 hover:text-white rounded-lg transition cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <div className="flex items-center gap-1.5 flex-shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPartnerHistoryFilter('ALL');
+                              setViewingPartnerHistory(partner);
+                            }}
+                            title="View Partner Transaction History"
+                            className="p-2 rounded-xl bg-black hover:bg-zinc-900 border border-zinc-800 hover:border-yellow-400 text-yellow-400 transition cursor-pointer"
+                          >
+                            <History className="w-4 h-4" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePartner(partner.id, partner.name)}
+                            title="Delete Partner"
+                            className="p-1.5 text-zinc-500 hover:text-white rounded-lg transition cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
 
                       {/* Financials & Circular Progress Loader */}
@@ -4116,21 +4130,19 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                                 <span>Extra: +₹{planExtra.toLocaleString('en-IN')}</span>
                               </span>
                             )}
-                            {/* Status Dropdown (Ongoing / Paused / Completed) with Confirmation Modal */}
+                            {/* Status Dropdown (Ongoing / Completed) with Confirmation Modal */}
                             {(() => {
                               const currentNormStatus = getNormalizedPlanStatus(plan.status);
                               const statusSelectStyle =
                                 currentNormStatus === 'COMPLETED'
                                   ? 'bg-zinc-900 text-emerald-400 border-emerald-500/40 hover:bg-zinc-800'
-                                  : currentNormStatus === 'PAUSED'
-                                    ? 'bg-zinc-900 text-amber-400 border-amber-500/40 hover:bg-zinc-800'
-                                    : 'bg-yellow-400 text-black border-yellow-500 hover:bg-yellow-500';
+                                  : 'bg-yellow-400 text-black border-yellow-500 hover:bg-yellow-500';
                               return (
                                 <div className="relative inline-flex items-center">
                                   <select
                                     value={currentNormStatus}
                                     onChange={e => {
-                                      const nextStatus = e.target.value as 'ONGOING' | 'PAUSED' | 'COMPLETED';
+                                      const nextStatus = e.target.value as 'ONGOING' | 'COMPLETED';
                                       if (nextStatus !== currentNormStatus) {
                                         setPendingStatusChange({ plan, targetStatus: nextStatus });
                                       }
@@ -4139,7 +4151,6 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                                     className={`appearance-none text-xs pl-2.5 pr-6 py-0.5 rounded-lg font-bold transition cursor-pointer border focus:outline-none ${statusSelectStyle}`}
                                   >
                                     <option value="ONGOING" className="bg-zinc-950 text-white">Ongoing</option>
-                                    <option value="PAUSED" className="bg-zinc-950 text-amber-400">Paused</option>
                                     <option value="COMPLETED" className="bg-zinc-950 text-emerald-400">Completed</option>
                                   </select>
                                   <ChevronDown
@@ -7864,9 +7875,7 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                   className={`px-2.5 py-1 rounded-lg font-bold border ${
                     pendingStatusChange.targetStatus === 'COMPLETED'
                       ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/40'
-                      : pendingStatusChange.targetStatus === 'PAUSED'
-                        ? 'bg-amber-500/10 text-amber-400 border-amber-500/40'
-                        : 'bg-yellow-400 text-black border-yellow-500'
+                      : 'bg-yellow-400 text-black border-yellow-500'
                   }`}
                 >
                   {getPlanStatusLabel(pendingStatusChange.targetStatus)}
@@ -7908,6 +7917,240 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           </div>
         </div>
       )}
+
+      {/* ==========================================
+          MODAL: PARTNER TRANSACTIONS HISTORY (RECEIVED, PAID, EXTRA RECEIVED)
+      ========================================== */}
+      {viewingPartnerHistory && (() => {
+        const partnerPlansList = plans.filter(p => String(p.partnerId) === String(viewingPartnerHistory.id));
+        const partnerPlanIdSet = new Set(partnerPlansList.map(p => String(p.id)));
+
+        type PartnerTxRow = {
+          id: string;
+          date: string;
+          amount: number;
+          status: 'RECEIVED' | 'PAID' | 'EXTRA_RECEIVED';
+          statusLabel: 'Received' | 'Paid' | 'Extra Received';
+        };
+
+        const txRows: PartnerTxRow[] = [];
+
+        // 1. Received & Extra Received from partner's investment plans
+        partnerPlansList.forEach(p => {
+          const totInv = Number(p.totalInvestment) || 0;
+          const extra = (p.extraAmount !== undefined && p.extraAmount > 0)
+            ? Number(p.extraAmount)
+            : Math.max(0, (Number(p.amountReceived) || 0) - totInv);
+          const baseReceived = p.amountReceived !== undefined && p.amountReceived !== null
+            ? Math.max(0, Number(p.amountReceived) - extra)
+            : totInv;
+
+          if (baseReceived > 0) {
+            txRows.push({
+              id: `plan-recv-${p.id}`,
+              date: p.createdAt || '',
+              amount: Math.round(baseReceived * 100) / 100,
+              status: 'RECEIVED',
+              statusLabel: 'Received'
+            });
+          }
+
+          if (extra > 0) {
+            txRows.push({
+              id: `plan-extra-${p.id}`,
+              date: p.createdAt || '',
+              amount: Math.round(extra * 100) / 100,
+              status: 'EXTRA_RECEIVED',
+              statusLabel: 'Extra Received'
+            });
+          }
+        });
+
+        // 2. Paid back to partner (from Pay to Partner payments only — no order amounts)
+        partnerPayments.forEach(pm => {
+          const belongsToPartner =
+            String(pm.partnerId) === String(viewingPartnerHistory.id) ||
+            partnerPlanIdSet.has(String(pm.planId));
+          const amt = Number(pm.amountPaid) || 0;
+          if (belongsToPartner && amt > 0) {
+            txRows.push({
+              id: `partner-paid-${pm.id}`,
+              date: pm.paidAt || '',
+              amount: Math.round(amt * 100) / 100,
+              status: 'PAID',
+              statusLabel: 'Paid'
+            });
+          }
+        });
+
+        // Sort newest first
+        txRows.sort((a, b) => (parseDateMs(b.date) || 0) - (parseDateMs(a.date) || 0));
+
+        const totalReceived = txRows
+          .filter(t => t.status === 'RECEIVED')
+          .reduce((sum, t) => sum + t.amount, 0);
+        const totalPaid = txRows
+          .filter(t => t.status === 'PAID')
+          .reduce((sum, t) => sum + t.amount, 0);
+        const totalExtraReceived = txRows
+          .filter(t => t.status === 'EXTRA_RECEIVED')
+          .reduce((sum, t) => sum + t.amount, 0);
+
+        const filteredTxRows = partnerHistoryFilter === 'ALL'
+          ? txRows
+          : txRows.filter(t => t.status === partnerHistoryFilter);
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 md:p-6 bg-black/85 backdrop-blur-md animate-fade-in overflow-y-auto">
+            <div className="bg-zinc-950 border border-zinc-800 rounded-2xl w-full max-w-xl p-5 md:p-6 space-y-4 shadow-2xl relative my-auto max-h-[90vh] flex flex-col">
+              {/* Header */}
+              <div className="flex items-start justify-between pb-3 border-b border-zinc-900 flex-shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-yellow-400/10 border border-yellow-400/30 text-yellow-400 flex items-center justify-center flex-shrink-0">
+                    <History className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-base font-bold text-white truncate">
+                      {viewingPartnerHistory.name} — Transaction History
+                    </h3>
+                    <p className="text-[11px] text-zinc-400 font-mono">
+                      {txRows.length} Transaction{txRows.length === 1 ? '' : 's'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setViewingPartnerHistory(null)}
+                  className="text-zinc-500 hover:text-white p-1 rounded-lg transition cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* 3 Summary Totals: Received, Paid, Extra Received */}
+              <div className="grid grid-cols-3 gap-2.5 flex-shrink-0">
+                <div className="p-3 rounded-xl bg-black border border-zinc-800">
+                  <span className="text-[11px] text-zinc-400 block font-medium">Received</span>
+                  <span className="text-sm font-bold text-white font-mono">
+                    ₹{Math.round(totalReceived).toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div className="p-3 rounded-xl bg-black border border-zinc-800">
+                  <span className="text-[11px] text-zinc-400 block font-medium">Paid</span>
+                  <span className="text-sm font-bold text-emerald-400 font-mono">
+                    ₹{Math.round(totalPaid).toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div className="p-3 rounded-xl bg-black border border-zinc-800">
+                  <span className="text-[11px] text-zinc-400 block font-medium">Extra Received</span>
+                  <span className="text-sm font-bold text-yellow-400 font-mono">
+                    ₹{Math.round(totalExtraReceived).toLocaleString('en-IN')}
+                  </span>
+                </div>
+              </div>
+
+              {/* Status Filter Tabs */}
+              <div className="flex flex-wrap items-center gap-1.5 flex-shrink-0 text-xs">
+                {(
+                  [
+                    { key: 'ALL', label: `All (${txRows.length})` },
+                    { key: 'RECEIVED', label: 'Received' },
+                    { key: 'PAID', label: 'Paid' },
+                    { key: 'EXTRA_RECEIVED', label: 'Extra Received' }
+                  ] as const
+                ).map(tab => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setPartnerHistoryFilter(tab.key)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer border ${
+                      partnerHistoryFilter === tab.key
+                        ? 'bg-yellow-400 text-black border-yellow-400'
+                        : 'bg-black text-zinc-400 border-zinc-800 hover:border-zinc-700 hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Transactions Table: Date, Amount, Status */}
+              <div className="flex-1 overflow-y-auto rounded-xl bg-black border border-zinc-800">
+                {filteredTxRows.length === 0 ? (
+                  <div className="p-8 text-center space-y-1.5">
+                    <History className="w-7 h-7 text-zinc-600 mx-auto" />
+                    <p className="text-xs font-bold text-zinc-300">No Transactions Found</p>
+                    <p className="text-[11px] text-zinc-500">
+                      Received investments, partner payments, and extra received amounts will appear here.
+                    </p>
+                  </div>
+                ) : (
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="sticky top-0 bg-zinc-950 border-b border-zinc-800 text-[11px] uppercase tracking-wider text-zinc-400">
+                      <tr>
+                        <th className="py-2.5 px-3.5 font-bold">Date</th>
+                        <th className="py-2.5 px-3.5 font-bold">Amount</th>
+                        <th className="py-2.5 px-3.5 font-bold text-right">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-900">
+                      {filteredTxRows.map(tx => {
+                        const parsed = tx.date
+                          ? new Date(tx.date.includes(' ') && !tx.date.includes('T') ? tx.date.replace(' ', 'T') : tx.date)
+                          : null;
+                        const dateStr = parsed && !isNaN(parsed.getTime())
+                          ? parsed.toLocaleDateString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric'
+                            })
+                          : 'N/A';
+
+                        const badgeStyle =
+                          tx.status === 'PAID'
+                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                            : tx.status === 'EXTRA_RECEIVED'
+                              ? 'bg-yellow-400/10 text-yellow-400 border-yellow-400/30'
+                              : 'bg-sky-500/10 text-sky-400 border-sky-500/30';
+
+                        return (
+                          <tr key={tx.id} className="hover:bg-zinc-950/70 transition">
+                            <td className="py-2.5 px-3.5 font-mono text-zinc-300 whitespace-nowrap">
+                              <span className="inline-flex items-center gap-1.5">
+                                <Calendar className="w-3.5 h-3.5 text-zinc-500" />
+                                {dateStr}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3.5 font-mono font-bold text-white whitespace-nowrap">
+                              ₹{tx.amount.toLocaleString('en-IN')}
+                            </td>
+                            <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
+                              <span className={`inline-block text-[11px] px-2.5 py-0.5 rounded-lg font-bold border ${badgeStyle}`}>
+                                {tx.statusLabel}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="flex justify-end pt-2 border-t border-zinc-900 flex-shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setViewingPartnerHistory(null)}
+                  className="px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white rounded-xl text-xs font-semibold transition cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };
