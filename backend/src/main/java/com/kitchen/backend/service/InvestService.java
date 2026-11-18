@@ -33,4 +33,10 @@ public interface InvestService {
     // Orders for Invest Module / Investment Plan
     List<OrderResponse> getOrdersForInvest(Long planId, Long foodItemId);
     List<OrderResponse> getOrdersForPlan(Long planId);
+
+    // Partner Payments (Pay to Partner from Received Payouts)
+    InvestPartnerPaymentResponse createPartnerPayment(InvestPartnerPaymentRequest request);
+    List<InvestPartnerPaymentResponse> getAllPartnerPayments();
+    List<InvestPartnerPaymentResponse> getPartnerPaymentsByPlanId(Long planId);
+    ApiResponse deletePartnerPayment(Long id);
 }

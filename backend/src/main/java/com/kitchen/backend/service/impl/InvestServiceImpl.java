@@ -31,6 +31,9 @@ public class InvestServiceImpl implements InvestService {
     private InvestStockOwnershipRepository ownershipRepository;
 
     @Autowired
+    private InvestPartnerPaymentRepository partnerPaymentRepository;
+
+    @Autowired
     private MenuService menuService;
 
     @Autowired
@@ -104,7 +107,8 @@ public class InvestServiceImpl implements InvestService {
         InvestPartner partner = partnerRepository.findByIdAndKitchenId(id, kitchenId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Partner not found with id: " + id));
 
-        // Cascade delete partner's plans & ownership records
+        // Cascade delete partner's plans, payments & ownership records
+        partnerPaymentRepository.deleteByPartnerIdAndKitchenId(id, kitchenId);
         ownershipRepository.deleteByPartnerIdAndKitchenId(id, kitchenId);
         planRepository.deleteByPartnerIdAndKitchenId(id, kitchenId);
         partnerRepository.delete(partner);
@@ -299,6 +303,7 @@ public class InvestServiceImpl implements InvestService {
         InvestmentPlan plan = planRepository.findByIdAndKitchenId(id, kitchenId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Investment plan not found with id: " + id));
 
+        partnerPaymentRepository.deleteByPlanIdAndKitchenId(id, kitchenId);
         ownershipRepository.deleteByPlanIdAndKitchenId(id, kitchenId);
         planRepository.delete(plan);
 
@@ -604,5 +609,89 @@ public class InvestServiceImpl implements InvestService {
 
         // 3. If neither planId nor foodItemId specified, return all active orders for the invest module
         return activeOrders;
+    }
+
+    // -------------------------------------------------------------
+    // PARTNER PAYMENTS (PAY TO PARTNER FROM RECEIVED PAYOUTS)
+    // -------------------------------------------------------------
+    @Override
+    @Transactional
+    public InvestPartnerPaymentResponse createPartnerPayment(InvestPartnerPaymentRequest request) {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+
+        if (request.getAmountPaid() == null || request.getAmountPaid() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Payment amount must be greater than zero");
+        }
+
+        String partnerName = request.getPartnerName();
+        if (partnerName == null || partnerName.isBlank()) {
+            InvestPartner partner = partnerRepository.findByIdAndKitchenId(request.getPartnerId(), kitchenId).orElse(null);
+            partnerName = partner != null ? partner.getName() : "Partner #" + request.getPartnerId();
+        }
+
+        LocalDateTime paidAt = parseDateTimeSafely(request.getPaidAt());
+
+        InvestPartnerPayment payment = InvestPartnerPayment.builder()
+                .kitchenId(kitchenId)
+                .planId(request.getPlanId())
+                .partnerId(request.getPartnerId())
+                .partnerName(partnerName.trim())
+                .orderId(request.getOrderId())
+                .orderNumber(request.getOrderNumber() != null ? request.getOrderNumber().trim() : null)
+                .payoutId(request.getPayoutId())
+                .orderInvestmentAmount(request.getOrderInvestmentAmount())
+                .amountPaid(request.getAmountPaid())
+                .notes(request.getNotes() != null ? request.getNotes().trim() : null)
+                .paidAt(paidAt != null ? paidAt : LocalDateTime.now())
+                .build();
+
+        InvestPartnerPayment saved = partnerPaymentRepository.save(payment);
+        return mapToPartnerPaymentResponse(saved);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<InvestPartnerPaymentResponse> getAllPartnerPayments() {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        return partnerPaymentRepository.findByKitchenIdOrderByPaidAtDescIdDesc(kitchenId).stream()
+                .map(this::mapToPartnerPaymentResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<InvestPartnerPaymentResponse> getPartnerPaymentsByPlanId(Long planId) {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        return partnerPaymentRepository.findByPlanIdAndKitchenIdOrderByPaidAtDescIdDesc(planId, kitchenId).stream()
+                .map(this::mapToPartnerPaymentResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional
+    public ApiResponse deletePartnerPayment(Long id) {
+        Long kitchenId = kitchenContextService.getCurrentKitchenId();
+        InvestPartnerPayment payment = partnerPaymentRepository.findByIdAndKitchenId(id, kitchenId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Partner payment record not found with id: " + id));
+        partnerPaymentRepository.delete(payment);
+        return new ApiResponse(200, "Partner payment deleted successfully");
+    }
+
+    private InvestPartnerPaymentResponse mapToPartnerPaymentResponse(InvestPartnerPayment payment) {
+        return InvestPartnerPaymentResponse.builder()
+                .id(payment.getId())
+                .kitchenId(payment.getKitchenId())
+                .planId(payment.getPlanId())
+                .partnerId(payment.getPartnerId())
+                .partnerName(payment.getPartnerName())
+                .orderId(payment.getOrderId())
+                .orderNumber(payment.getOrderNumber())
+                .payoutId(payment.getPayoutId())
+                .orderInvestmentAmount(payment.getOrderInvestmentAmount())
+                .amountPaid(payment.getAmountPaid())
+                .notes(payment.getNotes())
+                .paidAt(payment.getPaidAt())
+                .createdAt(payment.getCreatedAt())
+                .build();
     }
 }

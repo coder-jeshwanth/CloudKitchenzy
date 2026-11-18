@@ -129,4 +129,29 @@ public class InvestController {
     public ResponseEntity<List<OrderResponse>> getOrdersForPlan(@PathVariable Long id) {
         return ResponseEntity.ok(investService.getOrdersForPlan(id));
     }
+
+    // -------------------------------------------------------------
+    // PARTNER PAYMENT ENDPOINTS (PAY TO PARTNER)
+    // -------------------------------------------------------------
+    @PostMapping({"/payments/create", "/payments"})
+    public ResponseEntity<InvestPartnerPaymentResponse> createPartnerPayment(
+            @Valid @RequestBody InvestPartnerPaymentRequest request) {
+        return ResponseEntity.ok(investService.createPartnerPayment(request));
+    }
+
+    @GetMapping({"/payments/all", "/payments"})
+    public ResponseEntity<List<InvestPartnerPaymentResponse>> getAllPartnerPayments() {
+        return ResponseEntity.ok(investService.getAllPartnerPayments());
+    }
+
+    @GetMapping("/payments/plan/{planId}")
+    public ResponseEntity<List<InvestPartnerPaymentResponse>> getPartnerPaymentsByPlanId(
+            @PathVariable Long planId) {
+        return ResponseEntity.ok(investService.getPartnerPaymentsByPlanId(planId));
+    }
+
+    @DeleteMapping("/payments/{id}")
+    public ResponseEntity<ApiResponse> deletePartnerPayment(@PathVariable Long id) {
+        return ResponseEntity.ok(investService.deletePartnerPayment(id));
+    }
 }

@@ -29,7 +29,10 @@ import {
   Box,
   Utensils,
   History,
-  Edit3
+  Edit3,
+  Wallet,
+  IndianRupee,
+  Lock
 } from 'lucide-react';
 import {
   fetchAllFoodItems,
@@ -56,7 +59,11 @@ import {
   updateInvestmentPlan,
   deleteInvestmentPlan,
   fetchInvestStockOwnership,
-  createInvestStockOwnership
+  createInvestStockOwnership,
+  fetchPayoutsAll,
+  fetchInvestPartnerPayments,
+  createInvestPartnerPayment,
+  deleteInvestPartnerPayment
 } from '../apiConfig';
 
 // ==========================================
@@ -199,6 +206,30 @@ export interface StockOwnershipRecord {
   timestamp: string;
 }
 
+export interface PartnerPaymentRecord {
+  id: string;
+  planId: string;
+  partnerId: string;
+  partnerName: string;
+  orderId?: number;
+  orderNumber?: string;
+  payoutId?: number;
+  orderInvestmentAmount?: number;
+  amountPaid: number;
+  notes?: string;
+  paidAt: string;
+}
+
+interface PlatformPayoutRecord {
+  id: number;
+  platform: string;
+  amount: number;
+  payoutDate: string;
+  periodFrom?: string;
+  periodTo?: string;
+  notes?: string;
+}
+
 interface InvestMoreProps {
   triggerToast?: (message: string) => void;
 }
@@ -209,7 +240,8 @@ interface InvestMoreProps {
 const STORAGE_KEYS = {
   PARTNERS: 'hungryyard_invest_partners',
   PLANS: 'hungryyard_invest_plans',
-  OWNERSHIP: 'hungryyard_stock_ownership'
+  OWNERSHIP: 'hungryyard_stock_ownership',
+  PARTNER_PAYMENTS: 'hungryyard_invest_partner_payments'
 };
 
 const getStoredPartners = (): Partner[] => {
@@ -264,6 +296,35 @@ const saveStoredOwnership = (list: StockOwnershipRecord[]) => {
   } catch (e) {
     console.error('Failed to save stock ownership:', e);
   }
+};
+
+const getStoredPartnerPayments = (): PartnerPaymentRecord[] => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.PARTNER_PAYMENTS);
+    if (!raw) return [];
+    return JSON.parse(raw);
+  } catch {
+    return [];
+  }
+};
+
+const saveStoredPartnerPayments = (list: PartnerPaymentRecord[]) => {
+  try {
+    localStorage.setItem(STORAGE_KEYS.PARTNER_PAYMENTS, JSON.stringify(list));
+  } catch (e) {
+    console.error('Failed to save partner payments:', e);
+  }
+};
+
+// Parse linked Order IDs from platform payout notes e.g. "Weekly settlement [OrderIDs: 101,102]"
+const parsePayoutOrderIds = (rawNotes?: string): number[] => {
+  if (!rawNotes) return [];
+  const match = rawNotes.match(/\[OrderIDs:\s*([0-9,\s]+)\]/i);
+  if (!match) return [];
+  return match[1]
+    .split(',')
+    .map(s => parseInt(s.trim(), 10))
+    .filter(n => !isNaN(n));
 };
 
 // Standard unit conversions
@@ -413,6 +474,8 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   const [partners, setPartners] = useState<Partner[]>([]);
   const [plans, setPlans] = useState<InvestmentPlan[]>([]);
   const [ownershipRecords, setOwnershipRecords] = useState<StockOwnershipRecord[]>([]);
+  const [payouts, setPayouts] = useState<PlatformPayoutRecord[]>([]);
+  const [partnerPayments, setPartnerPayments] = useState<PartnerPaymentRecord[]>([]);
 
   // Menu, Inventory, Packaging & Orders Data
   const [categories, setCategories] = useState<any[]>([]);
@@ -433,6 +496,13 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
   const [viewingPlanOrders, setViewingPlanOrders] = useState<InvestmentPlan | null>(null);
   const [detailModalPlatformFilter, setDetailModalPlatformFilter] = useState<string>('all');
   const [planOrdersByPlanId, setPlanOrdersByPlanId] = useState<Record<string, any[]>>({});
+
+  // Pay to Partner Modal State
+  const [payingPartnerPlan, setPayingPartnerPlan] = useState<InvestmentPlan | null>(null);
+  const [paySelectedOrderId, setPaySelectedOrderId] = useState<number | null>(null);
+  const [payAmountInput, setPayAmountInput] = useState<string>('');
+  const [payNotesInput, setPayNotesInput] = useState<string>('');
+  const [isSubmittingPartnerPayment, setIsSubmittingPartnerPayment] = useState<boolean>(false);
 
   // Edit Plan Modal State
   const [editingPlan, setEditingPlan] = useState<InvestmentPlan | null>(null);
@@ -522,10 +592,12 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
       const storedPartners = getStoredPartners();
       const storedPlans = getStoredPlans();
       const storedOwnership = getStoredOwnership();
+      const storedPartnerPayments = getStoredPartnerPayments();
 
       setPartners(storedPartners);
       setPlans(storedPlans);
       setOwnershipRecords(storedOwnership);
+      setPartnerPayments(storedPartnerPayments);
 
       // 2. Fetch Remote API Data
       const [
@@ -540,7 +612,9 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         appsData,
         remotePartners,
         remotePlans,
-        remoteOwnership
+        remoteOwnership,
+        payoutsData,
+        remotePartnerPayments
       ] = await Promise.all([
         fetchMenuCategories().catch(() => []),
         fetchInvestFoodItems().catch(() => fetchAllFoodItems().catch(() => [])),
@@ -553,7 +627,9 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         fetchDeliveryApps().catch(() => []),
         fetchInvestPartners().catch(() => null),
         fetchInvestmentPlans().catch(() => null),
-        fetchInvestStockOwnership().catch(() => null)
+        fetchInvestStockOwnership().catch(() => null),
+        fetchPayoutsAll('ALL', 'ALL', '').catch(() => []),
+        fetchInvestPartnerPayments().catch(() => null)
       ]);
 
       // Sync Partners from Backend
@@ -642,6 +718,28 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
         }));
         setOwnershipRecords(mappedOwnership);
         saveStoredOwnership(mappedOwnership);
+      }
+
+      // Sync Platform Payouts
+      setPayouts(Array.isArray(payoutsData) ? payoutsData : []);
+
+      // Sync Partner Payments from Backend
+      if (Array.isArray(remotePartnerPayments)) {
+        const mappedPayments: PartnerPaymentRecord[] = remotePartnerPayments.map(pm => ({
+          id: String(pm.id),
+          planId: String(pm.planId),
+          partnerId: String(pm.partnerId),
+          partnerName: pm.partnerName || '',
+          orderId: pm.orderId !== undefined && pm.orderId !== null ? Number(pm.orderId) : undefined,
+          orderNumber: pm.orderNumber || undefined,
+          payoutId: pm.payoutId !== undefined && pm.payoutId !== null ? Number(pm.payoutId) : undefined,
+          orderInvestmentAmount: pm.orderInvestmentAmount !== undefined && pm.orderInvestmentAmount !== null ? Number(pm.orderInvestmentAmount) : undefined,
+          amountPaid: Number(pm.amountPaid) || 0,
+          notes: pm.notes || undefined,
+          paidAt: pm.paidAt || pm.createdAt || new Date().toISOString()
+        }));
+        setPartnerPayments(mappedPayments);
+        saveStoredPartnerPayments(mappedPayments);
       }
 
       setCategories(Array.isArray(cats) ? cats : []);
@@ -737,8 +835,8 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     }
   }, [plans.length, loadAllPlanOrders]);
 
-  // Live sync orders for active plan modal (details, edit, or orders view)
-  const activeModalPlanId = viewingPlanOrders?.id || viewingPlanDetails?.id || editingPlan?.id;
+  // Live sync orders for active plan modal (details, edit, orders, or pay-to-partner view)
+  const activeModalPlanId = viewingPlanOrders?.id || viewingPlanDetails?.id || editingPlan?.id || payingPartnerPlan?.id;
   useEffect(() => {
     if (!activeModalPlanId) return;
     fetchPlanOrders(activeModalPlanId)
@@ -1255,6 +1353,208 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
 
     return map;
   }, [plans, orders, planOrdersByPlanId, deliveryApps, foodItems, availableRecipes]);
+
+  // ==========================================
+  // ORDER -> RECEIVED PLATFORM PAYOUT MATCHING & PARTNER SETTLEMENT STATS
+  // ==========================================
+  const orderSettledByPayoutMap = useMemo(() => {
+    const map = new Map<number, PlatformPayoutRecord>();
+    if (!Array.isArray(payouts) || payouts.length === 0) return map;
+
+    // Combine all known orders (global + plan-specific)
+    const allOrdersById = new Map<number, any>();
+    orders.forEach((o: any) => {
+      const id = Number(o?.id);
+      if (!isNaN(id) && id > 0) allOrdersById.set(id, o);
+    });
+    Object.values(planOrdersByPlanId).forEach(list => {
+      if (Array.isArray(list)) {
+        list.forEach((o: any) => {
+          const id = Number(o?.id);
+          if (!isNaN(id) && id > 0 && !allOrdersById.has(id)) {
+            allOrdersById.set(id, o);
+          }
+        });
+      }
+    });
+    const allKnownOrders = Array.from(allOrdersById.values());
+
+    const extractDateStr = (val?: string) => {
+      if (!val) return '';
+      return String(val).split('T')[0].split(' ')[0].trim();
+    };
+
+    payouts.forEach(p => {
+      const linkedIds = parsePayoutOrderIds(p.notes);
+      if (linkedIds.length > 0) {
+        linkedIds.forEach(oid => {
+          if (!map.has(oid)) map.set(oid, p);
+        });
+        return;
+      }
+
+      const targetPlatform = String(p.platform || '').trim().toLowerCase();
+      const pFrom = extractDateStr(p.periodFrom);
+      const pTo = extractDateStr(p.periodTo);
+      const payoutDay = extractDateStr(p.payoutDate);
+
+      allKnownOrders.forEach(o => {
+        const oid = Number(o?.id);
+        if (isNaN(oid) || oid <= 0 || map.has(oid)) return;
+        const oMode = String(o?.orderMode || '').trim().toLowerCase();
+        if (!targetPlatform || oMode !== targetPlatform) return;
+
+        const oDate = extractDateStr(o?.createdAt);
+        if (!oDate) return;
+
+        if (pFrom || pTo) {
+          if (pFrom && oDate < pFrom) return;
+          if (pTo && oDate > pTo) return;
+          map.set(oid, p);
+        } else if (payoutDay && oDate === payoutDay) {
+          map.set(oid, p);
+        }
+      });
+    });
+
+    return map;
+  }, [payouts, orders, planOrdersByPlanId]);
+
+  const planPartnerPayoutStats = useMemo(() => {
+    const result: Record<string, {
+      receivedOrders: Array<CapturedOrderDetail & {
+        payoutRecord: PlatformPayoutRecord;
+        paidForOrder: number;
+        remainingForOrder: number;
+      }>;
+      pendingOrders: CapturedOrderDetail[];
+      receivedOrderPayout: number;
+      pendingOrderPayout: number;
+      payments: PartnerPaymentRecord[];
+      totalPaidToPartner: number;
+      remainingToPayPartner: number;
+    }> = {};
+
+    plans.forEach(plan => {
+      const captured = planOrderStats[plan.id]?.capturedOrders || [];
+      const planPayments = partnerPayments
+        .filter(pm => String(pm.planId) === String(plan.id))
+        .sort((a, b) => (parseDateMs(b.paidAt) || 0) - (parseDateMs(a.paidAt) || 0));
+
+      const rawReceived: Array<CapturedOrderDetail & { payoutRecord: PlatformPayoutRecord }> = [];
+      const pendingOrders: CapturedOrderDetail[] = [];
+
+      captured.forEach(ord => {
+        const payoutRec = orderSettledByPayoutMap.get(Number(ord.orderId));
+        if (payoutRec) {
+          rawReceived.push({ ...ord, payoutRecord: payoutRec });
+        } else {
+          pendingOrders.push(ord);
+        }
+      });
+
+      const receivedOrderPayout = Math.round(
+        rawReceived.reduce((sum, o) => sum + (Number(o.matchedKitchenRevenue) || 0), 0) * 100
+      ) / 100;
+      const pendingOrderPayout = Math.round(
+        pendingOrders.reduce((sum, o) => sum + (Number(o.matchedKitchenRevenue) || 0), 0) * 100
+      ) / 100;
+      const totalPaidToPartner = Math.round(
+        planPayments.reduce((sum, pm) => sum + (Number(pm.amountPaid) || 0), 0) * 100
+      ) / 100;
+      const remainingToPayPartner = Math.max(
+        0,
+        Math.round((receivedOrderPayout - totalPaidToPartner) * 100) / 100
+      );
+
+      // Compute per-order paid & remaining (explicit orderId payments first, then FIFO for general plan payments)
+      const explicitPaidByOrder = new Map<number, number>();
+      let unallocatedPaid = 0;
+      planPayments.forEach(pm => {
+        const amt = Number(pm.amountPaid) || 0;
+        if (pm.orderId && rawReceived.some(r => Number(r.orderId) === Number(pm.orderId))) {
+          const oid = Number(pm.orderId);
+          explicitPaidByOrder.set(oid, (explicitPaidByOrder.get(oid) || 0) + amt);
+        } else {
+          unallocatedPaid += amt;
+        }
+      });
+
+      const receivedOrders = rawReceived.map(ord => {
+        const orderRev = Math.round((Number(ord.matchedKitchenRevenue) || 0) * 100) / 100;
+        const explicitPaid = explicitPaidByOrder.get(Number(ord.orderId)) || 0;
+        let paidForOrder = explicitPaid;
+        const afterExplicitRem = Math.max(0, orderRev - explicitPaid);
+        if (unallocatedPaid > 0 && afterExplicitRem > 0) {
+          const applied = Math.min(unallocatedPaid, afterExplicitRem);
+          paidForOrder += applied;
+          unallocatedPaid = Math.max(0, unallocatedPaid - applied);
+        }
+        paidForOrder = Math.round(paidForOrder * 100) / 100;
+        const remainingForOrder = Math.max(0, Math.round((orderRev - paidForOrder) * 100) / 100);
+        return {
+          ...ord,
+          paidForOrder,
+          remainingForOrder
+        };
+      });
+
+      result[plan.id] = {
+        receivedOrders,
+        pendingOrders,
+        receivedOrderPayout,
+        pendingOrderPayout,
+        payments: planPayments,
+        totalPaidToPartner,
+        remainingToPayPartner
+      };
+    });
+
+    return result;
+  }, [plans, planOrderStats, orderSettledByPayoutMap, partnerPayments]);
+
+  // Helper: Resolve ONLY the food item name(s) for a plan (without variant names or stock suffix)
+  const getPlanFoodOnlyName = useCallback((plan: InvestmentPlan): string => {
+    const names: string[] = [];
+    const seen = new Set<string>();
+
+    const addName = (raw?: string, stripParens = false) => {
+      if (!raw) return;
+      let cleaned = String(raw).trim();
+      if (stripParens) {
+        cleaned = cleaned
+          .replace(/\s*\([^)]*\)/g, '')
+          .replace(/\s*\+\s*\d+\s*more$/i, '')
+          .trim();
+      }
+      if (!cleaned) return;
+      const key = cleaned.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        names.push(cleaned);
+      }
+    };
+
+    // 1. Prefer exact food item names from foodItems lookup by ID (pure food name, no variant)
+    if (Array.isArray(plan.selectedFoodItemIds) && plan.selectedFoodItemIds.length > 0 && foodItems.length > 0) {
+      plan.selectedFoodItemIds.forEach(fid => {
+        const found = foodItems.find((fi: any) => Number(fi.id) === Number(fid));
+        if (found?.name) addName(found.name, false);
+      });
+    }
+
+    // 2. Fallback to selectedItemNames with "(Variant)" stripped and deduplicated
+    if (names.length === 0 && Array.isArray(plan.selectedItemNames) && plan.selectedItemNames.length > 0) {
+      plan.selectedItemNames.forEach(n => addName(n, true));
+    }
+
+    // 3. Final fallback to planTitle with "(Variant)" / "(₹... Stock)" / "+ N more" stripped
+    if (names.length === 0 && plan.planTitle) {
+      addName(plan.planTitle, true);
+    }
+
+    return names.length > 0 ? names.join(', ') : (plan.planTitle || 'Investment Plan');
+  }, [foodItems]);
 
   // ==========================================
   // REALIZED PROFIT ENGINE (BASED ON ORDERS)
@@ -2717,6 +3017,161 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
     }
   };
 
+  // ==========================================
+  // PAY TO PARTNER HANDLERS (FROM RECEIVED PAYOUTS)
+  // ==========================================
+  const openPayToPartnerModal = (plan: InvestmentPlan) => {
+    setPayingPartnerPlan(plan);
+    setPaySelectedOrderId(null);
+    setPayNotesInput('');
+
+    const stats = planPartnerPayoutStats[plan.id];
+    const defaultRemaining = stats ? Math.round(stats.remainingToPayPartner * 100) / 100 : 0;
+    setPayAmountInput(defaultRemaining > 0 ? String(defaultRemaining) : '');
+
+    // Live refresh payouts & payments so newly received payouts appear immediately
+    fetchPayoutsAll('ALL', 'ALL', '')
+      .then(data => {
+        if (Array.isArray(data)) setPayouts(data);
+      })
+      .catch(() => {});
+    fetchInvestPartnerPayments()
+      .then(remote => {
+        if (Array.isArray(remote)) {
+          const mapped: PartnerPaymentRecord[] = remote.map(pm => ({
+            id: String(pm.id),
+            planId: String(pm.planId),
+            partnerId: String(pm.partnerId),
+            partnerName: pm.partnerName || '',
+            orderId: pm.orderId !== undefined && pm.orderId !== null ? Number(pm.orderId) : undefined,
+            orderNumber: pm.orderNumber || undefined,
+            payoutId: pm.payoutId !== undefined && pm.payoutId !== null ? Number(pm.payoutId) : undefined,
+            orderInvestmentAmount: pm.orderInvestmentAmount !== undefined && pm.orderInvestmentAmount !== null ? Number(pm.orderInvestmentAmount) : undefined,
+            amountPaid: Number(pm.amountPaid) || 0,
+            notes: pm.notes || undefined,
+            paidAt: pm.paidAt || pm.createdAt || new Date().toISOString()
+          }));
+          setPartnerPayments(mapped);
+          saveStoredPartnerPayments(mapped);
+        }
+      })
+      .catch(() => {});
+  };
+
+  const handleSubmitPartnerPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!payingPartnerPlan) return;
+
+    const amountNum = parseFloat(payAmountInput);
+    if (isNaN(amountNum) || amountNum <= 0) {
+      triggerToast('Please enter a valid payment amount greater than ₹0');
+      return;
+    }
+
+    const planStats = planPartnerPayoutStats[payingPartnerPlan.id];
+    if (!planStats || planStats.receivedOrders.length === 0 || planStats.receivedOrderPayout <= 0) {
+      triggerToast('No payout-received orders available to pay for this plan yet');
+      return;
+    }
+
+    const selectedOrder = paySelectedOrderId
+      ? planStats.receivedOrders.find(o => Number(o.orderId) === Number(paySelectedOrderId))
+      : null;
+
+    const nowIso = new Date().toISOString();
+    const numericPlanId = Number(payingPartnerPlan.id);
+    const numericPartnerId = Number(payingPartnerPlan.partnerId);
+
+    setIsSubmittingPartnerPayment(true);
+    try {
+      let savedRecord: PartnerPaymentRecord = {
+        id: `pay-${Date.now()}`,
+        planId: String(payingPartnerPlan.id),
+        partnerId: String(payingPartnerPlan.partnerId),
+        partnerName: payingPartnerPlan.partnerName,
+        orderId: selectedOrder ? Number(selectedOrder.orderId) : undefined,
+        orderNumber: selectedOrder ? selectedOrder.orderNumber : undefined,
+        payoutId: selectedOrder ? selectedOrder.payoutRecord?.id : undefined,
+        orderInvestmentAmount: selectedOrder
+          ? Math.round((Number(selectedOrder.matchedKitchenRevenue) || 0) * 100) / 100
+          : planStats.receivedOrderPayout,
+        amountPaid: Math.round(amountNum * 100) / 100,
+        notes: payNotesInput.trim() || undefined,
+        paidAt: nowIso
+      };
+
+      if (!isNaN(numericPlanId) && numericPlanId > 0 && !isNaN(numericPartnerId) && numericPartnerId > 0) {
+        try {
+          const remote = await createInvestPartnerPayment({
+            planId: numericPlanId,
+            partnerId: numericPartnerId,
+            partnerName: payingPartnerPlan.partnerName,
+            orderId: savedRecord.orderId,
+            orderNumber: savedRecord.orderNumber,
+            payoutId: savedRecord.payoutId,
+            orderInvestmentAmount: savedRecord.orderInvestmentAmount,
+            amountPaid: savedRecord.amountPaid,
+            notes: savedRecord.notes,
+            paidAt: nowIso
+          });
+          if (remote && remote.id !== undefined) {
+            savedRecord = {
+              id: String(remote.id),
+              planId: String(remote.planId ?? payingPartnerPlan.id),
+              partnerId: String(remote.partnerId ?? payingPartnerPlan.partnerId),
+              partnerName: remote.partnerName || payingPartnerPlan.partnerName,
+              orderId: remote.orderId !== undefined && remote.orderId !== null ? Number(remote.orderId) : savedRecord.orderId,
+              orderNumber: remote.orderNumber || savedRecord.orderNumber,
+              payoutId: remote.payoutId !== undefined && remote.payoutId !== null ? Number(remote.payoutId) : savedRecord.payoutId,
+              orderInvestmentAmount: remote.orderInvestmentAmount !== undefined && remote.orderInvestmentAmount !== null
+                ? Number(remote.orderInvestmentAmount)
+                : savedRecord.orderInvestmentAmount,
+              amountPaid: Number(remote.amountPaid) || savedRecord.amountPaid,
+              notes: remote.notes || savedRecord.notes,
+              paidAt: remote.paidAt || remote.createdAt || nowIso
+            };
+          }
+        } catch (apiErr) {
+          console.warn('Backend partner payment save fallback to localStorage:', apiErr);
+        }
+      }
+
+      const nextPayments = [savedRecord, ...partnerPayments];
+      setPartnerPayments(nextPayments);
+      saveStoredPartnerPayments(nextPayments);
+
+      const newRemaining = Math.max(
+        0,
+        Math.round((planStats.receivedOrderPayout - (planStats.totalPaidToPartner + savedRecord.amountPaid)) * 100) / 100
+      );
+      setPaySelectedOrderId(null);
+      setPayNotesInput('');
+      setPayAmountInput(newRemaining > 0 ? String(newRemaining) : '');
+      triggerToast(`Paid ₹${savedRecord.amountPaid.toLocaleString('en-IN')} to ${payingPartnerPlan.partnerName}`);
+    } catch (err: any) {
+      console.error('Error recording partner payment:', err);
+      triggerToast(err?.message || 'Failed to record partner payment');
+    } finally {
+      setIsSubmittingPartnerPayment(false);
+    }
+  };
+
+  const handleDeletePartnerPayment = async (payment: PartnerPaymentRecord) => {
+    if (!window.confirm(`Remove partner payment of ₹${payment.amountPaid.toLocaleString('en-IN')}?`)) return;
+    try {
+      const numericId = Number(payment.id);
+      if (!isNaN(numericId) && numericId > 0) {
+        await deleteInvestPartnerPayment(numericId).catch(e => console.warn('Backend delete payment warn:', e));
+      }
+    } catch (err) {
+      console.warn('Delete partner payment warn:', err);
+    }
+    const nextPayments = partnerPayments.filter(pm => String(pm.id) !== String(payment.id));
+    setPartnerPayments(nextPayments);
+    saveStoredPartnerPayments(nextPayments);
+    triggerToast('Partner payment removed');
+  };
+
   const openInvestModalForPartner = (partner?: Partner) => {
     const target = partner || partners[0];
     if (target) {
@@ -3578,6 +4033,16 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                   isInProfit: false,
                   loaderPercent: 0
                 };
+                const partnerPayout = planPartnerPayoutStats[plan.id] || {
+                  receivedOrders: [],
+                  pendingOrders: [],
+                  receivedOrderPayout: 0,
+                  pendingOrderPayout: 0,
+                  payments: [],
+                  totalPaidToPartner: 0,
+                  remainingToPayPartner: 0
+                };
+                const foodOnlyName = getPlanFoodOnlyName(plan);
                 const createdDateLabel = plan.createdAt
                   ? new Date(plan.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
                   : 'N/A';
@@ -3594,8 +4059,8 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                     <div>
                       {/* Top Info */}
                       <div className="flex items-start justify-between gap-3 pb-3 border-b border-zinc-900">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 mb-2">
                             <span className="text-xs px-2 py-0.5 rounded-lg bg-black text-yellow-400 border border-zinc-800 font-bold uppercase tracking-wider inline-block">
                               Partner: {plan.partnerName}
                             </span>
@@ -3628,59 +4093,16 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                                 </>
                               )}
                             </button>
-                            {plan.investmentMode === 'inventory_packaging' && (
-                              <span className="text-xs px-2 py-0.5 rounded-lg bg-black text-zinc-300 border border-zinc-800 font-medium">
-                                Inventory & Pkg
-                              </span>
-                            )}
                           </div>
-                          <h3 className="text-sm font-bold text-white">{plan.planTitle}</h3>
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400 mt-1 font-mono">
-                            <span className="flex items-center gap-1 text-yellow-400">
-                              <Calendar className="w-3.5 h-3.5" />
-                              Created: {createdDateLabel}
-                            </span>
-                            <span>•</span>
-                            <span className="flex items-center gap-1 text-zinc-400">
-                              <Clock className="w-3.5 h-3.5" />
-                              ~{plan.estimatedDays} Days
-                            </span>
-                            {plan.investmentMode !== 'inventory_packaging' && (
-                              <>
-                                <span>•</span>
-                                <span className="text-zinc-400">Target: {plan.targetPlates} Plates</span>
-                              </>
-                            )}
-                          </div>
+                          {/* Food Name Only (No Variant Name) */}
+                          <h3 className="text-sm font-bold text-white flex items-center gap-1.5 leading-snug" title={foodOnlyName}>
+                            <Utensils className="w-3.5 h-3.5 text-yellow-400 flex-shrink-0" />
+                            <span className="truncate">{foodOnlyName}</span>
+                          </h3>
                         </div>
 
-                        {/* Top Right Actions: History Icon, Edit Button & Circular Progress */}
-                        <div className="flex items-center gap-2 flex-shrink-0">
-                          {/* Order History Icon Button (Changed from Dollar/Receipt to History) */}
-                          <button
-                            type="button"
-                            onClick={() => setViewingPlanOrders(plan)}
-                            title="View Related Orders & History"
-                            className="relative p-2 rounded-xl bg-black hover:bg-zinc-900 border border-zinc-800 hover:border-yellow-400 text-zinc-300 hover:text-yellow-400 transition cursor-pointer"
-                          >
-                            <History className="w-4 h-4 text-yellow-400" />
-                            {orderStat.capturedOrders.length > 0 && (
-                              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-yellow-400 text-black text-xs font-bold flex items-center justify-center font-mono">
-                                {orderStat.capturedOrders.length}
-                              </span>
-                            )}
-                          </button>
-
-                          {/* Edit Investment Plan Button */}
-                          <button
-                            type="button"
-                            onClick={() => openEditPlanModal(plan)}
-                            title="Edit Investment Plan"
-                            className="p-2 rounded-xl bg-black hover:bg-zinc-900 border border-zinc-800 hover:border-yellow-400 text-zinc-300 hover:text-white transition cursor-pointer"
-                          >
-                            <Edit3 className="w-4 h-4" />
-                          </button>
-
+                        {/* Top Right: Circular Progress Only */}
+                        <div className="flex items-center flex-shrink-0">
                           {renderProgressCircle(
                             isCompleted ? 100 : (plan.investmentMode === 'inventory_packaging' ? orderStat.loaderPercent : stat.percentReached),
                             54,
@@ -3689,32 +4111,97 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                         </div>
                       </div>
 
-                      {/* Financial Breakdown Grid */}
-                      <div className="grid grid-cols-3 gap-2.5 py-3 text-xs border-b border-zinc-900">
+                      {/* 4 Stats Cards: Invested, Kitchen Payout, Profit, To Recover */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 py-3 text-xs border-b border-zinc-900">
                         <div className="p-2.5 rounded-xl bg-black border border-zinc-800">
-                          <span className="text-xs text-zinc-400 block font-medium">Invested</span>
+                          <span className="text-[11px] text-zinc-400 block font-medium">Invested</span>
                           <span className="text-sm font-bold text-white font-mono">
                             ₹{plan.totalInvestment.toLocaleString('en-IN')}
                           </span>
                         </div>
                         <div className="p-2.5 rounded-xl bg-black border border-zinc-800">
-                          <span className="text-xs text-zinc-400 block font-medium">Kitchen Payout</span>
+                          <span className="text-[11px] text-zinc-400 block font-medium">Kitchen Payout</span>
                           <span className="text-sm font-bold font-mono text-yellow-400">
                             ₹{Math.round(orderStat.totalKitchenRevenue).toLocaleString('en-IN')}
                           </span>
                         </div>
                         <div className="p-2.5 rounded-xl bg-black border border-zinc-800">
-                          <span className="text-xs text-zinc-400 block font-medium">
-                            {isCompleted ? 'Status' : orderStat.isInProfit ? 'Net Profit' : 'To Recover'}
-                          </span>
-                          <span className="text-sm font-bold font-mono text-white">
-                            {isCompleted
-                              ? 'Fully Finished'
-                              : orderStat.isInProfit
-                                ? `+₹${Math.round(orderStat.profitAmount).toLocaleString('en-IN')}`
-                                : `₹${Math.round(orderStat.remainingToRecover).toLocaleString('en-IN')}`}
+                          <span className="text-[11px] text-zinc-400 block font-medium">Profit</span>
+                          <span className={`text-sm font-bold font-mono ${orderStat.profitAmount > 0 ? 'text-emerald-400' : 'text-zinc-400'}`}>
+                            {orderStat.profitAmount > 0
+                              ? `+₹${Math.round(orderStat.profitAmount).toLocaleString('en-IN')}`
+                              : '₹0'}
                           </span>
                         </div>
+                        <div className="p-2.5 rounded-xl bg-black border border-zinc-800">
+                          <span className="text-[11px] text-zinc-400 block font-medium">To Recover</span>
+                          <span className={`text-sm font-bold font-mono ${orderStat.remainingToRecover > 0 ? 'text-white' : 'text-emerald-400'}`}>
+                            ₹{Math.round(orderStat.remainingToRecover).toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Pay to Partner Section (Payout-Received Orders Settlement) */}
+                      <div className="mt-2.5 p-3 rounded-xl bg-black border border-zinc-800 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <Wallet className="w-3.5 h-3.5 text-yellow-400 flex-shrink-0" />
+                            <span className="text-[11px] font-bold text-zinc-200 uppercase tracking-wider truncate">
+                              Partner Payout
+                            </span>
+                            <span
+                              className={`text-[10px] px-1.5 py-0.5 rounded-md font-mono font-bold flex-shrink-0 border ${
+                                partnerPayout.receivedOrders.length > 0
+                                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                                  : 'bg-zinc-900 text-zinc-400 border-zinc-800'
+                              }`}
+                            >
+                              {partnerPayout.receivedOrders.length > 0
+                                ? `${partnerPayout.receivedOrders.length} Payout${partnerPayout.receivedOrders.length > 1 ? 's' : ''} Recv`
+                                : 'No Payout Recv'}
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => openPayToPartnerModal(plan)}
+                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-yellow-400 hover:bg-yellow-500 text-black font-bold text-xs transition cursor-pointer shadow-sm flex-shrink-0"
+                          >
+                            <IndianRupee className="w-3.5 h-3.5" />
+                            <span>Pay to Partner</span>
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 text-xs">
+                          <div className="p-2 rounded-lg bg-zinc-950 border border-zinc-900">
+                            <span className="text-[10px] text-zinc-400 block uppercase tracking-wide">Order Amount</span>
+                            <span className="text-xs font-bold font-mono text-white">
+                              ₹{Math.round(partnerPayout.receivedOrderPayout).toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          <div className="p-2 rounded-lg bg-zinc-950 border border-zinc-900">
+                            <span className="text-[10px] text-zinc-400 block uppercase tracking-wide">Paid</span>
+                            <span className={`text-xs font-bold font-mono ${partnerPayout.totalPaidToPartner > 0 ? 'text-emerald-400' : 'text-zinc-400'}`}>
+                              ₹{Math.round(partnerPayout.totalPaidToPartner).toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          <div className="p-2 rounded-lg bg-zinc-950 border border-zinc-900">
+                            <span className="text-[10px] text-zinc-400 block uppercase tracking-wide">Remaining</span>
+                            <span className={`text-xs font-bold font-mono ${partnerPayout.remainingToPayPartner > 0 ? 'text-yellow-400' : 'text-emerald-400'}`}>
+                              ₹{Math.round(partnerPayout.remainingToPayPartner).toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                        </div>
+
+                        {partnerPayout.pendingOrders.length > 0 && (
+                          <div className="flex items-center justify-between text-[11px] text-zinc-500 font-mono pt-0.5">
+                            <span className="flex items-center gap-1">
+                              <Clock className="w-3 h-3 text-zinc-500" />
+                              {partnerPayout.pendingOrders.length} order{partnerPayout.pendingOrders.length > 1 ? 's' : ''} awaiting payout
+                            </span>
+                            <span>₹{Math.round(partnerPayout.pendingOrderPayout).toLocaleString('en-IN')} pending</span>
+                          </div>
+                        )}
                       </div>
 
                       {/* Extra Amount Received Highlight Banner */}
@@ -3903,52 +4390,88 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
                       </div>
                     </div>
 
-                    {/* Footer Actions */}
-                    <div className="pt-3 border-t border-zinc-900 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
+                    {/* Footer Actions: Left = Eye, Edit, History, Delete Icons ONLY | Right = Created & Estimated Days */}
+                    <div className="pt-3 border-t border-zinc-900 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        {/* Eye Icon */}
                         <button
                           type="button"
                           onClick={() => setViewingPlanDetails(plan)}
-                          className="text-xs text-zinc-400 hover:text-white flex items-center gap-1 cursor-pointer transition"
+                          title="View Materials Breakdown"
+                          className="p-2 rounded-xl bg-black hover:bg-zinc-900 border border-zinc-800 hover:border-yellow-400 text-zinc-400 hover:text-white transition cursor-pointer"
                         >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>View Materials Breakdown</span>
+                          <Eye className="w-4 h-4" />
                         </button>
+
+                        {/* Edit Icon */}
                         <button
                           type="button"
                           onClick={() => openEditPlanModal(plan)}
-                          className="text-xs text-yellow-400 hover:text-yellow-300 flex items-center gap-1 cursor-pointer transition font-bold"
+                          title="Edit Investment Plan"
+                          className="p-2 rounded-xl bg-black hover:bg-zinc-900 border border-zinc-800 hover:border-yellow-400 text-zinc-400 hover:text-yellow-400 transition cursor-pointer"
                         >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          <span>Edit Plan</span>
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+
+                        {/* History Icon */}
+                        <button
+                          type="button"
+                          onClick={() => setViewingPlanOrders(plan)}
+                          title="View Related Orders & History"
+                          className="relative p-2 rounded-xl bg-black hover:bg-zinc-900 border border-zinc-800 hover:border-yellow-400 text-zinc-400 hover:text-yellow-400 transition cursor-pointer"
+                        >
+                          <History className="w-4 h-4 text-yellow-400" />
+                          {orderStat.capturedOrders.length > 0 && (
+                            <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-yellow-400 text-black text-[10px] font-bold flex items-center justify-center font-mono">
+                              {orderStat.capturedOrders.length}
+                            </span>
+                          )}
+                        </button>
+
+                        {/* Delete Icon */}
+                        <button
+                          type="button"
+                          title="Delete Investment Plan"
+                          onClick={async () => {
+                            if (window.confirm('Delete this investment plan?')) {
+                              try {
+                                const numericId = Number(plan.id);
+                                if (!isNaN(numericId) && numericId > 0) {
+                                  await deleteInvestmentPlan(numericId).catch(e => console.warn('Backend delete plan warn:', e));
+                                }
+                              } catch (err) {
+                                console.warn('Backend delete plan error:', err);
+                              }
+                              const updated = plans.filter(p => p.id !== plan.id);
+                              setPlans(updated);
+                              saveStoredPlans(updated);
+                              const updatedOwnership = ownershipRecords.filter(o => o.planId !== plan.id);
+                              setOwnershipRecords(updatedOwnership);
+                              saveStoredOwnership(updatedOwnership);
+                              const updatedPayments = partnerPayments.filter(pm => String(pm.planId) !== String(plan.id));
+                              setPartnerPayments(updatedPayments);
+                              saveStoredPartnerPayments(updatedPayments);
+                              triggerToast('Plan deleted');
+                            }
+                          }}
+                          className="p-2 rounded-xl bg-black hover:bg-zinc-900 border border-zinc-800 hover:border-red-500/60 text-zinc-500 hover:text-red-400 transition cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (window.confirm('Delete this investment plan?')) {
-                            try {
-                              const numericId = Number(plan.id);
-                              if (!isNaN(numericId) && numericId > 0) {
-                                await deleteInvestmentPlan(numericId).catch(e => console.warn('Backend delete plan warn:', e));
-                              }
-                            } catch (err) {
-                              console.warn('Backend delete plan error:', err);
-                            }
-                            const updated = plans.filter(p => p.id !== plan.id);
-                            setPlans(updated);
-                            saveStoredPlans(updated);
-                            const updatedOwnership = ownershipRecords.filter(o => o.planId !== plan.id);
-                            setOwnershipRecords(updatedOwnership);
-                            saveStoredOwnership(updatedOwnership);
-                            triggerToast('Plan deleted');
-                          }
-                        }}
-                        className="text-xs text-zinc-500 hover:text-white cursor-pointer transition"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {/* Right Bottom: Created Label & Estimated Days */}
+                      <div className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1 text-[11px] font-mono">
+                        <span className="flex items-center gap-1 text-yellow-400">
+                          <Calendar className="w-3 h-3" />
+                          Created: {createdDateLabel}
+                        </span>
+                        <span className="text-zinc-600">•</span>
+                        <span className="flex items-center gap-1 text-zinc-400">
+                          <Clock className="w-3 h-3" />
+                          ~{plan.estimatedDays} Days
+                        </span>
+                      </div>
                     </div>
                   </div>
                 );
@@ -6838,6 +7361,362 @@ export const InvestMore: React.FC<InvestMoreProps> = ({ triggerToast: parentTrig
           </div>
         </div>
       )}
+
+      {/* ==========================================
+          MODAL: PAY TO PARTNER (PAYOUT-RECEIVED ORDERS)
+      ========================================== */}
+      {payingPartnerPlan && (() => {
+        const planStats = planPartnerPayoutStats[payingPartnerPlan.id] || {
+          receivedOrders: [],
+          pendingOrders: [],
+          receivedOrderPayout: 0,
+          pendingOrderPayout: 0,
+          payments: [],
+          totalPaidToPartner: 0,
+          remainingToPayPartner: 0
+        };
+        const foodOnlyTitle = getPlanFoodOnlyName(payingPartnerPlan);
+        const selectedOrderObj = paySelectedOrderId
+          ? planStats.receivedOrders.find(o => Number(o.orderId) === Number(paySelectedOrderId))
+          : null;
+        const enteredAmount = parseFloat(payAmountInput);
+        const hasReceivedPayouts = planStats.receivedOrders.length > 0 && planStats.receivedOrderPayout > 0;
+        const canSubmitPay = hasReceivedPayouts && !isNaN(enteredAmount) && enteredAmount > 0 && !isSubmittingPartnerPayment;
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 md:p-6 bg-black/85 backdrop-blur-md animate-fade-in overflow-y-auto">
+            <div className="bg-zinc-950 border border-zinc-800 rounded-2xl w-full max-w-2xl p-5 md:p-6 space-y-5 shadow-2xl relative my-auto max-h-[92vh] flex flex-col">
+              {/* Header */}
+              <div className="flex items-start justify-between pb-3 border-b border-zinc-900 flex-shrink-0">
+                <div className="min-w-0 pr-3">
+                  <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                    <span className="text-[11px] px-2 py-0.5 rounded-lg bg-black text-yellow-400 border border-zinc-800 font-bold uppercase tracking-wider">
+                      Partner: {payingPartnerPlan.partnerName}
+                    </span>
+                    <span className="text-[11px] px-2 py-0.5 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 font-mono font-bold">
+                      {planStats.receivedOrders.length} Payout-Received Order{planStats.receivedOrders.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    <Wallet className="w-4 h-4 text-yellow-400 flex-shrink-0" />
+                    <span className="truncate">Pay to Partner — {foodOnlyTitle}</span>
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPayingPartnerPlan(null)}
+                  className="text-zinc-500 hover:text-white p-1 rounded-lg transition cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Scrollable Body */}
+              <div className="flex-1 overflow-y-auto space-y-4 pr-1 text-xs">
+                {/* Summary 3-Card Row */}
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="p-3 rounded-xl bg-black border border-zinc-800">
+                    <span className="text-[11px] text-zinc-400 block font-medium">Order Amount (Payout Recv)</span>
+                    <span className="text-base font-bold text-white font-mono">
+                      ₹{Math.round(planStats.receivedOrderPayout).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-black border border-zinc-800">
+                    <span className="text-[11px] text-zinc-400 block font-medium">Paid to Partner</span>
+                    <span className="text-base font-bold text-emerald-400 font-mono">
+                      ₹{Math.round(planStats.totalPaidToPartner).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-black border border-zinc-800">
+                    <span className="text-[11px] text-zinc-400 block font-medium">Still Remaining</span>
+                    <span className={`text-base font-bold font-mono ${planStats.remainingToPayPartner > 0 ? 'text-yellow-400' : 'text-emerald-400'}`}>
+                      ₹{Math.round(planStats.remainingToPayPartner).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Orders Captured in Received Payouts */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-zinc-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Payout-Received Orders ({planStats.receivedOrders.length})</span>
+                    </span>
+                    {paySelectedOrderId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPaySelectedOrderId(null);
+                          setPayAmountInput(planStats.remainingToPayPartner > 0 ? String(planStats.remainingToPayPartner) : '');
+                        }}
+                        className="text-[11px] text-yellow-400 hover:text-white underline cursor-pointer"
+                      >
+                        Clear order filter (Pay across all)
+                      </button>
+                    )}
+                  </div>
+
+                  {planStats.receivedOrders.length === 0 ? (
+                    <div className="p-5 rounded-xl bg-black border border-dashed border-zinc-800 text-center space-y-1.5">
+                      <Lock className="w-6 h-6 text-zinc-600 mx-auto" />
+                      <p className="text-xs font-bold text-zinc-300">No Payout-Received Orders Yet</p>
+                      <p className="text-[11px] text-zinc-500 max-w-md mx-auto">
+                        Orders from this investment plan will appear here once they are captured in a received payout under the Payouts tab.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                      {planStats.receivedOrders.map(ord => {
+                        const isSelected = Number(paySelectedOrderId) === Number(ord.orderId);
+                        const payoutDateLabel = ord.payoutRecord?.payoutDate
+                          ? new Date(ord.payoutRecord.payoutDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
+                          : '';
+                        const ordDateLabel = ord.createdAt
+                          ? new Date(ord.createdAt.includes(' ') && !ord.createdAt.includes('T') ? ord.createdAt.replace(' ', 'T') : ord.createdAt)
+                              .toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
+                          : '';
+                        return (
+                          <div
+                            key={ord.orderId}
+                            onClick={() => {
+                              if (isSelected) {
+                                setPaySelectedOrderId(null);
+                                setPayAmountInput(planStats.remainingToPayPartner > 0 ? String(planStats.remainingToPayPartner) : '');
+                              } else {
+                                setPaySelectedOrderId(Number(ord.orderId));
+                                const fillVal = ord.remainingForOrder > 0
+                                  ? ord.remainingForOrder
+                                  : Math.round(ord.matchedKitchenRevenue * 100) / 100;
+                                setPayAmountInput(String(fillVal));
+                              }
+                            }}
+                            className={`p-3 rounded-xl border transition cursor-pointer ${
+                              isSelected
+                                ? 'bg-yellow-400/10 border-yellow-400'
+                                : 'bg-black border-zinc-800 hover:border-zinc-700'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-mono font-bold text-white">{ord.orderNumber}</span>
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-900 text-zinc-300 border border-zinc-800 uppercase font-semibold">
+                                    {ord.platformName}
+                                  </span>
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 font-mono">
+                                    Payout Recv{payoutDateLabel ? ` (${payoutDateLabel})` : ''}
+                                  </span>
+                                  {ordDateLabel && (
+                                    <span className="text-[10px] text-zinc-500 font-mono">{ordDateLabel}</span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-zinc-400 mt-1 truncate">
+                                  {ord.matchedItems.map(mi => `${mi.foodItemName} ×${mi.quantity}`).join(', ')}
+                                </div>
+                              </div>
+
+                              <div className="text-right flex-shrink-0 font-mono">
+                                <div className="text-xs font-bold text-yellow-400">
+                                  ₹{Math.round(ord.matchedKitchenRevenue).toLocaleString('en-IN')}
+                                </div>
+                                <div className="text-[10px] text-zinc-400">
+                                  Paid: <span className="text-emerald-400">₹{Math.round(ord.paidForOrder).toLocaleString('en-IN')}</span>
+                                  {' • '}
+                                  Rem: <span className={ord.remainingForOrder > 0 ? 'text-yellow-400' : 'text-emerald-400'}>₹{Math.round(ord.remainingForOrder).toLocaleString('en-IN')}</span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Orders Pending Platform Payout (Read-Only Info) */}
+                {planStats.pendingOrders.length > 0 && (
+                  <div className="p-3 rounded-xl bg-black/60 border border-zinc-900 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                      <span className="flex items-center gap-1.5 font-semibold">
+                        <Clock className="w-3.5 h-3.5 text-zinc-500" />
+                        <span>Pending Platform Payout ({planStats.pendingOrders.length} order{planStats.pendingOrders.length > 1 ? 's' : ''})</span>
+                      </span>
+                      <span className="font-mono text-zinc-400">
+                        ₹{Math.round(planStats.pendingOrderPayout).toLocaleString('en-IN')} awaiting payout
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {planStats.pendingOrders.map(ord => (
+                        <span
+                          key={ord.orderId}
+                          className="text-[10px] px-2 py-0.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-500 font-mono"
+                        >
+                          {ord.orderNumber} ({ord.platformName}) — ₹{Math.round(ord.matchedKitchenRevenue).toLocaleString('en-IN')}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Enter Payment Form */}
+                <form onSubmit={handleSubmitPartnerPayment} className="p-3.5 rounded-xl bg-black border border-zinc-800 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-white uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                      <IndianRupee className="w-3.5 h-3.5 text-yellow-400" />
+                      <span>
+                        {selectedOrderObj
+                          ? `Pay for Order ${selectedOrderObj.orderNumber} (Payout: ₹${Math.round(selectedOrderObj.matchedKitchenRevenue).toLocaleString('en-IN')})`
+                          : 'Enter Amount to Pay Partner'}
+                      </span>
+                    </span>
+
+                    {planStats.remainingToPayPartner > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetRem = selectedOrderObj && selectedOrderObj.remainingForOrder > 0
+                            ? selectedOrderObj.remainingForOrder
+                            : planStats.remainingToPayPartner;
+                          setPayAmountInput(String(Math.round(targetRem * 100) / 100));
+                        }}
+                        className="text-[11px] px-2 py-0.5 rounded-lg bg-yellow-400/10 hover:bg-yellow-400/20 text-yellow-400 border border-yellow-400/30 font-mono font-bold cursor-pointer transition"
+                      >
+                        Fill Remaining: ₹{Math.round(
+                          selectedOrderObj && selectedOrderObj.remainingForOrder > 0
+                            ? selectedOrderObj.remainingForOrder
+                            : planStats.remainingToPayPartner
+                        ).toLocaleString('en-IN')}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-zinc-400 mb-1 uppercase tracking-wider">
+                        Amount to Pay (₹) *
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0.01"
+                        placeholder={hasReceivedPayouts ? 'Enter amount...' : 'Waiting for payout...'}
+                        disabled={!hasReceivedPayouts}
+                        value={payAmountInput}
+                        onChange={e => setPayAmountInput(e.target.value)}
+                        className="w-full bg-zinc-950 border border-zinc-800 focus:border-yellow-400 text-white rounded-xl px-3 py-2 text-sm font-mono font-bold focus:outline-none disabled:opacity-50"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-zinc-400 mb-1 uppercase tracking-wider">
+                        Payment Note (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. UPI / GPay / Cash"
+                        disabled={!hasReceivedPayouts}
+                        value={payNotesInput}
+                        onChange={e => setPayNotesInput(e.target.value)}
+                        className="w-full bg-zinc-950 border border-zinc-800 focus:border-yellow-400 text-white rounded-xl px-3 py-2 text-xs focus:outline-none disabled:opacity-50"
+                      />
+                    </div>
+                  </div>
+
+                  {!isNaN(enteredAmount) && enteredAmount > planStats.remainingToPayPartner && planStats.remainingToPayPartner > 0 && (
+                    <p className="text-[11px] text-amber-400 font-mono">
+                      Note: Entered amount (₹{enteredAmount.toLocaleString('en-IN')}) exceeds remaining payout balance (₹{Math.round(planStats.remainingToPayPartner).toLocaleString('en-IN')}).
+                    </p>
+                  )}
+
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setPayingPartnerPlan(null)}
+                      className="px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white rounded-xl text-xs font-semibold transition cursor-pointer"
+                    >
+                      Close
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={!canSubmitPay}
+                      className="px-5 py-2 bg-yellow-400 hover:bg-yellow-500 disabled:opacity-40 disabled:cursor-not-allowed text-black font-bold rounded-xl text-xs transition cursor-pointer flex items-center gap-1.5 shadow-sm"
+                    >
+                      {isSubmittingPartnerPayment ? (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          <span>Processing...</span>
+                        </>
+                      ) : (
+                        <>
+                          <IndianRupee className="w-3.5 h-3.5" />
+                          <span>
+                            {!isNaN(enteredAmount) && enteredAmount > 0
+                              ? `Pay ₹${enteredAmount.toLocaleString('en-IN')}`
+                              : 'Pay'}
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </form>
+
+                {/* Partner Payment History */}
+                {planStats.payments.length > 0 && (
+                  <div className="space-y-2">
+                    <span className="font-bold text-zinc-400 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                      <History className="w-3.5 h-3.5 text-yellow-400" />
+                      <span>Payment History ({planStats.payments.length})</span>
+                    </span>
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                      {planStats.payments.map(pm => {
+                        const dtLabel = pm.paidAt
+                          ? new Date(pm.paidAt).toLocaleString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit'
+                            })
+                          : '';
+                        return (
+                          <div
+                            key={pm.id}
+                            className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-black border border-zinc-900"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono font-bold text-emerald-400">
+                                  ₹{pm.amountPaid.toLocaleString('en-IN')}
+                                </span>
+                                {pm.orderNumber && (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-900 text-zinc-300 border border-zinc-800 font-mono">
+                                    {pm.orderNumber}
+                                  </span>
+                                )}
+                                <span className="text-[10px] text-zinc-500 font-mono">{dtLabel}</span>
+                              </div>
+                              {pm.notes && (
+                                <span className="text-[11px] text-zinc-400 block truncate mt-0.5">{pm.notes}</span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePartnerPayment(pm)}
+                              title="Remove Payment"
+                              className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-zinc-900 transition cursor-pointer flex-shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

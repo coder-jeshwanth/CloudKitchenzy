@@ -1745,6 +1745,58 @@ export const fetchPlanOrders = async (planId: number | string): Promise<any[]> =
   return Array.isArray(data) ? data : [];
 };
 
+export interface InvestPartnerPaymentApiData {
+  id?: number | string;
+  planId: number | string;
+  partnerId: number | string;
+  partnerName?: string;
+  orderId?: number;
+  orderNumber?: string;
+  payoutId?: number;
+  orderInvestmentAmount?: number;
+  amountPaid: number;
+  notes?: string;
+  paidAt?: string;
+  createdAt?: string;
+}
+
+export const fetchInvestPartnerPayments = async (): Promise<any[]> => {
+  const response = await fetch(`${BASE_URL}/api/admin/invest/payments/all`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json().catch(() => []);
+  if (!response.ok) {
+    throw new Error((data && data.message) || 'Failed to fetch partner payments');
+  }
+  return Array.isArray(data) ? data : [];
+};
+
+export const createInvestPartnerPayment = async (paymentData: InvestPartnerPaymentApiData): Promise<any> => {
+  const response = await fetch(`${BASE_URL}/api/admin/invest/payments/create`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(paymentData)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to record partner payment');
+  }
+  return data;
+};
+
+export const deleteInvestPartnerPayment = async (id: number | string): Promise<any> => {
+  const response = await fetch(`${BASE_URL}/api/admin/invest/payments/${id}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders()
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to delete partner payment');
+  }
+  return data;
+};
+
 
 
 
