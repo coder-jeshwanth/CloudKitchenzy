@@ -30,7 +30,9 @@ import {
   Store,
   ChefHat,
   Briefcase,
-  Users
+  Users,
+  Sun,
+  Moon
 } from 'lucide-react';
 import Inventory from './component/Inventory';
 import MenuComponent from './component/Menu';
@@ -112,6 +114,16 @@ function App() {
   const [isProfileOpen, setIsProfileOpen] = useState<boolean>(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState<boolean>(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
+
+  // Theme State (sidebar light / dark mode)
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    const saved = localStorage.getItem('hungryyard_theme');
+    return (saved === 'light' || saved === 'dark') ? saved : 'dark';
+  });
+
+  useEffect(() => {
+    localStorage.setItem('hungryyard_theme', theme);
+  }, [theme]);
 
   // Refs for OTP inputs, Dropdowns
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
@@ -762,14 +774,24 @@ function App() {
           )}
 
           {/* Mobile Sidebar Drawer */}
-          <aside className={`fixed inset-y-0 left-0 w-64 bg-zinc-950 border-r border-zinc-900 flex flex-col z-50 transform transition-transform duration-300 md:hidden ${
+          <aside className={`fixed inset-y-0 left-0 w-64 flex flex-col z-50 transform transition-transform duration-300 md:hidden ${
             isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
+          } ${
+            theme === 'light'
+              ? 'bg-white border-r border-zinc-200 text-zinc-800 shadow-2xl sidebar-light'
+              : 'bg-zinc-950 border-r border-zinc-900 text-white'
           }`}>
             {/* Sidebar Top: Logo centered and big */}
-            <div className="py-6 px-4 border-b border-zinc-900 flex flex-col items-center justify-center relative">
+            <div className={`py-6 px-4 flex flex-col items-center justify-center relative ${
+              theme === 'light' ? 'border-b border-zinc-200' : 'border-b border-zinc-900'
+            }`}>
               <button
                 onClick={() => setIsMobileSidebarOpen(false)}
-                className="absolute top-3.5 right-3.5 text-zinc-400 hover:text-white p-1.5 hover:bg-zinc-900 rounded-lg transition focus:outline-none cursor-pointer"
+                className={`absolute top-3.5 right-3.5 p-1.5 rounded-lg transition focus:outline-none cursor-pointer ${
+                  theme === 'light'
+                    ? 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
+                    : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
+                }`}
                 title="Close"
               >
                 <X className="w-5 h-5" />
@@ -795,11 +817,23 @@ function App() {
                     }}
                     className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-150 focus:outline-none cursor-pointer ${
                       isActive
-                        ? 'bg-zinc-900 text-yellow-400 border-l-2 border-yellow-400'
-                        : 'text-zinc-400 hover:text-white hover:bg-zinc-900/40'
+                        ? theme === 'light'
+                          ? 'bg-yellow-400/20 text-zinc-900 border-l-4 border-yellow-500 font-bold shadow-xs'
+                          : 'bg-zinc-900 text-yellow-400 border-l-2 border-yellow-400'
+                        : theme === 'light'
+                          ? 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100'
+                          : 'text-zinc-400 hover:text-white hover:bg-zinc-900/40'
                     }`}
                   >
-                    <IconComponent className={`w-5 h-5 flex-shrink-0 ${isActive ? 'text-yellow-400' : 'text-zinc-400'}`} />
+                    <IconComponent className={`w-5 h-5 flex-shrink-0 ${
+                      isActive
+                        ? theme === 'light'
+                          ? 'text-yellow-600'
+                          : 'text-yellow-400'
+                        : theme === 'light'
+                          ? 'text-zinc-500'
+                          : 'text-zinc-400'
+                    }`} />
                     <span>{item.name}</span>
                   </button>
                 );
@@ -807,13 +841,19 @@ function App() {
             </nav>
 
             {/* Sidebar Bottom: Logout */}
-            <div className="p-4 border-t border-zinc-900">
+            <div className={`p-4 ${
+              theme === 'light' ? 'border-t border-zinc-200' : 'border-t border-zinc-900'
+            }`}>
               <button
                 onClick={() => {
                   setIsMobileSidebarOpen(false);
                   handleLogout();
                 }}
-                className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold text-red-400 hover:bg-red-500/10 hover:text-red-300 transition-all focus:outline-none cursor-pointer"
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all focus:outline-none cursor-pointer ${
+                  theme === 'light'
+                    ? 'text-red-600 hover:bg-red-50 hover:text-red-700'
+                    : 'text-red-400 hover:bg-red-500/10 hover:text-red-300'
+                }`}
               >
                 <LogOut className="w-5 h-5 flex-shrink-0" />
                 <span>Logout</span>
@@ -822,21 +862,29 @@ function App() {
           </aside>
 
           {/* Desktop Sidebar Panel */}
-          <aside className={`hidden md:flex bg-zinc-950 border-r border-zinc-900 flex-col flex-shrink-0 z-20 transition-all duration-300 relative ${
+          <aside className={`hidden md:flex flex-col flex-shrink-0 z-20 transition-all duration-300 relative ${
             isSidebarCollapsed ? 'w-20' : 'w-64'
+          } ${
+            theme === 'light'
+              ? 'bg-white border-r border-zinc-200 text-zinc-800 shadow-sm sidebar-light'
+              : 'bg-zinc-950 border-r border-zinc-900 text-white'
           }`}>
             
             {/* Collapse Toggle Button */}
             <button
               onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-              className="absolute top-5 right-[-14px] bg-yellow-400 hover:bg-yellow-500 text-black border border-zinc-800 rounded-full p-1 shadow-md hover:scale-110 transition z-30 cursor-pointer focus:outline-none"
+              className={`absolute top-5 right-[-14px] bg-yellow-400 hover:bg-yellow-500 text-black rounded-full p-1 shadow-md hover:scale-110 transition z-30 cursor-pointer focus:outline-none ${
+                theme === 'light' ? 'border border-zinc-300 shadow-sm' : 'border border-zinc-800'
+              }`}
               title={isSidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
             >
               {isSidebarCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
             </button>
 
             {/* Sidebar Top: Logo centered and big */}
-            <div className="py-6 px-4 border-b border-zinc-900 flex flex-col items-center justify-center transition-all duration-300">
+            <div className={`py-6 px-4 flex flex-col items-center justify-center transition-all duration-300 ${
+              theme === 'light' ? 'border-b border-zinc-200' : 'border-b border-zinc-900'
+            }`}>
               <img 
                 src="/logo.png" 
                 alt="Logo" 
@@ -860,11 +908,23 @@ function App() {
                       isSidebarCollapsed ? 'justify-center px-0' : ''
                     } ${
                       isActive
-                        ? 'bg-zinc-900 text-yellow-400 border-l-2 border-yellow-400'
-                        : 'text-zinc-400 hover:text-white hover:bg-zinc-900/40'
+                        ? theme === 'light'
+                          ? 'bg-yellow-400/20 text-zinc-900 border-l-4 border-yellow-500 font-bold shadow-xs'
+                          : 'bg-zinc-900 text-yellow-400 border-l-2 border-yellow-400'
+                        : theme === 'light'
+                          ? 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100'
+                          : 'text-zinc-400 hover:text-white hover:bg-zinc-900/40'
                     }`}
                   >
-                    <IconComponent className={`w-5 h-5 flex-shrink-0 ${isActive ? 'text-yellow-400' : 'text-zinc-400'}`} />
+                    <IconComponent className={`w-5 h-5 flex-shrink-0 ${
+                      isActive
+                        ? theme === 'light'
+                          ? 'text-yellow-600'
+                          : 'text-yellow-400'
+                        : theme === 'light'
+                          ? 'text-zinc-500'
+                          : 'text-zinc-400'
+                    }`} />
                     {!isSidebarCollapsed && <span>{item.name}</span>}
                   </button>
                 );
@@ -872,12 +932,18 @@ function App() {
             </nav>
 
             {/* Sidebar Bottom: Logout */}
-            <div className="p-4 border-t border-zinc-900">
+            <div className={`p-4 ${
+              theme === 'light' ? 'border-t border-zinc-200' : 'border-t border-zinc-900'
+            }`}>
               <button
                 onClick={handleLogout}
                 title={isSidebarCollapsed ? "Logout" : undefined}
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold text-red-400 hover:bg-red-500/10 hover:text-red-300 transition-all focus:outline-none cursor-pointer ${
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all focus:outline-none cursor-pointer ${
                   isSidebarCollapsed ? 'justify-center px-0' : ''
+                } ${
+                  theme === 'light'
+                    ? 'text-red-600 hover:bg-red-50 hover:text-red-700'
+                    : 'text-red-400 hover:bg-red-500/10 hover:text-red-300'
                 }`}
               >
                 <LogOut className="w-5 h-5 flex-shrink-0" />
@@ -907,56 +973,91 @@ function App() {
                 </div>
               </div>
 
-              {/* Right Side: Profile Dropdown */}
-              <div className="relative" ref={dropdownRef}>
+              {/* Right Side: Theme Toggle + Profile Dropdown */}
+              <div className="flex items-center gap-3">
+                {/* Theme Toggle Button (Moon & Sun) */}
                 <button
-                  onClick={() => setIsProfileOpen(!isProfileOpen)}
-                  className="flex items-center gap-3 bg-zinc-900/60 hover:bg-zinc-900 border border-zinc-800 rounded-full pl-2 pr-4 py-1.5 transition-all text-left focus:outline-none cursor-pointer"
+                  type="button"
+                  onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+                  title={theme === 'dark' ? 'Switch sidebar to Light Mode' : 'Switch sidebar to Dark Mode'}
+                  aria-label={theme === 'dark' ? 'Switch sidebar to Light Mode' : 'Switch sidebar to Dark Mode'}
+                  className="relative flex items-center p-1 rounded-full bg-zinc-900/90 border border-zinc-800 hover:border-zinc-700 transition-all cursor-pointer shadow-inner focus:outline-none"
                 >
-                  <div className="w-8 h-8 rounded-full bg-yellow-400 text-black font-extrabold flex items-center justify-center text-sm shadow-md">
-                    {getUsername().substring(0, 2).toUpperCase()}
+                  {/* Sliding pill indicator */}
+                  <div
+                    className={`absolute top-1 bottom-1 w-7 rounded-full bg-yellow-400 transition-transform duration-200 ease-in-out shadow-sm ${
+                      theme === 'light' ? 'translate-x-0' : 'translate-x-7'
+                    }`}
+                  />
+                  {/* Sun Icon */}
+                  <div
+                    className={`relative z-10 flex items-center justify-center w-7 h-7 rounded-full transition-colors duration-200 ${
+                      theme === 'light' ? 'text-black' : 'text-zinc-500 hover:text-zinc-300'
+                    }`}
+                  >
+                    <Sun className="w-4 h-4" />
                   </div>
-                  
-                  <div className="hidden sm:block">
-                    <p className="text-sm font-semibold text-white">
-                      {getUsername()}
-                    </p>
+                  {/* Moon Icon */}
+                  <div
+                    className={`relative z-10 flex items-center justify-center w-7 h-7 rounded-full transition-colors duration-200 ${
+                      theme === 'dark' ? 'text-black' : 'text-zinc-500 hover:text-zinc-300'
+                    }`}
+                  >
+                    <Moon className="w-4 h-4" />
                   </div>
-
-                  <ChevronDown className={`w-4 h-4 text-zinc-400 transition-transform ${isProfileOpen ? 'rotate-180' : ''}`} />
                 </button>
 
-                {isProfileOpen && (
-                  <div className="absolute right-0 mt-2 w-56 bg-zinc-950 border border-zinc-800 rounded-xl shadow-2xl py-2 z-30 animate-fade-in">
+                {/* Profile Dropdown */}
+                <div className="relative" ref={dropdownRef}>
+                  <button
+                    onClick={() => setIsProfileOpen(!isProfileOpen)}
+                    className="flex items-center gap-3 bg-zinc-900/60 hover:bg-zinc-900 border border-zinc-800 rounded-full pl-2 pr-4 py-1.5 transition-all text-left focus:outline-none cursor-pointer"
+                  >
+                    <div className="w-8 h-8 rounded-full bg-yellow-400 text-black font-extrabold flex items-center justify-center text-sm shadow-md">
+                      {getUsername().substring(0, 2).toUpperCase()}
+                    </div>
                     
-                    <div className="px-4 py-2 border-b border-zinc-900">
-                      <p className="text-xs text-zinc-400 font-medium">Logged in as</p>
-                      <p className="text-sm font-semibold text-white truncate">{email}</p>
+                    <div className="hidden sm:block">
+                      <p className="text-sm font-semibold text-white">
+                        {getUsername()}
+                      </p>
                     </div>
 
-                    <button
-                      onClick={() => {
-                        setIsProfileOpen(false);
-                        setIsProfileModalOpen(true);
-                      }}
-                      className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-zinc-300 hover:bg-zinc-900 hover:text-white transition-colors text-left focus:outline-none cursor-pointer"
-                    >
-                      <User className="w-4 h-4 text-zinc-500" />
-                      <span>My Profile</span>
-                    </button>
+                    <ChevronDown className={`w-4 h-4 text-zinc-400 transition-transform ${isProfileOpen ? 'rotate-180' : ''}`} />
+                  </button>
 
-                    <hr className="border-zinc-900 my-1" />
+                  {isProfileOpen && (
+                    <div className="absolute right-0 mt-2 w-56 bg-zinc-950 border border-zinc-800 rounded-xl shadow-2xl py-2 z-30 animate-fade-in">
+                      
+                      <div className="px-4 py-2 border-b border-zinc-900">
+                        <p className="text-xs text-zinc-400 font-medium">Logged in as</p>
+                        <p className="text-sm font-semibold text-white truncate">{email}</p>
+                      </div>
 
-                    <button
-                      onClick={handleLogout}
-                      className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-red-400 hover:bg-red-500/10 hover:text-red-300 transition-colors text-left focus:outline-none cursor-pointer"
-                    >
-                      <LogOut className="w-4 h-4 text-red-500/70" />
-                      <span>Logout</span>
-                    </button>
+                      <button
+                        onClick={() => {
+                          setIsProfileOpen(false);
+                          setIsProfileModalOpen(true);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-zinc-300 hover:bg-zinc-900 hover:text-white transition-colors text-left focus:outline-none cursor-pointer"
+                      >
+                        <User className="w-4 h-4 text-zinc-500" />
+                        <span>My Profile</span>
+                      </button>
 
-                  </div>
-                )}
+                      <hr className="border-zinc-900 my-1" />
+
+                      <button
+                        onClick={handleLogout}
+                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-red-400 hover:bg-red-500/10 hover:text-red-300 transition-colors text-left focus:outline-none cursor-pointer"
+                      >
+                        <LogOut className="w-4 h-4 text-red-500/70" />
+                        <span>Logout</span>
+                      </button>
+
+                    </div>
+                  )}
+                </div>
               </div>
             </header>
 

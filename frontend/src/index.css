@@ -52,6 +52,23 @@ input[type="number"] {
   background: #3f3f46;
 }
 
+/* Sidebar Light Mode Scrollbars */
+.sidebar-light::-webkit-scrollbar-track,
+.sidebar-light ::-webkit-scrollbar-track {
+  background: #f4f4f5;
+}
+
+.sidebar-light::-webkit-scrollbar-thumb,
+.sidebar-light ::-webkit-scrollbar-thumb {
+  background: #e4e4e7;
+  border-radius: 3px;
+}
+
+.sidebar-light::-webkit-scrollbar-thumb:hover,
+.sidebar-light ::-webkit-scrollbar-thumb:hover {
+  background: #d4d4d8;
+}
+
 /* Custom transitions and animations */
 @keyframes fadeInDown {
   from {
