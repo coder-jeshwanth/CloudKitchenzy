@@ -9,10 +9,7 @@ import {
   Camera,
   X,
   Store,
-  ShieldCheck,
   User,
-  Building2,
-  LogOut,
   Edit2
 } from 'lucide-react';
 import { 
@@ -42,8 +39,7 @@ export interface SettingsProps {
 const SettingsComponent: React.FC<SettingsProps> = ({ 
   triggerToast, 
   theme = 'dark',
-  email: propEmail,
-  onLogout 
+  email: propEmail
 }) => {
   const isLight = theme === 'light';
 
@@ -80,18 +76,6 @@ const SettingsComponent: React.FC<SettingsProps> = ({
     localStorage.setItem('adminName', trimmed);
     setIsEditingAdminName(false);
     showToastMessage(`Profile name updated to "${trimmed}"`);
-  };
-
-  const handleSignOut = () => {
-    if (onLogout) {
-      onLogout();
-    } else {
-      localStorage.removeItem('accessToken');
-      localStorage.removeItem('adminEmail');
-      localStorage.removeItem('adminName');
-      localStorage.removeItem('kitchenName');
-      window.location.reload();
-    }
   };
 
   const getInitials = () => {
@@ -348,11 +332,6 @@ const SettingsComponent: React.FC<SettingsProps> = ({
               }`} />
               <span>Profile</span>
             </div>
-            <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
-              isLight ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-            }`}>
-              Active
-            </span>
           </button>
 
           {/* Kitchen Details tab button (No kitchen name text) */}
@@ -432,16 +411,9 @@ const SettingsComponent: React.FC<SettingsProps> = ({
                       isLight ? 'text-zinc-900' : 'text-white'
                     }`}>
                       Profile Details
-                      <span className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-medium ${
-                        isLight
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                      }`}>
-                        <ShieldCheck className="w-3 h-3" /> Active
-                      </span>
                     </h3>
                     <p className="text-[10px] text-zinc-500 mt-0.5">
-                      View and manage your administrator identity, authenticated email, and session.
+                      View and manage your administrator identity and display name.
                     </p>
                   </div>
                 </div>
@@ -517,97 +489,8 @@ const SettingsComponent: React.FC<SettingsProps> = ({
                     }`}>
                       {adminEmail || 'admin@hungryyard.com'}
                     </p>
-                    <div className="flex items-center gap-2 mt-2">
-                      <span className="font-semibold text-xs text-yellow-600 flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-yellow-500 inline-block animate-pulse"></span>
-                        Verified Store Admin
-                      </span>
-                    </div>
                   </div>
                 </div>
-              </div>
-
-              {/* Profile Details List */}
-              <div className={`divide-y rounded-2xl border overflow-hidden ${
-                isLight ? 'divide-zinc-200 border-zinc-200 bg-white' : 'divide-zinc-900 border-zinc-900 bg-zinc-900/20'
-              }`}>
-                {/* Account Type */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between p-4 gap-1">
-                  <span className={`text-xs font-semibold ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
-                    Account Type
-                  </span>
-                  <span className="font-semibold text-xs text-yellow-600 flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-yellow-500 inline-block animate-pulse"></span>
-                    Verified Store Admin
-                  </span>
-                </div>
-
-                {/* Registered Email */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between p-4 gap-1">
-                  <span className={`text-xs font-semibold ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
-                    Registered Email
-                  </span>
-                  <span className={`text-xs font-mono font-medium ${isLight ? 'text-zinc-800' : 'text-zinc-200'}`}>
-                    {adminEmail || 'admin@hungryyard.com'}
-                  </span>
-                </div>
-
-                {/* Merchant Store / Kitchen */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between p-4 gap-1">
-                  <span className={`text-xs font-semibold ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
-                    Merchant Store
-                  </span>
-                  <span className={`text-xs font-semibold flex items-center gap-1.5 ${isLight ? 'text-zinc-900' : 'text-white'}`}>
-                    <Building2 className={`w-3.5 h-3.5 ${isLight ? 'text-amber-600' : 'text-yellow-400'}`} />
-                    {kitchenInfo?.name || 'Hungry Yard Outlet #4'}
-                  </span>
-                </div>
-
-                {/* System Role */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between p-4 gap-1">
-                  <span className={`text-xs font-semibold ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
-                    System Role
-                  </span>
-                  <span className={`font-mono text-xs px-2.5 py-1 rounded inline-block w-fit ${
-                    isLight ? 'bg-zinc-100 text-zinc-700 border border-zinc-200' : 'bg-zinc-900 text-zinc-300 border border-zinc-800'
-                  }`}>
-                    SYSTEM_SUPERUSER
-                  </span>
-                </div>
-
-                {/* Session Security */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between p-4 gap-1">
-                  <span className={`text-xs font-semibold ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
-                    Authentication Status
-                  </span>
-                  <span className="text-xs font-semibold text-emerald-500 flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    Authenticated (OTP Verified)
-                  </span>
-                </div>
-              </div>
-
-              {/* Logout Section */}
-              <div className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-                isLight ? 'bg-red-50/50 border-red-200/80' : 'bg-red-950/10 border-red-900/30'
-              }`}>
-                <div>
-                  <h5 className={`text-xs font-bold ${isLight ? 'text-red-900' : 'text-red-400'}`}>
-                    Session & Security
-                  </h5>
-                  <p className={`text-[11px] mt-0.5 ${isLight ? 'text-red-700/80' : 'text-zinc-400'}`}>
-                    Signing out will clear your session credentials from this browser.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="px-4 py-2.5 bg-red-600 hover:bg-red-700 active:scale-95 text-white font-bold rounded-xl text-xs transition flex items-center gap-2 cursor-pointer shadow-md shadow-red-600/20 whitespace-nowrap self-start sm:self-auto"
-                >
-                  <LogOut className="w-4 h-4" />
-                  <span>Sign Out</span>
-                </button>
               </div>
 
             </div>
@@ -633,23 +516,6 @@ const SettingsComponent: React.FC<SettingsProps> = ({
                       isLight ? 'text-zinc-900' : 'text-white'
                     }`}>
                       Kitchen Name
-                      {kitchenInfo?.name ? (
-                        <span className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-medium ${
-                          isLight
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                        }`}>
-                          <ShieldCheck className="w-3 h-3" /> Active
-                        </span>
-                      ) : (
-                        <span className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-medium ${
-                          isLight
-                            ? 'bg-zinc-100 text-zinc-600 border border-zinc-200'
-                            : 'bg-zinc-800 text-zinc-400 border border-zinc-700'
-                        }`}>
-                          Not Set
-                        </span>
-                      )}
                     </h3>
                     <p className="text-[10px] text-zinc-500 mt-0.5">
                       Enter your kitchen name. All orders, inventory, packaging, menu items, and payouts belong to this kitchen.
