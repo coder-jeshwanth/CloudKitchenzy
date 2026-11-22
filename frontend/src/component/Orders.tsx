@@ -199,9 +199,11 @@ interface Order {
 
 interface OrdersProps {
   triggerToast?: (message: string) => void;
+  theme?: 'dark' | 'light';
 }
 
-export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
+export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) => {
+  const isLight = theme === 'light';
   // State: Orders List & Views
   const [orders, setOrders] = useState<Order[]>([]);
   const [isLoadingOrders, setIsLoadingOrders] = useState<boolean>(true);
@@ -3472,7 +3474,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast }) => {
 
 
   return (
-    <div className="space-y-4 animate-fade-in">
+    <div className={`space-y-4 animate-fade-in ${isLight ? 'orders-light' : ''}`}>
       {/* 1. DESKTOP VIEW (hidden lg:block) */}
       <div className="hidden lg:block">
         {isCreatingOrder ? renderDesktopPOS() : renderDesktopDashboard()}

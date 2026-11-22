@@ -953,21 +953,29 @@ function App() {
           </aside>
 
           {/* 2. MAIN CONTAINER PANEL */}
-          <div className="flex-1 flex flex-col min-w-0 bg-black">
+          <div className={`flex-1 flex flex-col min-w-0 transition-colors duration-200 ${theme === 'light' ? 'bg-zinc-50' : 'bg-black'}`}>
             
             {/* Top Navbar */}
-            <header className="h-16 bg-zinc-950 border-b border-zinc-900 flex items-center justify-between px-4 md:px-6 z-10">
+            <header className={`h-16 flex items-center justify-between px-4 md:px-6 z-10 transition-colors duration-200 ${
+              theme === 'light' ? 'bg-white border-b border-zinc-200 shadow-xs' : 'bg-zinc-950 border-b border-zinc-900'
+            }`}>
               
               {/* Left Side: Hamburger button (mobile) + Page Title */}
               <div className="flex items-center gap-3">
                 <button
                   onClick={() => setIsMobileSidebarOpen(true)}
-                  className="md:hidden text-zinc-400 hover:text-white p-1 hover:bg-zinc-900 rounded-lg transition focus:outline-none cursor-pointer"
+                  className={`md:hidden p-1 rounded-lg transition focus:outline-none cursor-pointer ${
+                    theme === 'light'
+                      ? 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100'
+                      : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
+                  }`}
                 >
                   <Menu className="w-6 h-6" />
                 </button>
                 <div className="flex items-center gap-3">
-                  <h1 className="text-xl font-bold text-white tracking-tight">
+                  <h1 className={`text-xl font-bold tracking-tight transition-colors ${
+                    theme === 'light' ? 'text-zinc-900' : 'text-white'
+                  }`}>
                     {activePage}
                   </h1>
                 </div>
@@ -979,9 +987,13 @@ function App() {
                 <button
                   type="button"
                   onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-                  title={theme === 'dark' ? 'Switch sidebar to Light Mode' : 'Switch sidebar to Dark Mode'}
-                  aria-label={theme === 'dark' ? 'Switch sidebar to Light Mode' : 'Switch sidebar to Dark Mode'}
-                  className="relative flex items-center p-1 rounded-full bg-zinc-900/90 border border-zinc-800 hover:border-zinc-700 transition-all cursor-pointer shadow-inner focus:outline-none"
+                  title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                  aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                  className={`relative flex items-center p-1 rounded-full transition-all cursor-pointer shadow-inner focus:outline-none ${
+                    theme === 'light'
+                      ? 'bg-zinc-100 border border-zinc-300 hover:border-zinc-400'
+                      : 'bg-zinc-900/90 border border-zinc-800 hover:border-zinc-700'
+                  }`}
                 >
                   {/* Sliding pill indicator */}
                   <div
@@ -992,7 +1004,7 @@ function App() {
                   {/* Sun Icon */}
                   <div
                     className={`relative z-10 flex items-center justify-center w-7 h-7 rounded-full transition-colors duration-200 ${
-                      theme === 'light' ? 'text-black' : 'text-zinc-500 hover:text-zinc-300'
+                      theme === 'light' ? 'text-black font-bold' : 'text-zinc-500 hover:text-zinc-300'
                     }`}
                   >
                     <Sun className="w-4 h-4" />
@@ -1000,7 +1012,7 @@ function App() {
                   {/* Moon Icon */}
                   <div
                     className={`relative z-10 flex items-center justify-center w-7 h-7 rounded-full transition-colors duration-200 ${
-                      theme === 'dark' ? 'text-black' : 'text-zinc-500 hover:text-zinc-300'
+                      theme === 'dark' ? 'text-black font-bold' : 'text-zinc-500 hover:text-zinc-300'
                     }`}
                   >
                     <Moon className="w-4 h-4" />
@@ -1011,27 +1023,39 @@ function App() {
                 <div className="relative" ref={dropdownRef}>
                   <button
                     onClick={() => setIsProfileOpen(!isProfileOpen)}
-                    className="flex items-center gap-3 bg-zinc-900/60 hover:bg-zinc-900 border border-zinc-800 rounded-full pl-2 pr-4 py-1.5 transition-all text-left focus:outline-none cursor-pointer"
+                    className={`flex items-center gap-3 rounded-full pl-2 pr-4 py-1.5 transition-all text-left focus:outline-none cursor-pointer ${
+                      theme === 'light'
+                        ? 'bg-zinc-100 hover:bg-zinc-200/80 border border-zinc-300 text-zinc-900'
+                        : 'bg-zinc-900/60 hover:bg-zinc-900 border border-zinc-800'
+                    }`}
                   >
                     <div className="w-8 h-8 rounded-full bg-yellow-400 text-black font-extrabold flex items-center justify-center text-sm shadow-md">
                       {getUsername().substring(0, 2).toUpperCase()}
                     </div>
                     
                     <div className="hidden sm:block">
-                      <p className="text-sm font-semibold text-white">
+                      <p className={`text-sm font-semibold transition-colors ${
+                        theme === 'light' ? 'text-zinc-900' : 'text-white'
+                      }`}>
                         {getUsername()}
                       </p>
                     </div>
 
-                    <ChevronDown className={`w-4 h-4 text-zinc-400 transition-transform ${isProfileOpen ? 'rotate-180' : ''}`} />
+                    <ChevronDown className={`w-4 h-4 transition-transform ${isProfileOpen ? 'rotate-180' : ''} ${
+                      theme === 'light' ? 'text-zinc-500' : 'text-zinc-400'
+                    }`} />
                   </button>
 
                   {isProfileOpen && (
-                    <div className="absolute right-0 mt-2 w-56 bg-zinc-950 border border-zinc-800 rounded-xl shadow-2xl py-2 z-30 animate-fade-in">
+                    <div className={`absolute right-0 mt-2 w-56 rounded-xl shadow-2xl py-2 z-30 animate-fade-in ${
+                      theme === 'light'
+                        ? 'bg-white border border-zinc-200 text-zinc-900 shadow-xl'
+                        : 'bg-zinc-950 border border-zinc-800 text-white'
+                    }`}>
                       
-                      <div className="px-4 py-2 border-b border-zinc-900">
-                        <p className="text-xs text-zinc-400 font-medium">Logged in as</p>
-                        <p className="text-sm font-semibold text-white truncate">{email}</p>
+                      <div className={`px-4 py-2 border-b ${theme === 'light' ? 'border-zinc-100' : 'border-zinc-900'}`}>
+                        <p className={`text-xs font-medium ${theme === 'light' ? 'text-zinc-500' : 'text-zinc-400'}`}>Logged in as</p>
+                        <p className={`text-sm font-semibold truncate ${theme === 'light' ? 'text-zinc-900' : 'text-white'}`}>{email}</p>
                       </div>
 
                       <button
@@ -1039,19 +1063,27 @@ function App() {
                           setIsProfileOpen(false);
                           setIsProfileModalOpen(true);
                         }}
-                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-zinc-300 hover:bg-zinc-900 hover:text-white transition-colors text-left focus:outline-none cursor-pointer"
+                        className={`w-full flex items-center gap-2.5 px-4 py-2.5 text-sm transition-colors text-left focus:outline-none cursor-pointer ${
+                          theme === 'light'
+                            ? 'text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950'
+                            : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
+                        }`}
                       >
                         <User className="w-4 h-4 text-zinc-500" />
                         <span>My Profile</span>
                       </button>
 
-                      <hr className="border-zinc-900 my-1" />
+                      <hr className={`my-1 ${theme === 'light' ? 'border-zinc-100' : 'border-zinc-900'}`} />
 
                       <button
                         onClick={handleLogout}
-                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-red-400 hover:bg-red-500/10 hover:text-red-300 transition-colors text-left focus:outline-none cursor-pointer"
+                        className={`w-full flex items-center gap-2.5 px-4 py-2.5 text-sm transition-colors text-left focus:outline-none cursor-pointer ${
+                          theme === 'light'
+                            ? 'text-red-600 hover:bg-red-50 hover:text-red-700'
+                            : 'text-red-400 hover:bg-red-500/10 hover:text-red-300'
+                        }`}
                       >
-                        <LogOut className="w-4 h-4 text-red-500/70" />
+                        <LogOut className={`w-4 h-4 ${theme === 'light' ? 'text-red-600' : 'text-red-500/70'}`} />
                         <span>Logout</span>
                       </button>
 
@@ -1062,11 +1094,13 @@ function App() {
             </header>
 
             {/* 3. SCROLLABLE CONTENT BODY (Stretched horizontally) */}
-            <main ref={mainScrollRef} className={`flex-1 overflow-y-auto bg-black relative z-20 ${activePage === 'Orders' ? 'p-0 md:p-6' : 'p-4 md:p-6'}`}>
+            <main ref={mainScrollRef} className={`flex-1 overflow-y-auto relative z-20 transition-colors duration-200 ${
+              theme === 'light' ? 'bg-zinc-50 text-zinc-900' : 'bg-black text-white'
+            } ${activePage === 'Orders' ? 'p-0 md:p-6' : 'p-4 md:p-6'}`}>
               <div className={`w-full ${activePage === 'Orders' ? '' : 'space-y-6'}`}>
                 
                 {activePage === 'Orders' ? (
-                  <OrdersComponent triggerToast={triggerToast} />
+                  <OrdersComponent triggerToast={triggerToast} theme={theme} />
                 ) : activePage === 'Inventory' ? (
                   <Inventory />
                 ) : activePage === 'Packaging' ? (
@@ -1119,35 +1153,53 @@ function App() {
       {/* 4. MY PROFILE MODAL OVERLAY */}
       {isProfileModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-          <div className="relative w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-2xl p-6 shadow-2xl">
+          <div className={`relative w-full max-w-md rounded-2xl p-6 shadow-2xl transition-all ${
+            theme === 'light' ? 'bg-white border border-zinc-200 text-zinc-900 shadow-xl' : 'bg-zinc-950 border border-zinc-800 text-white'
+          }`}>
             
-            <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-              <Shield className="w-5 h-5 text-yellow-400" />
+            <h3 className={`text-lg font-bold mb-4 flex items-center gap-2 ${
+              theme === 'light' ? 'text-zinc-900' : 'text-white'
+            }`}>
+              <Shield className="w-5 h-5 text-yellow-500" />
               Partner Profile Information
             </h3>
 
             <div className="space-y-4 my-6 text-sm">
-              <div className="flex justify-between items-center py-2 border-b border-zinc-900">
-                <span className="text-zinc-400">Account Type</span>
-                <span className="font-semibold text-yellow-400 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-yellow-400 inline-block animate-pulse"></span>
+              <div className={`flex justify-between items-center py-2 border-b ${
+                theme === 'light' ? 'border-zinc-100' : 'border-zinc-900'
+              }`}>
+                <span className={theme === 'light' ? 'text-zinc-500' : 'text-zinc-400'}>Account Type</span>
+                <span className="font-semibold text-yellow-600 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-yellow-500 inline-block animate-pulse"></span>
                   Verified Store Admin
                 </span>
               </div>
-              <div className="flex justify-between items-center py-2 border-b border-zinc-900">
-                <span className="text-zinc-400">Registered Email</span>
-                <span className="font-medium text-white break-all max-w-[200px] text-right">{email}</span>
+              <div className={`flex justify-between items-center py-2 border-b ${
+                theme === 'light' ? 'border-zinc-100' : 'border-zinc-900'
+              }`}>
+                <span className={theme === 'light' ? 'text-zinc-500' : 'text-zinc-400'}>Registered Email</span>
+                <span className={`font-medium break-all max-w-[200px] text-right ${
+                  theme === 'light' ? 'text-zinc-800' : 'text-white'
+                }`}>{email}</span>
               </div>
-              <div className="flex justify-between items-center py-2 border-b border-zinc-900">
-                <span className="text-zinc-400">Merchant Store</span>
-                <span className="font-medium text-white flex items-center gap-1">
+              <div className={`flex justify-between items-center py-2 border-b ${
+                theme === 'light' ? 'border-zinc-100' : 'border-zinc-900'
+              }`}>
+                <span className={theme === 'light' ? 'text-zinc-500' : 'text-zinc-400'}>Merchant Store</span>
+                <span className={`font-medium flex items-center gap-1 ${
+                  theme === 'light' ? 'text-zinc-800' : 'text-white'
+                }`}>
                   <Building2 className="w-4 h-4 text-zinc-500" />
                   Hungry Yard Outlet #4
                 </span>
               </div>
-              <div className="flex justify-between items-center py-2 border-b border-zinc-900">
-                <span className="text-zinc-400">System Role</span>
-                <span className="font-mono text-xs bg-zinc-900 px-2.5 py-1 rounded text-zinc-300">
+              <div className={`flex justify-between items-center py-2 border-b ${
+                theme === 'light' ? 'border-zinc-100' : 'border-zinc-900'
+              }`}>
+                <span className={theme === 'light' ? 'text-zinc-500' : 'text-zinc-400'}>System Role</span>
+                <span className={`font-mono text-xs px-2.5 py-1 rounded ${
+                  theme === 'light' ? 'bg-zinc-100 text-zinc-700' : 'bg-zinc-900 text-zinc-300'
+                }`}>
                   SYSTEM_SUPERUSER
                 </span>
               </div>
@@ -1156,7 +1208,11 @@ function App() {
             <div className="flex gap-3 justify-end mt-8">
               <button
                 onClick={() => setIsProfileModalOpen(false)}
-                className="px-4 py-2.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-700 text-white font-medium rounded-xl text-xs transition-colors focus:outline-none cursor-pointer"
+                className={`px-4 py-2.5 rounded-xl text-xs font-medium transition-colors focus:outline-none cursor-pointer ${
+                  theme === 'light'
+                    ? 'bg-zinc-100 hover:bg-zinc-200 text-zinc-800 border border-zinc-200'
+                    : 'bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-700 text-white'
+                }`}
               >
                 Close Profile
               </button>

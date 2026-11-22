@@ -279,3 +279,250 @@ input[type="number"] {
   animation: slideUpBottom 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* =========================================================================
+   ORDERS COMPONENT LIGHT MODE STYLES
+   ========================================================================= */
+
+.orders-light {
+  color: #18181b;
+}
+
+/* Cards & Panel Backgrounds */
+.orders-light .bg-black,
+.orders-light .bg-\[\#121214\],
+.orders-light .bg-\[\#141416\],
+.orders-light .bg-\[\#141417\],
+.orders-light .bg-zinc-950,
+.orders-light .bg-zinc-950\/95,
+.orders-light .bg-zinc-950\/90,
+.orders-light .bg-zinc-950\/80,
+.orders-light .bg-zinc-950\/70,
+.orders-light .bg-zinc-950\/60,
+.orders-light .bg-zinc-950\/40,
+.orders-light .bg-zinc-950\/20 {
+  background-color: #ffffff !important;
+}
+
+/* Sub-card, rows, and input backgrounds */
+.orders-light .bg-zinc-900,
+.orders-light .bg-zinc-900\/90,
+.orders-light .bg-zinc-900\/80,
+.orders-light .bg-zinc-900\/70,
+.orders-light .bg-zinc-900\/60,
+.orders-light .bg-zinc-900\/50,
+.orders-light .bg-zinc-900\/40,
+.orders-light .bg-zinc-900\/30,
+.orders-light .bg-zinc-900\/20,
+.orders-light .bg-zinc-800\/80,
+.orders-light .bg-\[\#18181b\],
+.orders-light .bg-\[\#1a1a1d\],
+.orders-light .bg-\[\#1f1f23\],
+.orders-light .bg-\[\#222226\] {
+  background-color: #f4f4f5 !important;
+}
+
+/* Maintain dark backdrop overlay on modals */
+.orders-light .bg-black\/85,
+.orders-light .bg-black\/80,
+.orders-light .bg-black\/75,
+.orders-light .bg-black\/70,
+.orders-light .bg-black\/60,
+.orders-light .bg-black\/50 {
+  background-color: rgba(0, 0, 0, 0.6) !important;
+}
+
+/* Borders */
+.orders-light .border-zinc-900,
+.orders-light .border-zinc-900\/80,
+.orders-light .border-zinc-900\/60,
+.orders-light .border-zinc-800,
+.orders-light .border-zinc-800\/90,
+.orders-light .border-zinc-800\/80,
+.orders-light .border-zinc-800\/60,
+.orders-light .border-zinc-700,
+.orders-light .border-zinc-700\/60 {
+  border-color: #e4e4e7 !important;
+}
+
+/* Dividers */
+.orders-light hr,
+.orders-light .divide-zinc-900 > * + *,
+.orders-light .divide-zinc-800 > * + * {
+  border-color: #e4e4e7 !important;
+}
+
+/* Typography */
+.orders-light .text-white {
+  color: #09090b !important;
+}
+
+.orders-light .text-zinc-100,
+.orders-light .text-zinc-200,
+.orders-light .text-zinc-300 {
+  color: #18181b !important;
+}
+
+.orders-light .text-zinc-400 {
+  color: #52525b !important;
+}
+
+.orders-light .text-zinc-500 {
+  color: #71717a !important;
+}
+
+/* Vibrant Metrics & Highlights with optimal contrast on white */
+.orders-light .text-yellow-400 {
+  color: #b45309 !important; /* amber-700 */
+}
+
+.orders-light .text-emerald-400 {
+  color: #047857 !important; /* emerald-700 */
+}
+
+.orders-light .text-blue-400 {
+  color: #1d4ed8 !important; /* blue-700 */
+}
+
+.orders-light .text-cyan-400 {
+  color: #0e7490 !important; /* cyan-700 */
+}
+
+.orders-light .text-rose-400,
+.orders-light .text-red-400 {
+  color: #b91c1c !important; /* rose-700 */
+}
+
+/* Yellow Action Buttons & Badges (preserve high visibility black text on yellow) */
+.orders-light .bg-yellow-400 {
+  background-color: #facc15 !important;
+}
+
+.orders-light .bg-yellow-400.text-black,
+.orders-light .bg-yellow-400 .text-black,
+.orders-light button.bg-yellow-400,
+.orders-light span.bg-yellow-400,
+.orders-light div.bg-yellow-400 {
+  color: #000000 !important;
+}
+
+.orders-light .border-yellow-400,
+.orders-light .border-yellow-500 {
+  border-color: #eab308 !important;
+}
+
+.orders-light .bg-yellow-400\/10,
+.orders-light .bg-yellow-400\/15,
+.orders-light .bg-yellow-400\/20 {
+  background-color: rgba(250, 204, 21, 0.15) !important;
+}
+
+/* Form inputs & select dropdowns */
+.orders-light input,
+.orders-light select,
+.orders-light textarea {
+  color: #09090b !important;
+  background-color: #ffffff !important;
+  border-color: #d4d4d8 !important;
+}
+
+.orders-light input::placeholder,
+.orders-light textarea::placeholder {
+  color: #a1a1aa !important;
+}
+
+.orders-light input[type="date"] {
+  color-scheme: light !important;
+}
+
+/* Buttons and Hover States */
+.orders-light button.bg-zinc-900:hover,
+.orders-light .hover\:bg-zinc-800:hover,
+.orders-light .hover\:bg-zinc-900:hover {
+  background-color: #e4e4e7 !important;
+}
+
+.orders-light .group:hover .group-hover\:bg-zinc-900\/70,
+.orders-light .group:hover .group-hover\:bg-zinc-900\/80 {
+  background-color: #e4e4e7 !important;
+}
+
+.orders-light .hover\:border-zinc-700:hover,
+.orders-light .hover\:border-zinc-800:hover {
+  border-color: #a1a1aa !important;
+}
+
+/* Platform Brand Colors (Keep pure branded aesthetics) */
+.orders-light .bg-\[\#E23744\] {
+  background-color: #E23744 !important;
+  color: #ffffff !important;
+}
+.orders-light .bg-\[\#FC8019\] {
+  background-color: #FC8019 !important;
+  color: #ffffff !important;
+}
+.orders-light .bg-\[\#E91E63\] {
+  background-color: #E91E63 !important;
+  color: #ffffff !important;
+}
+.orders-light .bg-emerald-600 {
+  background-color: #059669 !important;
+  color: #ffffff !important;
+}
+
+/* Profit & Badge highlights */
+.orders-light .bg-emerald-950\/60,
+.orders-light .bg-emerald-950\/50,
+.orders-light .bg-emerald-950\/40,
+.orders-light .bg-emerald-950\/20 {
+  background-color: #ecfdf5 !important;
+  border-color: #a7f3d0 !important;
+}
+
+.orders-light .border-emerald-800\/60,
+.orders-light .border-emerald-800\/40 {
+  border-color: #a7f3d0 !important;
+}
+
+.orders-light .bg-cyan-500\/20,
+.orders-light .bg-cyan-500\/10 {
+  background-color: #ecfeff !important;
+  border-color: #a5f3fc !important;
+}
+
+.orders-light .bg-rose-950\/60,
+.orders-light .bg-rose-950\/40,
+.orders-light .bg-rose-950\/20,
+.orders-light .bg-red-500\/10 {
+  background-color: #fff1f2 !important;
+  border-color: #fecdd3 !important;
+}
+
+.orders-light .bg-amber-950\/20,
+.orders-light .bg-amber-950\/40 {
+  background-color: #fffbeb !important;
+  border-color: #fde68a !important;
+}
+
+/* Interactive Clock Face in Light Mode */
+.orders-light .rounded-full.border-2.border-zinc-800 {
+  border-color: #e4e4e7 !important;
+  background-color: #f8fafc !important;
+}
+
+/* Light Mode Scrollbars in Orders */
+.orders-light ::-webkit-scrollbar-track,
+.orders-light::-webkit-scrollbar-track {
+  background: #f4f4f5;
+}
+
+.orders-light ::-webkit-scrollbar-thumb,
+.orders-light::-webkit-scrollbar-thumb {
+  background: #d4d4d8;
+  border-radius: 3px;
+}
+
+.orders-light ::-webkit-scrollbar-thumb:hover,
+.orders-light::-webkit-scrollbar-thumb:hover {
+  background: #a1a1aa;
+}
+
