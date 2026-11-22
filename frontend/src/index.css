@@ -392,6 +392,15 @@ input[type="number"] {
   color: #b91c1c !important; /* rose-700 */
 }
 
+/* Black text for Total Sales, Total Payout, Total Bill, Net Payout in Light Mode */
+.orders-light .stats-total-sales,
+.orders-light .stats-total-payout,
+.orders-light .order-total-bill,
+.orders-light .order-payout,
+.orders-light .text-black {
+  color: #000000 !important;
+}
+
 /* Yellow Action Buttons & Badges (preserve high visibility black text on yellow) */
 .orders-light .bg-yellow-400 {
   background-color: #facc15 !important;
@@ -544,4 +553,85 @@ input[type="number"] {
 .orders-light::-webkit-scrollbar-thumb:hover {
   background: #a1a1aa;
 }
+
+/* =========================================================================
+   SETTINGS COMPONENT LIGHT MODE STYLES
+   ========================================================================= */
+.settings-light {
+  color: #0f172a;
+}
+
+.settings-light .bg-zinc-950 {
+  background-color: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.05), 0 1px 2px -1px rgb(0 0 0 / 0.05) !important;
+}
+
+.settings-light .bg-zinc-900,
+.settings-light .bg-zinc-900\/40,
+.settings-light .bg-zinc-900\/50,
+.settings-light .bg-zinc-900\/60,
+.settings-light .bg-zinc-900\/30 {
+  background-color: #f8fafc !important;
+}
+
+.settings-light .border-zinc-900,
+.settings-light .border-zinc-800,
+.settings-light .border-zinc-700 {
+  border-color: #e2e8f0 !important;
+}
+
+.settings-light .text-white {
+  color: #0f172a !important;
+}
+
+.settings-light .text-zinc-400,
+.settings-light .text-zinc-500 {
+  color: #64748b !important;
+}
+
+.settings-light input[type="text"],
+.settings-light input[type="number"] {
+  background-color: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+.settings-light input[type="text"]::placeholder,
+.settings-light input[type="number"]::placeholder {
+  color: #94a3b8 !important;
+}
+
+.settings-light input[type="text"]:focus,
+.settings-light input[type="number"]:focus {
+  border-color: #eab308 !important;
+  box-shadow: 0 0 0 1px #eab308 !important;
+}
+
+.settings-light .hover\:bg-zinc-800:hover,
+.settings-light .hover\:bg-zinc-900\/50:hover {
+  background-color: #f1f5f9 !important;
+}
+
+.settings-light .hover\:text-white:hover {
+  color: #0f172a !important;
+}
+
+.settings-light .bg-yellow-400 {
+  background-color: #facc15 !important;
+  color: #000000 !important;
+}
+
+.settings-light button.bg-yellow-400,
+.settings-light button.bg-yellow-400 * {
+  color: #000000 !important;
+}
+
+.settings-light button:disabled,
+.settings-light button:disabled * {
+  background-color: #e2e8f0 !important;
+  color: #94a3b8 !important;
+  cursor: not-allowed !important;
+}
+
 
