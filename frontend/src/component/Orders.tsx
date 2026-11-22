@@ -200,9 +200,10 @@ interface Order {
 interface OrdersProps {
   triggerToast?: (message: string) => void;
   theme?: 'dark' | 'light';
+  animKey?: number;
 }
 
-export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) => {
+export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark', animKey = 0 }) => {
   const isLight = theme === 'light';
   // State: Orders List & Views
   const [orders, setOrders] = useState<Order[]>([]);
@@ -2410,7 +2411,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
             <>
               {/* Desktop Platform Summary Cards (Intact) */}
               <div className="hidden lg:grid lg:grid-cols-4 gap-3.5">
-                {deliveryApps.map((app) => {
+                {deliveryApps.map((app, appIdx) => {
                   const platformOrders = orders.filter(
                     (o) => o.orderMode.toLowerCase() === app.name.toLowerCase()
                   );
@@ -2428,9 +2429,10 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
 
                   return (
                     <div
-                      key={app.id}
+                      key={`${app.id || app.name}-${animKey}`}
+                      style={{ animationDelay: `${appIdx * 70}ms` }}
                       onClick={() => setSelectedChannelFilter(isSelected ? 'ALL' : app.name)}
-                      className={`p-4 rounded-2xl border transition-all duration-200 cursor-pointer shadow-sm flex flex-col justify-between space-y-3 ${
+                      className={`p-4 rounded-2xl border transition-all duration-200 cursor-pointer shadow-sm flex flex-col justify-between space-y-3 animate-orders-cascade ${
                         isSelected
                           ? 'bg-zinc-900/90 border-yellow-400 shadow-md shadow-yellow-400/10 scale-[1.02]'
                           : 'bg-zinc-950/80 hover:bg-zinc-900/60 border-zinc-900 hover:border-zinc-700/80'
@@ -2450,7 +2452,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
                         </div>
                         <div>
                           <span className="text-[10px] text-zinc-400 uppercase block font-semibold tracking-wider truncate">Total Payout</span>
-                          <span className={`text-sm sm:text-base font-black ${isLight ? 'text-black' : 'text-blue-400'} font-mono tracking-tight block stats-total-payout`}>₹{Math.round(totalPayout * 100) / 100}</span>
+                          <span className={`text-sm sm:text-base font-black ${isLight ? 'text-black' : 'text-white'} font-mono tracking-tight block stats-total-payout`}>₹{Math.round(totalPayout * 100) / 100}</span>
                         </div>
                         <div className="text-right">
                           <span className="text-[10px] text-zinc-400 uppercase block font-semibold tracking-wider truncate">Total Profit</span>
@@ -2466,7 +2468,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
 
               {/* Mobile / Tablet Platform Summary Cards (Horizontal scroll, platform image + name + profit/sales/payout toggle on tap) */}
               <div className="flex lg:hidden overflow-x-auto gap-3 pb-2 no-scrollbar select-none">
-                {deliveryApps.map((app) => {
+                {deliveryApps.map((app, appIdx) => {
                   const platformOrders = orders.filter(
                     (o) => o.orderMode.toLowerCase() === app.name.toLowerCase()
                   );
@@ -2485,9 +2487,10 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
 
                   return (
                     <div
-                      key={app.id}
+                      key={`tab-platform-${app.id}-${animKey}`}
+                      style={{ animationDelay: `${appIdx * 70}ms` }}
                       onClick={() => handleMobileCardClick(app.name)}
-                      className={`min-w-[175px] max-w-[210px] flex-shrink-0 p-3 rounded-2xl border transition-all duration-200 cursor-pointer shadow-sm flex flex-col justify-between space-y-2.5 active:scale-95 ${
+                      className={`min-w-[175px] max-w-[210px] flex-shrink-0 p-3 rounded-2xl border transition-all duration-200 cursor-pointer shadow-sm flex flex-col justify-between space-y-2.5 active:scale-95 animate-orders-cascade ${
                         isSelected
                           ? 'bg-zinc-900 border-yellow-400 shadow-md shadow-yellow-400/10'
                           : 'bg-zinc-950 border-zinc-900 hover:border-zinc-800'
@@ -2536,7 +2539,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
                             </span>
                           )}
                           {currentMetric === 'payout' && (
-                            <span className={`text-base font-black ${isLight ? 'text-black' : 'text-blue-400'} font-mono tracking-tight block stats-total-payout`}>
+                            <span className={`text-base font-black ${isLight ? 'text-black' : 'text-white'} font-mono tracking-tight block stats-total-payout`}>
                               ₹{Math.round(totalPayout * 100) / 100}
                             </span>
                           )}
@@ -2550,7 +2553,11 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
           )}
 
           {/* Top Filter Bar: Channel Dropdown + Date Range Picker + Apply Button + Add Order Button (Desktop Only) */}
-          <div className="hidden lg:flex flex-wrap items-center gap-3 bg-zinc-950/80 p-3.5 rounded-2xl border border-zinc-900 shadow-sm">
+          <div 
+            key={`desktop-filter-bar-${animKey}`}
+            style={{ animationDelay: `${deliveryApps.length * 70}ms` }}
+            className="hidden lg:flex flex-wrap items-center gap-3 bg-zinc-950/80 p-3.5 rounded-2xl border border-zinc-900 shadow-sm animate-orders-cascade"
+          >
             {/* Channel / Platform Dropdown */}
             <div className="relative">
               <select
@@ -2634,16 +2641,17 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-              {filteredOrders.map(order => {
+              {filteredOrders.map((order, orderIdx) => {
                 const breakdown = getOrderCostBreakdown(order);
 
                 return (
                   <div
-                    key={order.id}
+                    key={`${order.id}-${animKey}`}
+                    style={{ animationDelay: `${(deliveryApps.length + 1 + Math.min(orderIdx, 15)) * 65}ms` }}
                     onClick={() => {
                       openReceiptOrder(order);
                     }}
-                    className="bg-zinc-950/95 hover:bg-zinc-950 border border-zinc-900 hover:border-yellow-400/50 rounded-2xl p-4 sm:p-5 space-y-3.5 sm:space-y-4 shadow-md transition-all duration-200 hover:shadow-xl flex flex-col justify-between cursor-pointer group active:scale-[0.99]"
+                    className="bg-zinc-950/95 hover:bg-zinc-950 border border-zinc-900 hover:border-yellow-400/50 rounded-2xl p-4 sm:p-5 space-y-3.5 sm:space-y-4 shadow-md transition-all duration-200 hover:shadow-xl flex flex-col justify-between cursor-pointer group active:scale-[0.99] animate-orders-cascade"
                     title="Click card to view complete order details"
                   >
                     {/* Top Row: Platform Badge + Captured Time */}
@@ -2763,7 +2771,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
 
                         <div className="text-center">
                           <span className="text-[11px] text-zinc-400 uppercase block font-semibold tracking-wider">Payout</span>
-                          <span className={`text-xl font-black ${isLight ? 'text-black' : 'text-cyan-400'} font-mono tracking-tight block order-payout`}>
+                          <span className={`text-xl font-black ${isLight ? 'text-black' : 'text-white'} font-mono tracking-tight block order-payout`}>
                             ₹{breakdown.netPayout}
                           </span>
                         </div>
@@ -3248,7 +3256,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
       {/* 1. Mobile Platform Summary Cards in Horizontal Scroll (Profit -> Revenue -> Payout -> Unfiltered) */}
       {platformSummaryList.length > 0 && (
         <div className="flex overflow-x-auto gap-3 pb-1 no-scrollbar select-none">
-          {platformSummaryList.map((app) => {
+          {platformSummaryList.map((app, appIdx) => {
             const platformOrders = orders.filter(
               (o) => o.orderMode.toLowerCase() === app.name.toLowerCase()
             );
@@ -3267,9 +3275,10 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
 
             return (
               <div
-                key={app.id || app.name}
+                key={`mob-platform-${app.id || app.name}-${animKey}`}
+                style={{ animationDelay: `${appIdx * 70}ms` }}
                 onClick={() => handleMobileCardClick(app.name)}
-                className={`min-w-[155px] flex-1 p-3.5 rounded-2xl border transition-all duration-200 cursor-pointer shadow-sm flex flex-col justify-between space-y-3 active:scale-95 ${
+                className={`min-w-[155px] flex-1 p-3.5 rounded-2xl border transition-all duration-200 cursor-pointer shadow-sm flex flex-col justify-between space-y-3 active:scale-95 animate-orders-cascade ${
                   isSelected
                     ? 'bg-zinc-900 border-yellow-400 shadow-md shadow-yellow-400/20'
                     : 'bg-[#121214] border-zinc-800/80 hover:border-zinc-700'
@@ -3308,7 +3317,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
                       </span>
                     )}
                     {currentMetric === 'payout' && (
-                      <span className={`text-base sm:text-lg font-black ${isLight ? 'text-black' : 'text-blue-400'} font-mono tracking-tight block stats-total-payout`}>
+                      <span className={`text-base sm:text-lg font-black ${isLight ? 'text-black' : 'text-white'} font-mono tracking-tight block stats-total-payout`}>
                         ₹{Math.round(totalPayout * 100) / 100}
                       </span>
                     )}
@@ -3321,7 +3330,11 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
       )}
 
       {/* 2. Platform Channel Dropdown & Filter Options Row */}
-      <div className="flex items-center gap-2">
+      <div 
+        key={`mob-filter-row-${animKey}`}
+        style={{ animationDelay: `${platformSummaryList.length * 70}ms` }}
+        className="flex items-center gap-2 animate-orders-cascade"
+      >
         <div className="relative flex-1">
           <select
             value={selectedChannelFilter}
@@ -3366,15 +3379,16 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
         </div>
       ) : (
         <div className="space-y-3 pb-20">
-          {filteredOrders.map(order => {
+          {filteredOrders.map((order, orderIdx) => {
             const breakdown = getOrderCostBreakdown(order);
             const matchedApp = platformSummaryList.find(a => a.name.toLowerCase() === order.orderMode.toLowerCase());
             const platformImg = matchedApp?.imageUrl || (order.orderMode.toLowerCase() === 'offline' ? '/logo.png' : '');
 
             return (
               <div
-                key={order.id}
-                className="bg-[#121214] border border-zinc-800/80 rounded-2xl p-4 space-y-3 shadow-md"
+                key={`mob-order-${order.id}-${animKey}`}
+                style={{ animationDelay: `${(platformSummaryList.length + 1 + Math.min(orderIdx, 15)) * 65}ms` }}
+                className="bg-[#121214] border border-zinc-800/80 rounded-2xl p-4 space-y-3 shadow-md animate-orders-cascade"
               >
                 {/* Top Bar: Channel Badge + Time */}
                 <div className="flex items-center justify-between pb-2 border-b border-zinc-800/70">
@@ -3407,7 +3421,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
                     </div>
                     <div className="border-l border-zinc-800 pl-2 sm:pl-2.5">
                       <span className="text-[9.5px] uppercase font-semibold text-zinc-400 block">Payout</span>
-                      <span className={`text-xs sm:text-sm font-black ${isLight ? 'text-black' : 'text-cyan-400'} font-mono block order-payout`}>
+                      <span className={`text-xs sm:text-sm font-black ${isLight ? 'text-black' : 'text-white'} font-mono block order-payout`}>
                         ₹{breakdown.netPayout}
                       </span>
                     </div>
@@ -4580,7 +4594,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
                 </div>
                 <div className="text-center">
                   <span className="text-[8.5px] text-zinc-400 uppercase tracking-wider block font-semibold">Net Payout</span>
-                  <span className={`text-sm sm:text-base font-black ${isLight ? 'text-black' : 'text-cyan-400'} font-mono tracking-tight block order-payout`}>₹{modalBreakdown.netPayout}</span>
+                  <span className={`text-sm sm:text-base font-black ${isLight ? 'text-black' : 'text-white'} font-mono tracking-tight block order-payout`}>₹{modalBreakdown.netPayout}</span>
                 </div>
                 <div className="text-right">
                   <span className="text-[8.5px] text-zinc-400 uppercase tracking-wider block font-semibold">Your Net Profit</span>

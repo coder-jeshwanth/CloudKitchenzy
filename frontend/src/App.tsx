@@ -110,6 +110,7 @@ function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
   const [sidebarAnimKey, setSidebarAnimKey] = useState<number>(0);
+  const [ordersAnimKey, setOrdersAnimKey] = useState<number>(0);
 
   const handleLogoClick = () => {
     setSidebarAnimKey((prev) => prev + 1);
@@ -792,7 +793,13 @@ function App() {
                   <button
                     key={`mob-${item.name}-${sidebarAnimKey}`}
                     onClick={() => {
-                      setActivePage(item.name);
+                      if (activePage === item.name) {
+                        if (item.name === 'Orders') {
+                          setOrdersAnimKey((prev) => prev + 1);
+                        }
+                      } else {
+                        setActivePage(item.name);
+                      }
                       setIsMobileSidebarOpen(false);
                     }}
                     style={sidebarAnimKey > 0 ? { animationDelay: `${index * 75}ms` } : undefined}
@@ -893,7 +900,15 @@ function App() {
                 return (
                   <button
                     key={`${item.name}-${sidebarAnimKey}`}
-                    onClick={() => setActivePage(item.name)}
+                    onClick={() => {
+                      if (activePage === item.name) {
+                        if (item.name === 'Orders') {
+                          setOrdersAnimKey((prev) => prev + 1);
+                        }
+                      } else {
+                        setActivePage(item.name);
+                      }
+                    }}
                     style={sidebarAnimKey > 0 ? { animationDelay: `${index * 75}ms` } : undefined}
                     title={isSidebarCollapsed ? item.name : undefined}
                     className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-150 focus:outline-none cursor-pointer ${
@@ -1026,7 +1041,7 @@ function App() {
               <div className={`w-full ${activePage === 'Orders' ? '' : 'space-y-6'}`}>
                 
                 {activePage === 'Orders' ? (
-                  <OrdersComponent triggerToast={triggerToast} theme={theme} />
+                  <OrdersComponent triggerToast={triggerToast} theme={theme} animKey={ordersAnimKey} />
                 ) : activePage === 'Inventory' ? (
                   <Inventory />
                 ) : activePage === 'Packaging' ? (

@@ -299,6 +299,26 @@ input[type="number"] {
   animation: slideInLeftStagger 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* Smooth 0.5s staggered cascading entry animation for Orders module */
+@keyframes ordersCascadeIn {
+  0% {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+  65% {
+    opacity: 0.95;
+    transform: translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-orders-cascade {
+  animation: ordersCascadeIn 0.5s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
 /* =========================================================================
    ORDERS COMPONENT LIGHT MODE STYLES
    ========================================================================= */
