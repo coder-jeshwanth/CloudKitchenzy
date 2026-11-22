@@ -2446,7 +2446,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
                       <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-zinc-900/80 text-left">
                         <div>
                           <span className="text-[10px] text-zinc-400 uppercase block font-semibold tracking-wider truncate">Total Sales</span>
-                          <span className={`text-sm sm:text-base font-black ${isLight ? 'text-black' : 'text-yellow-400'} font-mono tracking-tight block stats-total-sales`}>₹{Math.round(totalSales * 100) / 100}</span>
+                          <span className={`text-sm sm:text-base font-black ${isLight ? 'text-black' : 'text-white'} font-mono tracking-tight block stats-total-sales`}>₹{Math.round(totalSales * 100) / 100}</span>
                         </div>
                         <div>
                           <span className="text-[10px] text-zinc-400 uppercase block font-semibold tracking-wider truncate">Total Payout</span>
@@ -2454,7 +2454,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
                         </div>
                         <div className="text-right">
                           <span className="text-[10px] text-zinc-400 uppercase block font-semibold tracking-wider truncate">Total Profit</span>
-                          <span className="text-sm sm:text-base font-black text-emerald-400 font-mono tracking-tight block">
+                          <span className={`text-sm sm:text-base font-black ${isLight ? 'text-emerald-700' : 'text-white'} font-mono tracking-tight block stats-total-profit`}>
                             ₹{Math.round(totalProfit * 100) / 100}
                           </span>
                         </div>
@@ -2526,12 +2526,12 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
                         </div>
                         <div className="mt-0.5">
                           {currentMetric === 'profit' && (
-                            <span className="text-base font-black text-emerald-400 font-mono tracking-tight block">
+                            <span className={`text-base font-black ${isLight ? 'text-emerald-700' : 'text-white'} font-mono tracking-tight block stats-total-profit`}>
                               ₹{Math.round(totalProfit * 100) / 100}
                             </span>
                           )}
                           {currentMetric === 'revenue' && (
-                            <span className={`text-base font-black ${isLight ? 'text-black' : 'text-yellow-400'} font-mono tracking-tight block stats-total-sales`}>
+                            <span className={`text-base font-black ${isLight ? 'text-black' : 'text-white'} font-mono tracking-tight block stats-total-sales`}>
                               ₹{Math.round(totalSales * 100) / 100}
                             </span>
                           )}
@@ -2756,7 +2756,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
                       <div className="grid grid-cols-3 gap-2 items-center">
                         <div>
                           <span className="text-[11px] text-zinc-400 uppercase block font-semibold tracking-wider">Total Bill</span>
-                          <span className={`text-xl font-black ${isLight ? 'text-black' : 'text-yellow-400'} font-mono tracking-tight block order-total-bill`}>
+                          <span className={`text-xl font-black ${isLight ? 'text-black' : 'text-white'} font-mono tracking-tight block order-total-bill`}>
                             ₹{order.totalAmount}
                           </span>
                         </div>
@@ -2770,7 +2770,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
 
                         <div className="text-right">
                           <span className="text-[11px] text-zinc-400 uppercase block font-semibold tracking-wider">Your Profit</span>
-                          <span className="text-xl font-black text-emerald-400 font-mono tracking-tight block">
+                          <span className={`text-xl font-black ${isLight ? 'text-emerald-700' : 'text-white'} font-mono tracking-tight block order-profit`}>
                             ₹{breakdown.netProfit}
                           </span>
                         </div>
@@ -3298,12 +3298,12 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
                   </div>
                   <div className="mt-0.5">
                     {currentMetric === 'profit' && (
-                      <span className="text-base sm:text-lg font-black text-emerald-400 font-mono tracking-tight block">
+                      <span className={`text-base sm:text-lg font-black ${isLight ? 'text-emerald-700' : 'text-white'} font-mono tracking-tight block stats-total-profit`}>
                         ₹{Math.round(totalProfit * 100) / 100}
                       </span>
                     )}
                     {currentMetric === 'revenue' && (
-                      <span className={`text-base sm:text-lg font-black ${isLight ? 'text-black' : 'text-yellow-400'} font-mono tracking-tight block stats-total-sales`}>
+                      <span className={`text-base sm:text-lg font-black ${isLight ? 'text-black' : 'text-white'} font-mono tracking-tight block stats-total-sales`}>
                         ₹{Math.round(totalSales * 100) / 100}
                       </span>
                     )}
@@ -3413,7 +3413,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
                     </div>
                     <div className="border-l border-zinc-800 pl-2 sm:pl-2.5">
                       <span className="text-[9.5px] uppercase font-semibold text-zinc-400 block">Profit</span>
-                      <span className="text-xs sm:text-sm font-black text-emerald-400 font-mono block">
+                      <span className={`text-xs sm:text-sm font-black ${isLight ? 'text-emerald-700' : 'text-white'} font-mono block order-profit`}>
                         ₹{breakdown.netProfit}
                       </span>
                     </div>
@@ -4576,7 +4576,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
               <div className="grid grid-cols-3 gap-2 p-2 sm:p-2.5 bg-zinc-900/90 rounded-xl border border-zinc-800 text-center sm:text-left">
                 <div>
                   <span className="text-[8.5px] text-zinc-400 uppercase tracking-wider block font-semibold">Grand Total Bill</span>
-                  <span className={`text-sm sm:text-base font-black ${isLight ? 'text-black' : 'text-yellow-400'} font-mono tracking-tight block order-total-bill`}>₹{receiptOrder.totalAmount}</span>
+                  <span className={`text-sm sm:text-base font-black ${isLight ? 'text-black' : 'text-white'} font-mono tracking-tight block order-total-bill`}>₹{receiptOrder.totalAmount}</span>
                 </div>
                 <div className="text-center">
                   <span className="text-[8.5px] text-zinc-400 uppercase tracking-wider block font-semibold">Net Payout</span>
@@ -4711,6 +4711,7 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
             loadOrders();
           }}
           triggerToast={triggerToast}
+          theme={theme}
         />
       )}
 

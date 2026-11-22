@@ -25,6 +25,7 @@ interface EditOrderDateTimeModalProps {
   onClose: () => void;
   onSuccess: (updatedOrder: Order) => void;
   triggerToast?: (message: string) => void;
+  theme?: 'dark' | 'light';
 }
 
 export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
@@ -32,8 +33,10 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
   isOpen,
   onClose,
   onSuccess,
-  triggerToast
+  triggerToast,
+  theme = 'dark'
 }) => {
+  const isLight = theme === 'light';
   // Parse initial date from order.createdAt
   const initialDate = useMemo(() => {
     if (!order?.createdAt) return new Date();
@@ -737,7 +740,7 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
                   className="bg-yellow-400 rounded-full shadow-[0_0_8px_rgba(250,204,21,0.6)] pointer-events-none transition-transform duration-75"
                 />
 
-                {/* ============ HAND 2: MINUTE HAND (Slimmer, Longer, White) ============ */}
+                {/* ============ HAND 2: MINUTE HAND (Slimmer, Longer, White in dark mode, Black in light mode) ============ */}
                 <div
                   style={{
                     position: 'absolute',
@@ -749,7 +752,7 @@ export const EditOrderDateTimeModal: React.FC<EditOrderDateTimeModalProps> = ({
                     transform: `rotate(${minuteAngle}deg)`,
                     zIndex: 21
                   }}
-                  className="bg-white rounded-full shadow-[0_0_4px_rgba(255,255,255,0.7)] pointer-events-none transition-transform duration-75"
+                  className={`${isLight ? 'bg-zinc-950 shadow-[0_0_4px_rgba(0,0,0,0.5)]' : 'bg-white shadow-[0_0_4px_rgba(255,255,255,0.7)]'} clock-minute-hand rounded-full pointer-events-none transition-transform duration-75`}
                 />
 
                 {/* Center Pivot Hub */}

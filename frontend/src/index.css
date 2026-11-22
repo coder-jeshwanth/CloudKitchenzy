@@ -279,6 +279,26 @@ input[type="number"] {
   animation: slideUpBottom 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* Staggered Sidebar slide-in from left animation */
+@keyframes slideInLeftStagger {
+  0% {
+    opacity: 0;
+    transform: translateX(-50px);
+  }
+  60% {
+    opacity: 0.9;
+    transform: translateX(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-slide-left-stagger {
+  animation: slideInLeftStagger 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 /* =========================================================================
    ORDERS COMPONENT LIGHT MODE STYLES
    ========================================================================= */
@@ -535,6 +555,12 @@ input[type="number"] {
 .orders-light .rounded-full.border-2.border-zinc-800 {
   border-color: #e4e4e7 !important;
   background-color: #f8fafc !important;
+}
+
+/* Minute hand in light mode: clear black so it is sharply visible against light clock face */
+.orders-light .clock-minute-hand {
+  background-color: #09090b !important;
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.4) !important;
 }
 
 /* Light Mode Scrollbars in Orders */

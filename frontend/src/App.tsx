@@ -109,6 +109,11 @@ function App() {
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
+  const [sidebarAnimKey, setSidebarAnimKey] = useState<number>(0);
+
+  const handleLogoClick = () => {
+    setSidebarAnimKey((prev) => prev + 1);
+  };
 
   // Theme State (sidebar light / dark mode)
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -750,11 +755,18 @@ function App() {
               : 'bg-zinc-950 border-r border-zinc-900 text-white'
           }`}>
             {/* Sidebar Top: Logo centered and big */}
-            <div className={`py-6 px-4 flex flex-col items-center justify-center relative ${
-              theme === 'light' ? 'border-b border-zinc-200' : 'border-b border-zinc-900'
-            }`}>
+            <div 
+              onClick={handleLogoClick}
+              className={`py-6 px-4 flex flex-col items-center justify-center relative cursor-pointer group select-none ${
+                theme === 'light' ? 'border-b border-zinc-200' : 'border-b border-zinc-900'
+              }`}
+              title="Click to replay menu animation"
+            >
               <button
-                onClick={() => setIsMobileSidebarOpen(false)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsMobileSidebarOpen(false);
+                }}
                 className={`absolute top-3.5 right-3.5 p-1.5 rounded-lg transition focus:outline-none cursor-pointer ${
                   theme === 'light'
                     ? 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
@@ -767,23 +779,26 @@ function App() {
               <img 
                 src="/logo.png" 
                 alt="Logo" 
-                className="h-24 max-w-[85%] w-auto object-contain"
+                className="h-24 max-w-[85%] w-auto object-contain transition-transform duration-200 group-hover:scale-105 group-active:scale-95"
               />
             </div>
 
             {/* Sidebar Middle: Menu Items */}
             <nav className="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto">
-              {menuItems.map((item) => {
+              {menuItems.map((item, index) => {
                 const IconComponent = item.icon;
                 const isActive = activePage === item.name;
                 return (
                   <button
-                    key={item.name}
+                    key={`mob-${item.name}-${sidebarAnimKey}`}
                     onClick={() => {
                       setActivePage(item.name);
                       setIsMobileSidebarOpen(false);
                     }}
+                    style={sidebarAnimKey > 0 ? { animationDelay: `${index * 75}ms` } : undefined}
                     className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-150 focus:outline-none cursor-pointer ${
+                      sidebarAnimKey > 0 ? 'animate-slide-left-stagger' : ''
+                    } ${
                       isActive
                         ? theme === 'light'
                           ? 'bg-yellow-400/20 text-zinc-900 border-l-4 border-yellow-500 font-bold shadow-xs'
@@ -813,11 +828,15 @@ function App() {
               theme === 'light' ? 'border-t border-zinc-200' : 'border-t border-zinc-900'
             }`}>
               <button
+                key={`mob-logout-${sidebarAnimKey}`}
                 onClick={() => {
                   setIsMobileSidebarOpen(false);
                   handleLogout();
                 }}
+                style={sidebarAnimKey > 0 ? { animationDelay: `${menuItems.length * 75}ms` } : undefined}
                 className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all focus:outline-none cursor-pointer ${
+                  sidebarAnimKey > 0 ? 'animate-slide-left-stagger' : ''
+                } ${
                   theme === 'light'
                     ? 'text-red-600 hover:bg-red-50 hover:text-red-700'
                     : 'text-red-400 hover:bg-red-500/10 hover:text-red-300'
@@ -850,13 +869,17 @@ function App() {
             </button>
 
             {/* Sidebar Top: Logo centered and big */}
-            <div className={`py-6 px-4 flex flex-col items-center justify-center transition-all duration-300 ${
-              theme === 'light' ? 'border-b border-zinc-200' : 'border-b border-zinc-900'
-            }`}>
+            <div 
+              onClick={handleLogoClick}
+              className={`py-6 px-4 flex flex-col items-center justify-center transition-all duration-300 cursor-pointer group select-none ${
+                theme === 'light' ? 'border-b border-zinc-200' : 'border-b border-zinc-900'
+              }`}
+              title="Click to replay menu animation"
+            >
               <img 
                 src="/logo.png" 
                 alt="Logo" 
-                className={`object-contain transition-all duration-300 ${
+                className={`object-contain transition-all duration-300 group-hover:scale-105 group-active:scale-95 ${
                   isSidebarCollapsed ? 'h-12 w-12' : 'h-28 max-w-[85%] w-auto'
                 }`}
               />
@@ -864,15 +887,18 @@ function App() {
 
             {/* Sidebar Middle: Menu Items */}
             <nav className="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto">
-              {menuItems.map((item) => {
+              {menuItems.map((item, index) => {
                 const IconComponent = item.icon;
                 const isActive = activePage === item.name;
                 return (
                   <button
-                    key={item.name}
+                    key={`${item.name}-${sidebarAnimKey}`}
                     onClick={() => setActivePage(item.name)}
+                    style={sidebarAnimKey > 0 ? { animationDelay: `${index * 75}ms` } : undefined}
                     title={isSidebarCollapsed ? item.name : undefined}
                     className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-150 focus:outline-none cursor-pointer ${
+                      sidebarAnimKey > 0 ? 'animate-slide-left-stagger' : ''
+                    } ${
                       isSidebarCollapsed ? 'justify-center px-0' : ''
                     } ${
                       isActive
@@ -904,9 +930,13 @@ function App() {
               theme === 'light' ? 'border-t border-zinc-200' : 'border-t border-zinc-900'
             }`}>
               <button
+                key={`logout-${sidebarAnimKey}`}
                 onClick={handleLogout}
+                style={sidebarAnimKey > 0 ? { animationDelay: `${menuItems.length * 75}ms` } : undefined}
                 title={isSidebarCollapsed ? "Logout" : undefined}
                 className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all focus:outline-none cursor-pointer ${
+                  sidebarAnimKey > 0 ? 'animate-slide-left-stagger' : ''
+                } ${
                   isSidebarCollapsed ? 'justify-center px-0' : ''
                 } ${
                   theme === 'light'
