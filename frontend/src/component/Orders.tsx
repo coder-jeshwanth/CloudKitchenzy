@@ -1782,18 +1782,26 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
           <div className="lg:col-span-7 xl:col-span-8 flex flex-col bg-zinc-950/60 border border-zinc-900 rounded-2xl p-4 min-h-0 overflow-hidden shadow-sm">
             
             {/* Category Bubbles Row */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-3 mb-3 border-b border-zinc-900/80 no-scrollbar select-none">
+            <div className={`flex items-center gap-2 overflow-x-auto pb-3 mb-3 border-b no-scrollbar select-none ${
+              isLight ? 'border-zinc-200' : 'border-zinc-900/80'
+            }`}>
               <button
                 onClick={() => setSelectedCategory('ALL')}
                 className={'px-4 py-2 rounded-full text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 ' + (
                   selectedCategory === 'ALL'
                     ? 'bg-yellow-400 text-black shadow-lg shadow-yellow-400/20 scale-105'
-                    : 'bg-zinc-900 text-zinc-400 hover:text-white hover:bg-zinc-800 border border-zinc-800/80'
+                    : isLight
+                      ? 'bg-zinc-100 text-zinc-700 hover:text-black hover:bg-zinc-200 border border-zinc-200'
+                      : 'bg-zinc-900 text-zinc-400 hover:text-white hover:bg-zinc-800 border border-zinc-800/80'
                 )}
               >
                 <span>All Items</span>
                 <span className={'text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ' + (
-                  selectedCategory === 'ALL' ? 'bg-black/20 text-black' : 'bg-zinc-800 text-zinc-400'
+                  selectedCategory === 'ALL'
+                    ? 'bg-black/15 text-black'
+                    : isLight
+                      ? 'bg-white text-zinc-800 border border-zinc-300 shadow-xs'
+                      : 'bg-zinc-800 text-zinc-400'
                 )}>
                   {foodItems.length}
                 </span>
@@ -1814,12 +1822,18 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
                     className={'px-4 py-2 rounded-full text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 ' + (
                       isSelected
                         ? 'bg-yellow-400 text-black shadow-lg shadow-yellow-400/20 scale-105'
-                        : 'bg-zinc-900 text-zinc-400 hover:text-white hover:bg-zinc-800 border border-zinc-800/80'
+                        : isLight
+                          ? 'bg-zinc-100 text-zinc-700 hover:text-black hover:bg-zinc-200 border border-zinc-200'
+                          : 'bg-zinc-900 text-zinc-400 hover:text-white hover:bg-zinc-800 border border-zinc-800/80'
                     )}
                   >
                     <span>{cat.name}</span>
                     <span className={'text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ' + (
-                      isSelected ? 'bg-black/20 text-black' : 'bg-zinc-800 text-zinc-400'
+                      isSelected
+                        ? 'bg-black/15 text-black'
+                        : isLight
+                          ? 'bg-white text-zinc-800 border border-zinc-300 shadow-xs'
+                          : 'bg-zinc-800 text-zinc-400'
                     )}>
                       {count}
                     </span>
@@ -1893,12 +1907,6 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
                           {cartQuantityTotal > 0 && (
                             <div className="absolute top-2 right-2 bg-yellow-400 text-black font-black text-xs px-2 py-0.5 rounded-full shadow-md">
                               {cartQuantityTotal} in bill
-                            </div>
-                          )}
-
-                          {hasVar && (
-                            <div className="absolute bottom-2 left-2 bg-black/80 backdrop-blur-sm text-yellow-400 font-bold text-[10px] px-2 py-0.5 rounded-md border border-yellow-400/20">
-                              {item.variants?.length} Options
                             </div>
                           )}
                         </div>
@@ -2297,20 +2305,32 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
 
               {/* Add Cover Selection Checkbox */}
               {availableCovers.length > 0 && (
-                <div className="p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800">
+                <div className={`p-2.5 rounded-xl border ${
+                  isLight ? 'bg-zinc-50 border-zinc-200 shadow-xs' : 'bg-zinc-900/80 border-zinc-800'
+                }`}>
                   <label className="flex items-center justify-between cursor-pointer select-none">
                     <div className="flex items-center gap-2.5">
                       <input
                         type="checkbox"
                         checked={selectedCovers.length > 0}
                         onChange={handleToggleCoverCheckbox}
-                        className="w-4 h-4 rounded text-cyan-400 bg-zinc-800 border-zinc-700 focus:ring-cyan-400/40 cursor-pointer accent-cyan-400"
+                        className={`w-4 h-4 rounded cursor-pointer transition ${
+                          isLight
+                            ? 'bg-white border-2 border-zinc-400 text-black accent-black focus:ring-zinc-400'
+                            : 'w-4 h-4 rounded text-cyan-400 bg-zinc-800 border-zinc-700 focus:ring-cyan-400/40 cursor-pointer accent-cyan-400'
+                        }`}
                       />
-                      <span className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
-                        <Package className="w-3.5 h-3.5 text-cyan-400" />
+                      <span className={`text-xs font-bold flex items-center gap-1.5 ${
+                        isLight ? 'text-black' : 'text-zinc-200'
+                      }`}>
+                        <Package className={`w-3.5 h-3.5 ${isLight ? 'text-cyan-600' : 'text-cyan-400'}`} />
                         <span>Add Cover</span>
                         {selectedCovers.length > 0 && (
-                          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-cyan-500/20 text-cyan-300 font-mono">
+                          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold font-mono ${
+                            isLight
+                              ? 'bg-cyan-50 text-cyan-700 border border-cyan-200'
+                              : 'bg-cyan-500/20 text-cyan-300'
+                          }`}>
                             {selectedCovers.reduce((s, c) => s + c.quantity, 0)}
                           </span>
                         )}
@@ -2320,7 +2340,9 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
                       <button
                         type="button"
                         onClick={handleOpenCoverModal}
-                        className="text-[11px] font-bold text-cyan-400 hover:text-cyan-300 underline cursor-pointer"
+                        className={`text-[11px] font-extrabold underline cursor-pointer ${
+                          isLight ? 'text-black hover:text-zinc-700' : 'text-cyan-400 hover:text-cyan-300'
+                        }`}
                       >
                         + Manage Covers
                       </button>
@@ -2328,7 +2350,9 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
                       <button
                         type="button"
                         onClick={handleOpenCoverModal}
-                        className="text-[11px] font-bold text-amber-400 hover:text-amber-300 underline cursor-pointer"
+                        className={`text-[11px] font-extrabold underline cursor-pointer ${
+                          isLight ? 'text-black hover:text-zinc-700' : 'text-amber-400 hover:text-amber-300'
+                        }`}
                       >
                         Select Cover &rarr;
                       </button>
@@ -2813,7 +2837,9 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
           className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1 ${
             selectedCategory === 'ALL'
               ? 'bg-yellow-400 text-black font-bold shadow-sm shadow-yellow-400/20'
-              : 'bg-[#141416] text-zinc-400 hover:text-white border border-zinc-800/80'
+              : isLight
+                ? 'bg-zinc-100 text-zinc-700 hover:text-black border border-zinc-200'
+                : 'bg-[#141416] text-zinc-400 hover:text-white border border-zinc-800/80'
           }`}
         >
           <span>All</span>
@@ -2835,12 +2861,18 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
               className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
                 isSelected
                   ? 'bg-yellow-400 text-black font-bold shadow-sm shadow-yellow-400/20'
-                  : 'bg-[#141416] text-zinc-400 hover:text-white border border-zinc-800/80'
+                  : isLight
+                    ? 'bg-zinc-100 text-zinc-700 hover:text-black border border-zinc-200'
+                    : 'bg-[#141416] text-zinc-400 hover:text-white border border-zinc-800/80'
               }`}
             >
               <span>{cat.name}</span>
               <span className={`text-[9.5px] px-1.5 py-0.2 rounded-full font-bold ${
-                isSelected ? 'bg-black/20 text-black' : 'bg-[#222226] text-zinc-400'
+                isSelected
+                  ? 'bg-black/15 text-black'
+                  : isLight
+                    ? 'bg-white text-zinc-800 border border-zinc-300 shadow-xs'
+                    : 'bg-[#222226] text-zinc-400'
               }`}>
                 {count}
               </span>
@@ -3808,20 +3840,32 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
 
               {/* Add Cover Selection Checkbox (Mobile Drawer) */}
               {availableCovers.length > 0 && (
-                <div className="p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800">
+                <div className={`p-2.5 rounded-xl border ${
+                  isLight ? 'bg-zinc-50 border-zinc-200 shadow-xs' : 'bg-zinc-900/80 border-zinc-800'
+                }`}>
                   <label className="flex items-center justify-between cursor-pointer select-none">
                     <div className="flex items-center gap-2.5">
                       <input
                         type="checkbox"
                         checked={selectedCovers.length > 0}
                         onChange={handleToggleCoverCheckbox}
-                        className="w-4 h-4 rounded text-cyan-400 bg-zinc-800 border-zinc-700 focus:ring-cyan-400/40 cursor-pointer accent-cyan-400"
+                        className={`w-4 h-4 rounded cursor-pointer transition ${
+                          isLight
+                            ? 'bg-white border-2 border-zinc-400 text-black accent-black focus:ring-zinc-400'
+                            : 'w-4 h-4 rounded text-cyan-400 bg-zinc-800 border-zinc-700 focus:ring-cyan-400/40 cursor-pointer accent-cyan-400'
+                        }`}
                       />
-                      <span className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
-                        <Package className="w-3.5 h-3.5 text-cyan-400" />
+                      <span className={`text-xs font-bold flex items-center gap-1.5 ${
+                        isLight ? 'text-black' : 'text-zinc-200'
+                      }`}>
+                        <Package className={`w-3.5 h-3.5 ${isLight ? 'text-cyan-600' : 'text-cyan-400'}`} />
                         <span>Add Cover</span>
                         {selectedCovers.length > 0 && (
-                          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-cyan-500/20 text-cyan-300 font-mono">
+                          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold font-mono ${
+                            isLight
+                              ? 'bg-cyan-50 text-cyan-700 border border-cyan-200'
+                              : 'bg-cyan-500/20 text-cyan-300'
+                          }`}>
                             {selectedCovers.reduce((s, c) => s + c.quantity, 0)}
                           </span>
                         )}
@@ -3831,7 +3875,9 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
                       <button
                         type="button"
                         onClick={handleOpenCoverModal}
-                        className="text-[11px] font-bold text-cyan-400 hover:text-cyan-300 underline cursor-pointer"
+                        className={`text-[11px] font-extrabold underline cursor-pointer ${
+                          isLight ? 'text-black hover:text-zinc-700' : 'text-cyan-400 hover:text-cyan-300'
+                        }`}
                       >
                         + Manage Covers
                       </button>
@@ -3839,7 +3885,9 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
                       <button
                         type="button"
                         onClick={handleOpenCoverModal}
-                        className="text-[11px] font-bold text-amber-400 hover:text-amber-300 underline cursor-pointer"
+                        className={`text-[11px] font-extrabold underline cursor-pointer ${
+                          isLight ? 'text-black hover:text-zinc-700' : 'text-amber-400 hover:text-amber-300'
+                        }`}
                       >
                         Select Cover &rarr;
                       </button>

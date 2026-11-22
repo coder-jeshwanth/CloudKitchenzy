@@ -434,6 +434,25 @@ input[type="number"] {
   color-scheme: light !important;
 }
 
+/* Checkbox in Light Mode: white filled checkbox */
+.orders-light input[type="checkbox"] {
+  background-color: #ffffff !important;
+  border: 1.5px solid #a1a1aa !important;
+  color: #09090b !important;
+}
+
+.orders-light input[type="checkbox"]:not(:checked) {
+  background-color: #ffffff !important;
+}
+
+/* Category count badges in Light Mode */
+.orders-light .bg-zinc-800,
+.orders-light .bg-\[\#222226\] {
+  background-color: #ffffff !important;
+  color: #18181b !important;
+  border-color: #d4d4d8 !important;
+}
+
 /* Buttons and Hover States */
 .orders-light button.bg-zinc-900:hover,
 .orders-light .hover\:bg-zinc-800:hover,
