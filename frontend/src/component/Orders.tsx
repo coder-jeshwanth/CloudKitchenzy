@@ -4286,15 +4286,20 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
 
               {/* Order Mode & Customer Information Card */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[9px]">
-                <div className="bg-zinc-900/50 p-2 rounded-xl border border-zinc-900 flex items-center justify-between">
-                  <span className="text-zinc-400 font-medium">Platform / Channel:</span>
-                  <div>{getModeBadge(receiptOrder.orderMode)}</div>
+                <div className={`p-2 rounded-xl border flex items-center ${
+                  receiptOrder.orderMode.toLowerCase() === 'offline' ? '' : 'sm:col-span-2'
+                } ${
+                  isLight ? 'bg-zinc-50 border-zinc-200' : 'bg-zinc-900/50 border-zinc-900'
+                }`}>
+                  {getModeBadge(receiptOrder.orderMode)}
                 </div>
 
                 {receiptOrder.orderMode.toLowerCase() === 'offline' && (
-                  <div className="bg-zinc-900/50 p-2 rounded-xl border border-zinc-900 flex items-center justify-between">
-                    <span className="text-zinc-400 font-medium">Customer:</span>
-                    <span className="text-zinc-200 font-semibold truncate max-w-[180px] text-[9.5px]">
+                  <div className={`p-2 rounded-xl border flex items-center justify-between ${
+                    isLight ? 'bg-zinc-50 border-zinc-200' : 'bg-zinc-900/50 border-zinc-900'
+                  }`}>
+                    <span className={`font-medium ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>Customer:</span>
+                    <span className={`font-semibold truncate max-w-[180px] text-[9.5px] ${isLight ? 'text-zinc-900' : 'text-zinc-200'}`}>
                       {receiptOrder.customerName || 'Walk-in'}
                       {receiptOrder.customerPhone ? ` (${receiptOrder.customerPhone})` : ''}
                     </span>
@@ -4302,9 +4307,11 @@ export const Orders: React.FC<OrdersProps> = ({ triggerToast, theme = 'dark' }) 
                 )}
 
                 {receiptOrder.orderMode.toLowerCase() === 'offline' && receiptOrder.customerAddress && (
-                  <div className="bg-zinc-900/50 p-2 rounded-xl border border-zinc-900 sm:col-span-2 flex items-start justify-between gap-2">
-                    <span className="text-zinc-400 font-medium whitespace-nowrap">Address:</span>
-                    <span className="text-zinc-200 font-medium text-right flex-1 text-[9.5px]">{receiptOrder.customerAddress}</span>
+                  <div className={`p-2 rounded-xl border sm:col-span-2 flex items-start justify-between gap-2 ${
+                    isLight ? 'bg-zinc-50 border-zinc-200' : 'bg-zinc-900/50 border-zinc-900'
+                  }`}>
+                    <span className={`font-medium whitespace-nowrap ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>Address:</span>
+                    <span className={`font-medium text-right flex-1 text-[9.5px] ${isLight ? 'text-zinc-900' : 'text-zinc-200'}`}>{receiptOrder.customerAddress}</span>
                   </div>
                 )}
               </div>
